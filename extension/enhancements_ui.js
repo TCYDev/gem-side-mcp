@@ -432,9 +432,7 @@
   async function buildHandoffPackage() {
     const chatHistory = await extractRecentGeminiTurns();
     const body = {
-      title: (typeof lastConv !== 'undefined' && lastConv?.title) || '',
-      turns: (typeof lastConv !== 'undefined' && lastConv?.turns) || 0,
-      chars: (typeof lastConv !== 'undefined' && lastConv?.chars) || 0,
+      title: (typeof convCache !== 'undefined' && convCache?.title) || '',
       chatHistory,
     };
     const r = await fetch(`${API}/handoff`, {
@@ -583,9 +581,7 @@
       try {
         const chatHistory = await extractRecentGeminiTurns();
         const body = {
-          title: (typeof lastConv !== 'undefined' && lastConv?.title) || '',
-          turns: (typeof lastConv !== 'undefined' && lastConv?.turns) || 0,
-          chars: (typeof lastConv !== 'undefined' && lastConv?.chars) || 0,
+          title: (typeof convCache !== 'undefined' && convCache?.title) || '',
           chatHistory,
         };
         const r = await fetch(`${API}/handoff`, {
@@ -1346,10 +1342,6 @@
         gateEnabled = !!data?.enabled;
         renderGateToggle();
       }
-    },
-    updateHealthBtn: (h) => {
-      if (!handoffBtn) return;
-      handoffBtn.classList.toggle('warn', h != null && h < 50);
     },
   };
 

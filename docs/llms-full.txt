@@ -138,7 +138,7 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 
 ## Panel UX details
 
-- Workspace switch bar (path + Switch) changes the active workspace immediately (persisted in data/workspace.txt); file tree resets, watcher follows.
+- Workspace switch bar (path + Switch) changes the active workspace immediately (persisted in data/workspace.txt); file tree resets, watcher follows; recent workspaces are remembered as input suggestions.
 - File browser: breadcrumb navigation, filter box for 6+ items, per-row send (images/PDF/video) and cite (insert relative path) buttons.
 - Connection card: bridge URL, Sidecar Token, MCP mention prefix + Test & Save (validates against /api/permission, stores in chrome.storage.local, reloads panel); custom ports supported.
 - Preview toolbar: Back, Locate (reveal in file manager), Open (OS default app); Escape closes preview/web bar. Direct OS commands: explorer /select, cmd start, open -R, xdg-open.

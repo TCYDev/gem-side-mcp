@@ -420,6 +420,11 @@ async function loadWorkspace() {
     const r = await fetch(`${API}/workspace`, { headers: authHeaders() });
     const j = await r.json();
     wsInput.value = j.root || '';
+    if (j.root) {
+      const remember = () => window.__gscEnh?.rememberWorkspace?.(j.root);
+      remember();
+      setTimeout(remember, 800);
+    }
   } catch (e) { msg('工作区读取失败：' + e.message); }
 }
 
@@ -436,6 +441,7 @@ async function switchWorkspace() {
     const j = await r.json();
     if (!r.ok || !j.ok) throw new Error(j.error || 'HTTP ' + r.status);
     wsInput.value = j.root;
+    window.__gscEnh?.rememberWorkspace?.(j.root);
     cwd = '.';
     renderFiles();
     msg('工作区已切换到 ' + j.root);
@@ -686,7 +692,7 @@ function checkMcpDrop() {
 
 async function loadConvStats(retry) {
   try {
-    const res = await chrome.runtime.sendMessage({ type: 'gsc-conv-relay', scan: false });
+    const res = await chrome.runtime.sendMessage({ type: 'gsc-conv-relay' });
     if (res && res.ok) { convCache = res; checkMcpDrop(); return; }
     if (!retry) { setTimeout(() => loadConvStats(true), 2000); }
   } catch (e) {

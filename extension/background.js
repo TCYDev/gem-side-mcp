@@ -116,7 +116,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const tryNext = () => {
         if (i >= ordered.length) { sendResponse({ ok: false, error: '内容脚本未注入（刷新 Gemini 页面）' }); return; }
         const t = ordered[i++];
-        chrome.tabs.sendMessage(t.id, { type: 'gsc-conv-stats', scan: msg.scan === true }, (res) => {
+        chrome.tabs.sendMessage(t.id, { type: 'gsc-conv-stats' }, (res) => {
           if (chrome.runtime.lastError || !res) return tryNext();
           sendResponse(res);
         });

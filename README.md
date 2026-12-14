@@ -87,7 +87,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 - **Permissions & approvals**: read / write / full switch, high-risk approval banner, approval gate toggle; light/dark theme and EN/ZH live switch.
 
 **Panel UX & configuration details**
-- **Workspace switch bar**: type a folder path and click Switch — the bridge switches its active workspace immediately (persisted to `data/workspace.txt`), the file tree resets to the new root and the file watcher follows.
+- **Workspace switch bar**: type a folder path and click Switch — the bridge switches its active workspace immediately (persisted to `data/workspace.txt`), the file tree resets to the new root and the file watcher follows. Recent workspaces are remembered as input suggestions.
 - **File browser**: breadcrumb navigation, a filter box when a folder has 6+ items, and per-row buttons to send the file (images / PDF / video) or cite its relative path into the chat.
 - **Connection card**: bridge URL, Sidecar Token and MCP mention prefix, with **Test & Save** (probes `/api/permission` with the token, stores in `chrome.storage.local`, reloads the panel) — works with any local port.
 - **Preview toolbar**: Back, **Locate** (reveal in the file manager) and **Open** (OS default app) — direct OS commands (`explorer /select`, `cmd start`, `open -R`, `xdg-open`), no helper process. Escape closes the preview / web bar.
@@ -246,7 +246,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 - 权限三档切换、高危审批横幅、审批门开关；浅色 / 深色主题、中 / 英实时切换。
 
 **侧栏细节与配置**
-- **工作区切换**：输入目录路径点「切换」立即切换桥的活动工作区（写入 `data/workspace.txt`），文件树回到新根目录，文件监听跟随。
+- **工作区切换**：输入目录路径点「切换」立即切换桥的活动工作区（写入 `data/workspace.txt`），文件树回到新根目录，文件监听跟随；最近用过的工作区会记成输入建议。
 - **文件浏览**：面包屑导航；文件夹有 6 项以上出现筛选框；每行有「发送」按钮（图片 / PDF / 视频）和「引用路径」按钮（把相对路径插入对话）。
 - **连接设置卡片**：本地桥地址、Sidecar Token、MCP 唤醒前缀 + 「测试并保存」（用 token 探测 `/api/permission`，存入 `chrome.storage.local` 后重载面板）；支持自定义端口。
 - **预览工具栏**：返回、**定位**（资源管理器选中）、**打开**（系统默认程序）——直接用系统命令（Windows `explorer /select` / `cmd start`，macOS `open -R` / `open`，Linux `xdg-open`），不需要额外 helper；Esc 关闭预览 / 网页栏。

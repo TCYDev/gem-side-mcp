@@ -385,7 +385,7 @@ export function buildHandoff({
     `- **工作区**：\`${workspace}\`（权限：${permission}）`,
   ];
   if (conv.title) {
-    lines.push(`- **上一段对话**：${conv.title}（${conv.turns || 0} 轮 · ${((conv.chars || 0) / 1000).toFixed(1)}k 字）`);
+    lines.push(`- **上一段对话**：${conv.title}`);
   }
   if (snap.topDirs.length) {
     lines.push('- **顶层目录结构**：');

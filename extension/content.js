@@ -1,4 +1,4 @@
-// 内容脚本：识别对话里的本地路径，点击时在资源管理器定位（Ctrl+点击=默认程序打开）
+// 内容脚本：识别对话里的本地路径（点击=侧栏预览，Ctrl=定位，Alt=打开）
 (() => {
   'use strict';
   if (window.__gscContentLoaded) return;
@@ -68,7 +68,7 @@
     hideHint();
   }, true);
 
-  // —— 对话规模统计（轮数/字数），供侧栏判断上下文是否过大 ——
+  // —— 对话文本与规模统计（供侧栏掉 MCP 检测 / 重试提示）——
 
   // —— 对话统计台账：按对话路径持久记录历史最大值，新消息累加 ——
   function ledgerGet(path) {
@@ -107,44 +107,10 @@
     return { turns: Math.max(userEls.length, modelEls.length), chars, images, videos, files, lastUserText, lastModelText };
   }
 
-  // 可选：一次性把分页加载完（只有用户手动点「校准」时才跑）
-  async function deepScan() {
-    let el = chatScrollEl();
-    for (let i = 0; i < 20 && !el; i++) {
-      await new Promise((r) => setTimeout(r, 300));
-      el = chatScrollEl();
-    }
-    if (!el) return { ...domStats(), scannedOk: false };
-    const orig = el.scrollTop;
-    let lastTurns = -1;
-    let lastSh = -1;
-    let stable = 0;
-    let steps = 0;
-    try {
-      while (steps < 15 && stable < 3) {
-        el.scrollTop = 0;
-        await new Promise((r) => setTimeout(r, 700));
-        steps++;
-        const { turns } = domStats();
-        const sh = el.scrollHeight;
-        if (turns === lastTurns && sh === lastSh) stable++; else { stable = 0; lastTurns = turns; lastSh = sh; }
-      }
-    } finally {
-      try { el.scrollTop = orig; } catch (e) {}
-    }
-    return { ...domStats(), scannedOk: true };
-  }
-
-  async function convStats(scan) {
+  async function convStats() {
     const path = location.pathname || '';
     const led = ledgerGet(path) || { turns: 0, chars: 0 };
-    let cur = domStats();
-    let scannedOk = null;
-    if (scan) {
-      const r = await deepScan();
-      cur = r;
-      scannedOk = r.scannedOk !== false;
-    }
+    const cur = domStats();
     led.turns = Math.max(led.turns || 0, cur.turns);
     led.chars = Math.max(led.chars || 0, cur.chars);
     led.images = Math.max(led.images || 0, cur.images || 0);
@@ -169,14 +135,12 @@
       lastModelText: cur.lastModelText || '',
       title: title.slice(0, 120),
       path,
-      scanned: !!scan,
-      scannedOk,
     };
   }
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg && msg.type === 'gsc-conv-stats') {
-      convStats(msg.scan === true).then((s) => sendResponse({ ok: true, ...s })).catch((e) => sendResponse({ ok: false, error: String(e) }));
+      convStats().then((s) => sendResponse({ ok: true, ...s })).catch((e) => sendResponse({ ok: false, error: String(e) }));
       return true;
     }
     if (msg && msg.type === 'gsc-quota-fetch') {
