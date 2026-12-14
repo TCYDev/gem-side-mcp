@@ -179,6 +179,24 @@
       convStats(msg.scan === true).then((s) => sendResponse({ ok: true, ...s })).catch((e) => sendResponse({ ok: false, error: String(e) }));
       return true;
     }
+    if (msg && msg.type === 'gsc-quota-fetch') {
+      fetch('/usage', { credentials: 'include' })
+        .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+        .then((html) => {
+          const flat = html.replace(/\\/g, '');
+          const pick = (type) => {
+            const re = new RegExp('"poolType":"' + type + '".{0,400}?"percentageUsed":([0-9.]+(?:[eE][+-]?[0-9]+)?).{0,400}?"windowRefreshesAt":"([^"]+)"');
+            const m = re.exec(flat);
+            if (m) return { pct: parseFloat(m[1]), at: m[2] };
+            const re0 = new RegExp('"poolType":"' + type + '".{0,400}?"windowRefreshesAt":"([^"]+)"');
+            const m0 = re0.exec(flat);
+            return m0 ? { pct: 0, at: m0[1] } : null;
+          };
+          sendResponse({ ok: true, pools: { five: pick('GXU_FIVE_HOURLY'), weekly: pick('GXU_WEEKLY') } });
+        })
+        .catch((e) => sendResponse({ ok: false, error: String(e.message || e) }));
+      return true;
+    }
     return false;
   });
 

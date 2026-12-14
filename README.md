@@ -6,6 +6,12 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 [English Overview](#what-it-can-do) · [Quick Start](#quick-start-step-by-step) · [中文完整介绍与使用指南](#中文完整介绍与使用指南)
 
+## Preview
+
+![GemSideMCP Side Panel — Light & Dark themes](assets/preview-themes.png)
+
+![Checkpoints Diff / Undo and Live File Watcher](assets/preview-diffs.png)
+
 > **Install with your AI assistant (copy & paste to Claude Code / Cursor / Codex):**
 >
 > ```text
@@ -91,6 +97,8 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 ### 项目定位
 **把日常 Chrome 里的官方网页版 Gemini（`gemini.google.com`）变成能读写本机文件、跑脚本、收发多模态素材、预览本地网页的桌面级 AI 工作台。**  
 无需逆向反代抠 Cookie、无需等官方桌面客户端、无需开启 `9222` 调试端口，纯 Node.js（≥ 20）零 npm 依赖。
+
+> 界面预览：见上方 [Preview](#preview)（浅色 / 深色主题与 Checkpoint Diff 面板）。
 
 ### 架构与安全边界
 - **官方协议直连**：通过 Gemini 网页版原生 Remote MCP（Streamable HTTP + OAuth 2.1 PKCE）配合自建 HTTPS 隧道（Tailscale / Cloudflare 等）接入。

@@ -127,19 +127,9 @@ async function openLocal(p) {
 
 // ---------- 额度 ----------
 async function fetchQuota() {
-  const r = await fetch('https://gemini.google.com/usage', { credentials: 'include' });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  const html = await r.text();
-  const flat = html.replace(/\\/g, '');
-  const pick = (type) => {
-    const re = new RegExp('"poolType":"' + type + '".{0,400}?"percentageUsed":([0-9.]+(?:[eE][+-]?[0-9]+)?).{0,400}?"windowRefreshesAt":"([^"]+)"');
-    const m = re.exec(flat);
-    if (m) return { pct: parseFloat(m[1]), at: m[2] };
-    const re0 = new RegExp('"poolType":"' + type + '".{0,400}?"windowRefreshesAt":"([^"]+)"');
-    const m0 = re0.exec(flat);
-    return m0 ? { pct: 0, at: m0[1] } : null;
-  };
-  return { five: pick('GXU_FIVE_HOURLY'), weekly: pick('GXU_WEEKLY') };
+  const res = await chrome.runtime.sendMessage({ type: 'gsc-quota-relay' });
+  if (!res || !res.ok) throw new Error((res && res.error) || '额度读取失败');
+  return res.pools || { five: null, weekly: null };
 }
 
 function formatRemain(ms) {
@@ -173,8 +163,12 @@ async function renderQuota() {
     drawQuota();
     qtimeEl.textContent = L('更新 ', 'Upd ') + new Date().toLocaleTimeString(window.__gscLang === 'en' ? 'en-US' : 'zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
   } catch (e) {
-    if (quotaLeft) quotaLeft.innerHTML = '<div class="err">额度读取失败：' + esc(e.message) + '</div>';
-    qtimeEl.textContent = '';
+    if (lastQuota) {
+      if (qtimeEl) qtimeEl.textContent = '额度读取受限，稍后重试';
+    } else if (quotaLeft) {
+      quotaLeft.innerHTML = '<div class="err">额度读取失败：' + esc(e.message) + '</div>';
+      if (qtimeEl) qtimeEl.textContent = '';
+    }
   }
 }
 
@@ -1096,7 +1090,11 @@ connectPanelEvents();
 loadWorkspace();
 renderQuota();
 renderFiles();
-setInterval(renderQuota, 60000);
+setInterval(renderQuota, 900000);
+{
+  const qrefresh = document.getElementById('qrefresh');
+  if (qrefresh) qrefresh.onclick = () => { msg('正在刷新额度…'); renderQuota(); };
+}
 setInterval(drawQuota, 10000);
 
 // 调试钩子（仅供本地测试）

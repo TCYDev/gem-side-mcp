@@ -24,6 +24,19 @@ async function bridge(action, path) {
 chrome.alarms.create('goal-check', { periodInMinutes: 1 });
 chrome.runtime.onInstalled.addListener(() => chrome.alarms.create('goal-check', { periodInMinutes: 1 }));
 
+// 扩展重载后已打开的 Gemini 页内容脚本会失联，这里主动重注入一次
+function reinjectContentScripts() {
+  try {
+    chrome.tabs.query({ url: 'https://gemini.google.com/*' }, (tabs) => {
+      for (const t of tabs || []) {
+        chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['content.js'] }).catch(() => {});
+      }
+    });
+  } catch (e) {}
+}
+chrome.runtime.onInstalled.addListener(() => { setTimeout(reinjectContentScripts, 1500); });
+chrome.runtime.onStartup.addListener(() => { setTimeout(reinjectContentScripts, 1500); });
+
 async function runGoalCheck() {
   try {
     const { api, token } = await getBridgeCfg();
@@ -72,6 +85,25 @@ chrome.alarms.onAlarm.addListener((a) => {
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg && msg.type === 'gsc-quota-relay') {
+    chrome.tabs.query({}, (all) => {
+      const list = (all || []).filter((t) => (t.url || '').includes('gemini.google.com'));
+      if (!list.length) { sendResponse({ ok: false, error: '没有 Gemini 标签页' }); return; }
+      const ordered = list.slice().sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0));
+      let i = 0;
+      const tryNext = () => {
+        if (i >= ordered.length) { sendResponse({ ok: false, error: '内容脚本未响应（刷新 Gemini 页面）' }); return; }
+        const t = ordered[i++];
+        chrome.tabs.sendMessage(t.id, { type: 'gsc-quota-fetch' }, (res) => {
+          if (chrome.runtime.lastError || !res) return tryNext();
+          sendResponse(res);
+        });
+      };
+      tryNext();
+    });
+    return true;
+  }
+
   if (!msg) return;
 
   // 对话规模统计中转（找任一能响应的 Gemini 标签）
