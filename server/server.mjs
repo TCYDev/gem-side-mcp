@@ -475,8 +475,10 @@ async function toolRunCmd({ cmd = '', python_code = '', node_code = '', cwd = '.
     bin = PYTHON;
     args = [inlineScript];
   } else if (node_code) {
-    inlineScript = path.join(tmpDir, `${id}.mjs`);
-    await fsp.writeFile(inlineScript, String(node_code), 'utf8');
+    const src = String(node_code);
+    const isEsm = /^\s*(?:import\s|export\s)/m.test(src);
+    inlineScript = path.join(tmpDir, `${id}.${isEsm ? 'mjs' : 'cjs'}`);
+    await fsp.writeFile(inlineScript, src, 'utf8');
     bin = process.execPath;
     args = [inlineScript];
   } else {
@@ -1190,7 +1192,7 @@ const TOOLS = [
       properties: {
         cmd: { type: 'string', description: 'Shell 命令（与 python_code/node_code 三选一）' },
         python_code: { type: 'string', description: '直接执行的 Python 脚本内容（自动落盘运行后清理）' },
-        node_code: { type: 'string', description: '直接执行的 Node ESM 脚本内容（自动落盘运行后清理）' },
+        node_code: { type: 'string', description: '直接执行的 Node 脚本内容（自动落盘运行后清理）；默认 CommonJS（可用 require），含顶层 import/export 时自动按 ESM 运行' },
         cwd: { type: 'string', description: '相对工作区的目录，默认 "."' },
         timeout: { type: 'number', description: '秒，默认 45，最大 300' },
         background: { type: 'boolean', description: 'true=后台托管运行并立即返回 job_id，可在侧栏「运行中」看实时日志或中止' },
