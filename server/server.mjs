@@ -1635,8 +1635,8 @@ function sidecarAuth(req, url) {
   const h = String(req.headers['x-gsc-token'] || '');
   const a = String(req.headers['authorization'] || '');
   const bearer = a.startsWith('Bearer ') ? a.slice(7).trim() : '';
-  if (h && h === SIDECAR_TOKEN) return true;
-  if (bearer && bearer === SIDECAR_TOKEN) return true;
+  if (h && secretEquals(h, SIDECAR_TOKEN)) return true;
+  if (bearer && secretEquals(bearer, SIDECAR_TOKEN)) return true;
   const tk = url.searchParams.get('ticket') || '';
   return !!tk && validTicket(tk);
 }
