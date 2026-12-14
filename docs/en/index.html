@@ -120,13 +120,21 @@ a{color:var(--accent)}
   <div class="card"><h3>Inline local web preview</h3><p>Preview workspace <code>.html</code> files and <code>localhost</code> dev servers inside the Side Panel, with a Source/Page toggle.</p></div>
 </div>
 
+<h2 id="why">Why GemSideMCP</h2>
+<div class="grid">
+  <div class="card"><h3>Official protocol, not browser automation</h3><p>Uses Gemini Web's native Remote MCP connector (Streamable HTTP + OAuth 2.1 PKCE) over your own HTTPS tunnel. No API key, no reverse-proxy / cookie scraping, no CDP/9222.</p></div>
+  <div class="card"><h3>Change safety, not just writes</h3><p>Every write / edit / delete creates a Checkpoint; inspect red/green diffs and revert any change in one click.</p></div>
+  <div class="card"><h3>Security by design</h3><p>Local OAuth Approval PIN, per-client DCR secrets, redirect allowlist, tokens never in URLs; the high-risk approval card shows the full command (&gt;2000 chars need explicit confirm, &gt;20000 rejected).</p></div>
+  <div class="card"><h3>A workbench, not a chat wrapper</h3><p>File tree &amp; previews, tool log, active jobs, outputs, diffs, goals, quota widget, light/dark themes, EN/ZH i18n, inline localhost preview.</p></div>
+</div>
+
 <h2 id="start">Quick start</h2>
 <pre><code># 1. Generate config (Sidecar Token / OAuth Client ID &amp; Secret / Approval PIN)
 node setup.mjs
 
-# 2. Expose port 8768 (pick one HTTPS tunnel)
-tailscale funnel 8768
-# or: cloudflared tunnel --url http://127.0.0.1:8768
+# 2. Expose port 8768 (one-click: auto-detects Tailscale / cloudflared, writes .env)
+node scripts/tunnel.mjs
+#    or manually: tailscale funnel 8768 / cloudflared tunnel --url http://127.0.0.1:8768
 
 # 3. Start the bridge
 node server/server.mjs
@@ -136,6 +144,8 @@ node server/server.mjs
 
 # 5. In Gemini Web add custom Remote MCP: https://&lt;your-tunnel-url&gt;/mcp (OAuth)
 #    Enter the Approval PIN from setup on the consent page</code></pre>
+
+<p>Full tunnel guide (Tailscale Funnel / Cloudflare Tunnel / Nginx example / troubleshooting): <a href="https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md">TUNNEL.md</a></p>
 
 <div class="shot"><img src="https://raw.githubusercontent.com/TCYDev/gem-side-mcp/main/assets/preview-diffs.png" alt="Checkpoints diff panel and live file watcher"></div>
 

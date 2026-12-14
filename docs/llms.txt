@@ -11,6 +11,7 @@ GemSideMCP combines a zero-dependency Node.js Remote MCP server (Streamable HTTP
 - Permission modes: read / write / full. `run_cmd` executes with the user's OS privileges and is not OS-sandboxed.
 - Security: local OAuth Approval PIN, per-client DCR secrets, redirect-URI allowlist, side-panel approval for high-risk commands with the full command displayed.
 - License: MIT. Independent project, not affiliated with Google.
+- Tunnel setup guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 - Repository: https://github.com/TCYDev/gem-side-mcp
 
 ## Tools (19)

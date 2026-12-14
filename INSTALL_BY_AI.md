@@ -9,9 +9,10 @@ This file is designed for coding agents (Claude Code, Cursor, Codex, Windsurf, e
    node -v
    ```
 2. Check available HTTPS tunnel CLI (pick the first available):
-   - `tailscale status` (Recommended: `tailscale funnel 8768`)
-   - `cloudflared --version` (`cloudflared tunnel --url http://127.0.0.1:8768`)
+   - `tailscale status` (Recommended: `node scripts/tunnel.mjs --provider tailscale`, or `tailscale funnel 8768`)
+   - `cloudflared --version` (`node scripts/tunnel.mjs --provider cloudflare`, or `cloudflared tunnel --url http://127.0.0.1:8768`)
    - Otherwise ask the user for their public HTTPS URL pointing to `127.0.0.1:8768`.
+   - One-click helper: `node scripts/tunnel.mjs` auto-detects the CLI, starts the tunnel and writes `MCP_PUBLIC_URL` to `.env`. Detailed guide: `TUNNEL.md`.
 3. Optional (only if user wants PDF contact-sheet grids via `preview_grid`):
    ```bash
    pip install -r requirements-optional.txt
@@ -29,6 +30,8 @@ node setup.mjs \
 ```
 
 Capture `token`, `oauth_approval_pin`, `mcp_url`, `health_url`, and `extension_dir` from the JSON output.
+
+If the tunnel URL is not known yet, start the tunnel first with `node scripts/tunnel.mjs` (it writes `MCP_PUBLIC_URL` into `.env`), then re-run `setup.mjs` with the resulting URL or edit `MCP_PUBLIC_URL` before starting the server.
 
 ## 3. Start Server & Verify Health (Run Automatically)
 

@@ -121,13 +121,21 @@ a{color:var(--accent)}
   <div class="card"><h3>本地网页预览</h3><p>工作区 HTML 与 <code>localhost</code> 开发服务器直接在侧栏内看到页面，支持源码/页面切换。</p></div>
 </div>
 
+<h2 id="why">为什么是 GemSideMCP</h2>
+<div class="grid">
+  <div class="card"><h3>官方协议，不是自动化黑魔法</h3><p>走 Gemini Web 原生 Remote MCP 连接器（Streamable HTTP + OAuth 2.1 PKCE）+ 你自己的 HTTPS 隧道。不用 API Key、不反代抠 Cookie、不开 CDP/9222。</p></div>
+  <div class="card"><h3>写操作可撤回</h3><p>每次写入 / 改写 / 删除自动生成 Checkpoint，侧栏看红绿 Diff、一键撤回。</p></div>
+  <div class="card"><h3>安全是设计的一部分</h3><p>本机 OAuth 批准码、DCR 独立密钥、回调白名单、令牌不进 URL；高危命令审批展示完整命令（&gt;2000 字符显式确认、&gt;20000 直接拒绝）。</p></div>
+  <div class="card"><h3>侧栏工作台，不是聊天壳</h3><p>文件树与预览、工具日志、运行中、交付物、变更、目标、额度、浅/深主题、中英切换、本地网页内联预览。</p></div>
+</div>
+
 <h2 id="start">快速开始</h2>
 <pre><code># 1. 生成配置（Sidecar Token / OAuth Client ID & Secret / Approval PIN）
 node setup.mjs
 
-# 2. 暴露 8768（任选一个 HTTPS 隧道）
-tailscale funnel 8768
-# 或: cloudflared tunnel --url http://127.0.0.1:8768
+# 2. 暴露 8768（一键：自动检测 Tailscale / cloudflared 并写入 .env）
+node scripts/tunnel.mjs
+#    或手动: tailscale funnel 8768 / cloudflared tunnel --url http://127.0.0.1:8768
 
 # 3. 启动本地桥
 node server/server.mjs
@@ -137,6 +145,8 @@ node server/server.mjs
 
 # 5. 在 Gemini Web 添加自定义 Remote MCP：https://&lt;你的隧道地址&gt;/mcp（OAuth）
 #    授权页输入 setup 输出的 Approval PIN</code></pre>
+
+<p>完整隧道教程（Tailscale Funnel / Cloudflare Tunnel / Nginx 示例 / 故障排查）：<a href="https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md">TUNNEL.md</a></p>
 
 <div class="shot"><img src="https://raw.githubusercontent.com/TCYDev/gem-side-mcp/main/assets/preview-diffs.png" alt="Checkpoints Diff 面板与实时文件监视"></div>
 

@@ -66,12 +66,23 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 | Multimodal & UI | `push_image_to_gemini`, `harvest_gemini_images`, `capture_screenshot`, `preview_grid`, `show_in_panel`, `get_panel_state`, `open_file`, `sidecar_guide` |
 | Goals & Wake | `add_goal`, `update_goal`, `complete_goal`, `list_goals`, `wake_gemini` |
 
+## What Makes GemSideMCP Different
+
+- **Official protocol, not browser automation**: uses Gemini Web's native Remote MCP connector (Streamable HTTP + OAuth 2.1 PKCE) over your own HTTPS tunnel — no API key, no reverse-proxy/cookie scraping, no CDP/9222.
+- **Change safety, not just writes**: every file write/edit/delete creates a Checkpoint; inspect red/green diffs and revert any change in one click.
+- **Security by design**: local OAuth Approval PIN, per-client secrets for dynamic registration, redirect-URI allowlist, Sidecar Token only in request headers (short-lived tickets for SSE/preview), and a high-risk approval card that shows the **full** command (explicit confirm over 2000 chars, hard reject over 20000).
+- **A real workbench, not a chat wrapper**: Side Panel with file tree & previews, tool log, active jobs, outputs, diffs, goals, quota widget, light/dark themes, EN/ZH i18n and inline localhost preview.
+
 ## Quick Start (Step-by-Step)
 
 ### Step 1 — Setup & Start Local Bridge
 1. Require **Node.js >= 20** (optional: `pip install -r requirements-optional.txt` for PDF grids via `preview_grid`).
-2. Expose port `8768` over HTTPS (default `8768`; customizable via `node setup.mjs --port <PORT>` — the extension permits any local port):
-   - **Tailscale Funnel (Recommended)**: `tailscale funnel 8768`
+2. Expose port `8768` over HTTPS (default `8768`; customizable via `node setup.mjs --port <PORT>` — the extension permits any local port). **One-click helper** (auto-detects Tailscale / cloudflared, starts the tunnel and writes `MCP_PUBLIC_URL` into `.env`):
+   ```bash
+   node scripts/tunnel.mjs
+   ```
+   Manual options — full step-by-step guide: **[TUNNEL.md](TUNNEL.md)**:
+   - **Tailscale Funnel (Recommended, stable URL)**: `tailscale funnel 8768`
    - **Cloudflare Tunnel**: `cloudflared tunnel --url http://127.0.0.1:8768`
    - **Custom HTTPS**: Caddy / Nginx / ngrok / Frp forwarding to `127.0.0.1:8768`
 3. Run setup (auto-generates Sidecar Token, OAuth Client ID / Secret and OAuth Approval PIN in `data/`):
@@ -155,10 +166,17 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
      - **协作**：`调用 MCP`、`补 @ 重发`（掉工具一键救场）、`打开目录`
    - 底部可拖拽调高、可一键折叠的 5 面板（`工具` 可展开完整参数与返回、`运行中`、`交付`、`变更`、`目标`）+ 掉 MCP 自动检测提醒。
 
+### 差异化亮点
+
+- **官方协议直连，不是浏览器自动化黑魔法**：走 Gemini Web 原生 Remote MCP 连接器（Streamable HTTP + OAuth 2.1 PKCE）+ 你自己的 HTTPS 隧道，不用 API Key、不反代抠 Cookie、不开 CDP/9222。
+- **写操作可撤回**：每次写入 / 改写 / 删除自动生成 Checkpoint，侧栏看红绿 Diff、一键撤回。
+- **安全是设计的一部分**：OAuth 授权页本机批准码、动态注册客户端独立密钥、回调地址白名单、侧栏令牌只走请求头（SSE / 预览用短时 ticket）、高危审批卡展示**完整命令**（>2000 字符需显式勾选，>20000 字符直接拒绝）。
+- **侧栏工作台，不是聊天壳**：文件树与预览、工具日志、运行中、交付物、变更、目标、额度、浅色/深色主题、中英双语、本地网页内联预览。
+
 ### 快速上手（三步完成）
 1. **初始化并启动本地桥**
    - 安装 **Node.js >= 20**（如需大 PDF 按页拼图可选装 `pip install -r requirements-optional.txt`）；
-   - 用 Tailscale Funnel（`tailscale funnel 8768`）或 Cloudflare Tunnel（`cloudflared tunnel --url http://127.0.0.1:8768`）暴露端口（默认 `8768`，可通过 `node setup.mjs --port <端口>` 自定义，扩展已允许任意本地端口）；
+   - 暴露端口（默认 `8768`，可通过 `node setup.mjs --port <端口>` 自定义，扩展已允许任意本地端口）。一键脚本 `node scripts/tunnel.mjs` 会自动检测 Tailscale / cloudflared 并把公网地址写入 `.env`；详细步骤见 [TUNNEL.md](TUNNEL.md)（Tailscale Funnel（`tailscale funnel 8768`）/ Cloudflare Tunnel（`cloudflared tunnel --url http://127.0.0.1:8768`）等）；
    - 运行 `node setup.mjs`（自动随机生成 Sidecar Token 与 OAuth Client ID / Secret，无需去任何平台申请），然后运行 `node server/server.mjs`（Windows 可双击 `scripts/windows/start-hidden.vbs` 无黑窗后台启动）。
 2. **Chrome 开启开发者模式并安装扩展**
    - 打开 `chrome://extensions` → 开启右上角 **「开发者模式」** → 点击左上角 **「加载已解压的扩展程序」** 选中 `extension/` 文件夹 → 将 **GemSideMCP** 固定到工具栏；

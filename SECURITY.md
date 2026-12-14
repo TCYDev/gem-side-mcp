@@ -29,3 +29,21 @@ Please include:
 3. Affected component (`server/`, `extension/`, `setup.mjs`, or OAuth flow).
 
 We will acknowledge receipt within 72 hours and work with you to verify and release a fix before public disclosure.
+
+## Security Hardening (v1.0.1)
+
+The OAuth and approval flows were hardened after an independent audit:
+
+- **OAuth consent requires a local Approval PIN** (`data/auth_pin.txt`); approval attempts are rate-limited (10 failures / 10 minutes).
+- **Dynamic client registration** now issues a per-client secret, stores registered `redirect_uris`, requires redirect URIs to be Gemini/Google HTTPS hosts or loopback, and is rate-limited.
+- **Authorization** validates the client, the redirect URI (registered allowlist) and PKCE (S256). Authorization codes are single-use, bound to client + redirect, and expire in 10 minutes.
+- **Token endpoint** requires client authentication for both `authorization_code` and `refresh_token` grants; legacy refresh tokens are migrated to the pre-registered client.
+- **Sidecar auth** moved out of URLs: `x-gsc-token` / `Authorization: Bearer` header comparison is constant-time; SSE and inline preview iframes use 10-minute tickets. Debug dumps (`last-authorize.json`, `last-approve-url.txt`) were removed.
+- **Approval gate**: the card shows the full command (no truncation); one-time grants are fingerprinted from the full tool arguments; commands over 2000 characters require an explicit confirmation; commands over 20000 characters are rejected.
+- Fresh installs default to **Read-only** permission.
+
+### Known limitations (by design)
+
+- `run_cmd` executes with the OS user's privileges and is **not OS-sandboxed**. `write` / `full` permission modes and the high-risk approval gate are guardrails, not a security boundary.
+- The high-risk approval gate is a pattern-based guard (best-effort), not a complete policy engine.
+- Exposing the bridge through a tunnel makes `/register`, `/authorize`, `/approve` and `/token` reachable from the internet; authorization is protected by the Approval PIN and redirect allowlist. Keep the tunnel off when not in use.

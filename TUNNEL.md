@@ -1,0 +1,188 @@
+# Tunnel Setup Guide · 隧道配置指南
+
+Gemini Web 运行在云端，它需要能通过 **HTTPS** 访问你本机的桥（默认 `http://127.0.0.1:8768`）。
+`localhost` 不行，所以需要一条 HTTPS 隧道把 `https://<你的域名>` 转发到本机端口。
+
+> 隧道本身只负责转发；真正的访问控制由 GemSideMCP 的 OAuth Approval PIN、Sidecar Token 和权限模式完成。
+> 但隧道 URL 一旦公开，**任何知道地址的人都能访问 `/authorize` 页面**——所以 Approval PIN 不要泄露，不用时关掉隧道更稳妥。
+
+## 一键脚本
+
+```bash
+node scripts/tunnel.mjs                     # 自动检测 tailscale / cloudflared
+node scripts/tunnel.mjs --provider tailscale
+node scripts/tunnel.mjs --provider cloudflare
+node scripts/tunnel.mjs --dry-run           # 只打印将要执行的命令
+```
+
+脚本会：
+
+1. 检测本机装的是 `tailscale` 还是 `cloudflared`（都没有会提示安装）；
+2. 启动隧道；
+3. 发现公网 URL 后自动把 `MCP_PUBLIC_URL` 写进 `.env`；
+4. 打印下一步要填的 MCP 地址和验证命令。
+
+Windows 也可以直接双击 `scripts/windows/start-tunnel.bat`。
+
+---
+
+## Option A — Tailscale Funnel（推荐，URL 固定）
+
+优点：免费、URL 固定（`https://<机器名>.<tailnet>.ts.net`）、不需要域名和证书。
+
+### 步骤
+
+1. **安装 Tailscale** 并登录（桥所在电脑）：
+   https://tailscale.com/download
+   确认桌面端已登录并且机器出现在你的 tailnet 里（`tailscale status`）。
+
+2. **在 Tailscale 管理后台开启 HTTPS 证书**：
+   https://login.tailscale.com/admin/dns → 打开 **HTTPS Certificates**。
+
+3. **启动 Funnel**（任意一种）：
+
+   ```bash
+   node scripts/tunnel.mjs --provider tailscale
+   # 或手动：
+   tailscale funnel --bg 8768
+   ```
+
+   第一次使用按终端提示在浏览器里确认（Funnel 需要节点开启对应属性）。
+   如果提示权限/ACL 问题，到管理后台 → Access Controls 按提示允许 Funnel。
+
+4. 查看公网地址：
+
+   ```bash
+   tailscale funnel status
+   ```
+
+   URL 长这样：`https://your-pc.tailxxxx.ts.net`（没有路径）。
+
+5. 验证桥是否可达（先启动桥）：
+
+   ```bash
+   node server/server.mjs
+   curl https://your-pc.tailxxxx.ts.net/api/health
+   ```
+
+6. `.env` 里确认：
+
+   ```text
+   MCP_PUBLIC_URL=https://your-pc.tailxxxx.ts.net
+   ```
+
+   （一键脚本会自动写入；手动 `tailscale funnel` 时请自己改，然后**重启桥**。）
+
+7. Gemini Web → 自定义 MCP：
+   - Server URL：`https://your-pc.tailxxxx.ts.net/mcp`
+   - 认证方式：OAuth
+   - 授权页输入 `setup.mjs` 输出的 Approval PIN。
+
+安全提醒：Funnel 是**对公网开放**的，Tailscale ACL 不会拦公网流量——访问控制靠 OAuth Approval PIN / Sidecar Token。不用时：
+
+```bash
+tailscale funnel reset
+```
+
+---
+
+## Option B — Cloudflare Tunnel
+
+### B1. Quick Tunnel（无需账号，随机 URL，适合试用）
+
+```bash
+node scripts/tunnel.mjs --provider cloudflare
+# 或手动：
+cloudflared tunnel --url http://127.0.0.1:8768
+```
+
+输出里会有 `https://<random>.trycloudflare.com`。
+**每次重启 tunnel URL 都会变**，变了以后要同步改 `.env` 里的 `MCP_PUBLIC_URL`，并在 Gemini Web 重新填 MCP 地址。
+
+### B2. Named Tunnel（固定自定义域名）
+
+前提：有一个域名托管在 Cloudflare。
+
+```bash
+cloudflared tunnel login
+cloudflared tunnel create gem-side-mcp
+cloudflared tunnel route dns gem-side-mcp mcp.example.com
+```
+
+`~/.cloudflared/config.yml`：
+
+```yaml
+tunnel: gem-side-mcp
+credentials-file: C:\Users\<you>\.cloudflared\<tunnel-id>.json
+ingress:
+  - hostname: mcp.example.com
+    service: http://127.0.0.1:8768
+  - service: http_status:404
+```
+
+运行：
+
+```bash
+cloudflared tunnel run gem-side-mcp
+```
+
+`.env`：
+
+```text
+MCP_PUBLIC_URL=https://mcp.example.com
+```
+
+重启桥，然后在 Gemini Web 填 `https://mcp.example.com/mcp`。
+
+> 不建议在 Cloudflare 前面再加 Access（要求额外 header 或登录页），Gemini Web 的 MCP 连接器拿不到这些 header，OAuth 流程会断。访问控制交给 GemSideMCP 自己的 Approval PIN。
+
+---
+
+## Option C — 其他反代
+
+Caddy / Nginx / ngrok / frp 都行，要求：
+
+- 必须提供 **HTTPS**（Gemini Web 要求）；
+- 外网路径 `/mcp` 转发到本机 `8768`，其余路径同源转发；
+- `MCP_PUBLIC_URL` 必须等于你从公网看到的 origin（不要带 `/mcp`，不要带尾斜杠）；
+- 不要缓存 `/mcp` 和 `/api/events`（SSE 长连接）。
+
+Nginx 示例：
+
+```nginx
+server {
+  listen 443 ssl;
+  server_name mcp.example.com;
+  # ssl_certificate ... ;
+  location / {
+    proxy_pass http://127.0.0.1:8768;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_buffering off;          # SSE
+    proxy_read_timeout 3600s;
+  }
+}
+```
+
+---
+
+## 配好隧道后的检查清单
+
+- [ ] `https://<你的地址>/api/health` 返回 `{"ok":true,...}`
+- [ ] `.env` 的 `MCP_PUBLIC_URL` 与公网 origin 完全一致（无尾斜杠）
+- [ ] 桥已重启（读取新的 `MCP_PUBLIC_URL`）
+- [ ] Gemini Web 的 MCP 地址是 `https://<你的地址>/mcp`
+- [ ] 授权时输入的是 `data/auth_pin.txt` 里的 Approval PIN（不是 Sidecar Token）
+
+## 常见问题
+
+| 现象 | 原因 / 处理 |
+|---|---|
+| 404 / 502 | 隧道指向的端口不对，或桥没启动；先开 `node server/server.mjs`，检查 `http://127.0.0.1:8768/api/health` |
+| Gemini 添加 MCP 时报错 / OAuth 回调失败 | `MCP_PUBLIC_URL` 与 Gemini 里填的地址不一致（协议/http/https/域名/端口要完全一致）；改完 `.env` 后重启桥并重新添加连接器 |
+| 授权页一直 400 `redirect_uri not allowed` | 回调地址只能是 `https://gemini.google.com/...` 或本机回环；检查是否用了别的客户端/自建回调 |
+| 授权页提示 PIN 错误 | 从 `data/auth_pin.txt` 复制完整值（`p_` 开头），不是 Sidecar Token；错 10 次会锁 10 分钟 |
+| 侧栏一直 MCP 在线但 Gemini 调工具没反应 | 确认 Gemini 自定义 MCP 已启用；在对话里输入 `@GemSideMCP 列目录`；看桥终端日志有没有 `POST /mcp` |
+| 隧道 URL 每次变 | 用 Tailscale Funnel 或 Cloudflare Named Tunnel 固定 URL |
+
+更多安全说明见 [SECURITY.md](SECURITY.md)。

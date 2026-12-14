@@ -28,6 +28,8 @@ Gemini Web connects to the server through its native custom Remote MCP connector
 ```bash
 node setup.mjs            # interactive; or flags below
 node setup.mjs --workspace "<abs path>" --port 8768 --public-url "https://your-host.example" --non-interactive --json
+node scripts/tunnel.mjs   # one-click: auto-detects tailscale/cloudflared and writes MCP_PUBLIC_URL
+# manual alternatives:
 tailscale funnel 8768     # or: cloudflared tunnel --url http://127.0.0.1:8768
 node server/server.mjs
 ```
@@ -78,6 +80,8 @@ Note: `run_cmd` runs with the user's OS privileges — it is **not an OS sandbox
 - The approval card shows the **full command**; long commands (>2000 chars) collapse and require expanding + checking a confirmation box; the server rejects allow without `confirmReviewed`; commands >20000 chars are rejected outright.
 - One-time grants (5 minutes) are fingerprinted from the full tool args (`sha256(tool + "\0" + JSON.stringify(args))`), not the truncated summary.
 - 18-second fast path: if the user has not decided, the tool call returns `pending_approval` and the approval card stays for 10 minutes; approving later issues a one-time grant and wakes the chat.
+
+Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 
 ## Tools (19)
 
