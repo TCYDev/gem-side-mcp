@@ -83,7 +83,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 **Workbench & session helpers**
 - Resizable, collapsible bottom dock with live badges: **Tools** (expandable args/result), **Active Jobs** (tail + kill), **Outputs** (click to preview), **Changes** (diff + Undo), **Goals**.
 - **Dropped-MCP detection**: detects when the connector is forgotten and offers "Retry @" (auto-prepends `@GemSideMCP` and resends the last prompt) or inserts `@GemSideMCP`.
-- **Conversation health**: a line under the message bar shows the current conversation's turns / characters (colored when large); click it to calibrate by deep-scanning the Gemini conversation (content-script scroll scan). **Quota & burn-rate ETA**: 5-hour & weekly usage from same-origin `/usage` (15-min polling + manual refresh).
+- **Quota & burn-rate ETA**: 5-hour & weekly usage from same-origin `/usage` (15-min polling + manual refresh) and an estimated time-to-exhaustion for the 5h quota based on the current burn rate.
 - **Permissions & approvals**: read / write / full switch, high-risk approval banner, approval gate toggle; light/dark theme and EN/ZH live switch.
 
 ### 6. Goals, Reminders & Auto-Wake
@@ -230,7 +230,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 **工作台与会话辅助**
 - 底部可拖拽 / 可折叠 5 面板：**工具**（展开参数与返回）、**运行中**（日志尾 + 终止）、**交付**（点击预览）、**变更**（Diff + 撤回）、**目标**。
 - **掉 MCP 检测**：识别「连接器被忘掉」并给出「补 @ 重发上一句」或插入 `@GemSideMCP`。
-- **对话健康度**：消息栏下方显示当前对话的轮数 / 字数（过大时变色提示），点击即可校准（自动翻页扫描当前 Gemini 对话）；另显示按当前速度估算的 5h 额度用尽时间。**额度**由内容脚本同源读取 `/usage`（15 分钟轮询 + 手动刷新）。
+- **额度与消耗速率**：5 小时 / 每周额度由内容脚本同源读取 `/usage`（15 分钟轮询 + 手动刷新），并按当前消耗速度估算 5h 额度用尽时间。
 - 权限三档切换、高危审批横幅、审批门开关；浅色 / 深色主题、中 / 英实时切换。
 
 ### 6. 目标、提醒与自动唤醒

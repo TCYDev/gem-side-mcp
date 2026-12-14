@@ -228,8 +228,6 @@ async function renderFiles() {
   });
   filesEl.appendChild(crumb);
 
-
-
   let filterInput = null;
   if (data.items.length >= 6) {
     filterInput = document.createElement('input');
@@ -612,49 +610,6 @@ let MCP_MENTION = '@GemSideMCP';
 const quotaLeft = document.getElementById('quota-left');
 const mcpAlertEl = document.getElementById('mcpAlert');
 let convCache = null;
-const convHealthEl = document.getElementById('convHealth');
-let convCalibrating = false;
-function renderConvHealth(busy) {
-  if (!convHealthEl) return;
-  const isEn = window.__gscLang === 'en';
-  if (busy) {
-    convHealthEl.classList.add('on');
-    convHealthEl.classList.remove('warn');
-    convHealthEl.textContent = isEn ? 'Conversation health: calibrating…' : '对话健康度：校准中…';
-    return;
-  }
-  if (!convCache) return;
-  const turns = Number(convCache.turns) || 0;
-  const chars = Number(convCache.chars) || 0;
-  if (!turns && !chars) { convHealthEl.classList.remove('on'); return; }
-  convHealthEl.classList.add('on');
-  convHealthEl.classList.toggle('warn', turns >= 100 || chars >= 150000);
-  convHealthEl.textContent = isEn
-    ? `Conversation health: ${turns} turns · ${chars.toLocaleString()} chars (click to calibrate)`
-    : `对话健康度：${turns} 轮 · ${chars.toLocaleString()} 字（点击校准）`;
-}
-async function calibrateConversation() {
-  if (convCalibrating) return;
-  convCalibrating = true;
-  renderConvHealth(true);
-  try {
-    const res = await chrome.runtime.sendMessage({ type: 'gsc-conv-relay', scan: true });
-    if (res && res.ok) {
-      convCache = res;
-      renderConvHealth();
-      msg(L('已校准：', 'Calibrated: ') + (res.turns || 0) + L(' 轮 · ', ' turns · ') + (res.chars || 0) + L(' 字', ' chars'));
-    } else {
-      renderConvHealth();
-      msg((window.__gscLang === 'en' ? 'Calibration failed: ' : '校准失败：') + ((res && res.error) || (window.__gscLang === 'en' ? 'open the Gemini tab' : '请打开 Gemini 标签页')));
-    }
-  } catch (e) {
-    renderConvHealth();
-    msg((window.__gscLang === 'en' ? 'Calibration failed: ' : '校准失败：') + e.message);
-  } finally {
-    convCalibrating = false;
-  }
-}
-if (convHealthEl) convHealthEl.onclick = calibrateConversation;
 let lastMcpCallAt = 0;
 let dismissedMcpDropKey = '';
 
@@ -732,7 +687,7 @@ function checkMcpDrop() {
 async function loadConvStats(retry) {
   try {
     const res = await chrome.runtime.sendMessage({ type: 'gsc-conv-relay', scan: false });
-    if (res && res.ok) { convCache = res; renderConvHealth(); checkMcpDrop(); return; }
+    if (res && res.ok) { convCache = res; checkMcpDrop(); return; }
     if (!retry) { setTimeout(() => loadConvStats(true), 2000); }
   } catch (e) {
     if (!retry) { setTimeout(() => loadConvStats(true), 2000); }
@@ -1148,7 +1103,6 @@ setInterval(drawQuota, 10000);
 // 调试钩子（仅供本地测试）
 window.__gscShowPath = showPath;
 
-
 // ---------- 主题切换（浅色 / 深色） & 语言切换（中 / EN） ----------
 (() => {
   const SUN_SVG = '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>';
@@ -1211,7 +1165,6 @@ window.__gscShowPath = showPath;
     window.__gscEnh?.refreshPreviewActionsLang?.();
     if (typeof drawQuota === 'function') drawQuota();
     if (typeof drawLower === 'function') drawLower();
-    if (typeof renderConvHealth === 'function') renderConvHealth();
     if (!isInit && typeof renderFiles === 'function') renderFiles();
     if (qtimeEl && qtimeEl.textContent) qtimeEl.textContent = qtimeEl.textContent.replace(/^(?:更新 |Upd )/, l === 'en' ? 'Upd ' : '更新 ');
     msg(lastRawMsg || '就绪');
@@ -1223,7 +1176,6 @@ window.__gscShowPath = showPath;
     langBtn.onclick = () => applyLang(window.__gscLang === 'en' ? 'zh' : 'en');
   }
 })();
-
 
 // ---------- 动态连接配置（零硬编码 Token） ----------
 (() => {

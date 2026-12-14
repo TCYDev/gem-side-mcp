@@ -432,9 +432,9 @@
   async function buildHandoffPackage() {
     const chatHistory = await extractRecentGeminiTurns();
     const body = {
-      title: (typeof convCache !== 'undefined' && convCache?.title) || '',
-      turns: (typeof convCache !== 'undefined' && convCache?.turns) || 0,
-      chars: (typeof convCache !== 'undefined' && convCache?.chars) || 0,
+      title: (typeof lastConv !== 'undefined' && lastConv?.title) || '',
+      turns: (typeof lastConv !== 'undefined' && lastConv?.turns) || 0,
+      chars: (typeof lastConv !== 'undefined' && lastConv?.chars) || 0,
       chatHistory,
     };
     const r = await fetch(`${API}/handoff`, {
@@ -583,9 +583,9 @@
       try {
         const chatHistory = await extractRecentGeminiTurns();
         const body = {
-          title: (typeof convCache !== 'undefined' && convCache?.title) || '',
-          turns: (typeof convCache !== 'undefined' && convCache?.turns) || 0,
-          chars: (typeof convCache !== 'undefined' && convCache?.chars) || 0,
+          title: (typeof lastConv !== 'undefined' && lastConv?.title) || '',
+          turns: (typeof lastConv !== 'undefined' && lastConv?.turns) || 0,
+          chars: (typeof lastConv !== 'undefined' && lastConv?.chars) || 0,
           chatHistory,
         };
         const r = await fetch(`${API}/handoff`, {

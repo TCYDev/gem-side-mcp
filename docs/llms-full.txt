@@ -125,7 +125,7 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 - Generated images: `harvest_gemini_images` / "Save Img" saves the latest generated image(s) to the workspace with zero tokens; listed under Outputs.
 - Local web preview: workspace `.html` with Page/Source toggle + refresh + open in new tab; localhost/127.0.0.1 dev server inline preview.
 - Built-in viewers: image, PDF, video (≤200MB inline), text/Markdown/source (≤20k chars/5MB), HTML, Office (Locate/Open); `search_files` extracts .docx/.xlsx text. Audio files have no inline player — use "Send Audio" / "Path Only" in the preview toolbar.
-- Workbench: resizable collapsible dock (Tools, Active Jobs, Outputs, Changes, Goals); dropped-MCP detection + "Retry @" (auto-prepend @GemSideMCP and resend last prompt); conversation health line under the message bar (turns/chars, click to calibrate via content-script deep scan); quota & burn-rate ETA; permission switch; approval banner.
+- Workbench: resizable collapsible dock (Tools, Active Jobs, Outputs, Changes, Goals); dropped-MCP detection + "Retry @" (auto-prepend @GemSideMCP and resend last prompt); quota & burn-rate ETA; permission switch; approval banner.
 
 ## Goals, reminders & auto-wake
 
@@ -140,7 +140,6 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 
 - Light/dark theme, live English/Chinese switching.
 - Side Panel file tree + previews (images, PDF, video, text/Markdown/source, HTML page/source, Office locate/open); audio files can be sent to chat from the preview toolbar.
-- Conversation health line under the message bar: turns/characters for the current conversation; click to calibrate (deep-scan of the current Gemini conversation via the content script).
 - Push/pull between panel and chat: push images/PDF/video/audio/frames to the composer, insert path/URL/@GemSideMCP, push deliverables from chat via show_in_panel; clickable path tokens; focus reporting.
 - Quota widget: 5-hour & weekly Gemini usage fetched same-origin from the page content script; 15-minute polling + manual refresh button.
 - Quick actions: Pack & New, Handoff, New Chat, Copy Reply, Save Img, Copy Code, Call MCP, Retry @, Open Dir.
