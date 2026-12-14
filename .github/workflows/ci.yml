@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Check Node.js & Extension JS syntax
+        run: |
+          node --check setup.mjs
+          node --check server/server.mjs
+          node --check server/enhancements.mjs
+          node --check extension/background.js
+          node --check extension/content.js
+          node --check extension/sidepanel.js
+          node --check extension/enhancements_ui.js
+
+      - name: Validate JSON files
+        run: |
+          node -e "
+            const fs = require('fs');
+            const manifest = JSON.parse(fs.readFileSync('extension/manifest.json', 'utf8'));
+            if (manifest.manifest_version !== 3) throw new Error('Expected MV3');
+            if (!manifest.side_panel?.default_path) throw new Error('Missing side_panel.default_path');
+            JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            console.log('JSON validation passed:', manifest.name, manifest.version);
+          "
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check optional Python helper syntax
+        run: python3 -m py_compile server/preview_grid.py

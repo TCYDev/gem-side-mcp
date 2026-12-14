@@ -1,0 +1,32 @@
+name: Feature Request
+description: Suggest a new feature, MCP tool, or Side Panel improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea to make GemSideMCP better? Let's hear it!
+        欢迎提出新功能、新 MCP 工具或侧栏交互改进建议！
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case / 使用场景与痛点
+      description: What problem does this feature solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution / 期望方案
+      description: Describe how you envision it working (e.g., new MCP tool, UI button, config option).
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered / 备选方案或补充说明
+      description: Any workarounds, references, or screenshots.

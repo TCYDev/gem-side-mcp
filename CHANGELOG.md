@@ -1,0 +1,25 @@
+# Changelog
+
+All notable changes to **GemSideMCP** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0] - 2026-12-14
+
+### Added
+- **Zero-Dependency Node.js Remote MCP Server** (`server/server.mjs`, `server/enhancements.mjs`) implementing Streamable HTTP + OAuth 2.1 (PKCE) with dynamic client registration and interactive `setup.mjs`.
+- **Complete Local Toolset**:
+  - Files & search: `fs_read_batch`, `fs_write_batch`, `fs_edit_file` (CRLF/LF-preserving surgical patch), `fs_manage`, `search_files`.
+  - Execution: `run_cmd` with sync execution, inline Python/Node scripts, background job streaming, kill control, and completion wake-up.
+  - Multimodal & UI: `push_image_to_gemini` (images, chunked MP4/WebM up to 100MB, PDF, audio), `harvest_gemini_images`, `capture_screenshot`, `preview_grid`, `show_in_panel`, `get_panel_state`, `open_file`, `sidecar_guide`.
+  - Goals & orchestration: `add_goal`, `update_goal`, `complete_goal`, `list_goals`, `wake_gemini`.
+- **Chrome Manifest V3 Side Panel Extension** (`extension/`):
+  - 100% zero-CDP / zero-`9222` browser RPC bridge.
+  - Light / Dark theme toggle and full English / Chinese live i18n.
+  - Real-time 5-hour & weekly Gemini quota tracker (same-origin `/usage` fetch via `content.js` with manual `↻` refresh and 15-minute polling).
+  - 3×3 Chat Control Deck (`Pack & New`, `Handoff`, `New Chat`, `Copy Reply`, `Save Img`, `Copy Code`, `Call MCP`, `Retry @`, `Open Dir`).
+  - Resizable bottom dock with 5 live-badged tabs (**Tools**, **Active Jobs**, **Outputs**, **Diffs** with one-click Checkpoint Undo, and **Goals**).
+  - Inline local web preview for workspace `.html` files (Source/Page toggle) and `localhost` dev servers.
+  - High-risk command approval gate with 18s fast-path and 5-minute one-time grant.
+  - Automatic `content.js` re-injection into open Gemini tabs after extension reload.
+- **Documentation & Scripts**: Bilingual `README.md` with UI previews (`assets/preview-themes.png`, `assets/preview-diffs.png`), `INSTALL_BY_AI.md`, and Windows silent launcher (`scripts/windows/start-hidden.vbs`).

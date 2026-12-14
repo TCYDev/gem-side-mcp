@@ -1,0 +1,67 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in GemSideMCP
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please fill in the details below so we can reproduce and fix it quickly.
+        感谢反馈问题！请填写以下信息以便快速复现与定位。
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component / 所属模块
+      options:
+        - Node.js MCP Server (server/)
+        - Chrome Side Panel Extension (extension/)
+        - Setup / HTTPS Tunnel (setup.mjs)
+        - Documentation / Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened? / 问题描述
+      description: A clear and concise description of the bug.
+      placeholder: Describe what went wrong...
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce / 复现步骤
+      placeholder: |
+        1. Start server with `node server/server.mjs`
+        2. Open Side Panel on gemini.google.com
+        3. Click '...'
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior / 预期行为
+      placeholder: What did you expect to happen?
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment / 运行环境
+      placeholder: |
+        - OS: Windows 11 / macOS / Linux
+        - Node.js version: v20.x
+        - Chrome version: 13x
+        - Tunnel: Tailscale Funnel / Cloudflare Tunnel / Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or Screenshots / 日志或截图
+      description: Please redact any tokens, OAuth secrets, or private local file paths before posting.
+      render: text

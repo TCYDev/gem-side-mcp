@@ -1,5 +1,11 @@
 # GemSideMCP
 
+[![CI](https://github.com/TCYDev/gem-side-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/TCYDev/gem-side-mcp/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Chrome MV3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)](extension/manifest.json)
+[![Last Commit](https://img.shields.io/github/last-commit/TCYDev/gem-side-mcp)](https://github.com/TCYDev/gem-side-mcp/commits/main)
+
 **Turn official Gemini Web (`gemini.google.com`) into a local desktop AI workspace — zero reverse proxy, zero Cookie scraping, zero CDP/9222 debugging port.**
 
 GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable HTTP + OAuth 2.1 PKCE) with a **Chrome Manifest V3 Side Panel Extension**. Without leaving your everyday Chrome browser, Gemini can safely read/edit local files, run background scripts, inspect multimodal outputs, preview local web apps, and hand off long conversations automatically.

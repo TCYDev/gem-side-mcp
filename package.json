@@ -1,0 +1,33 @@
+{
+  "name": "gem-side-mcp",
+  "version": "1.0.0",
+  "description": "Turn official Gemini Web (gemini.google.com) into a local desktop AI workspace — zero reverse proxy, zero Cookie scraping, zero CDP/9222.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TCYDev/gem-side-mcp.git"
+  },
+  "bugs": {
+    "url": "https://github.com/TCYDev/gem-side-mcp/issues"
+  },
+  "homepage": "https://github.com/TCYDev/gem-side-mcp#readme",
+  "scripts": {
+    "setup": "node setup.mjs",
+    "start": "node server/server.mjs",
+    "check": "node --check setup.mjs && node --check server/server.mjs && node --check server/enhancements.mjs && node --check extension/background.js && node --check extension/content.js && node --check extension/sidepanel.js && node --check extension/enhancements_ui.js && node -e \"const fs=require('fs');const m=JSON.parse(fs.readFileSync('extension/manifest.json','utf8'));if(m.manifest_version!==3)process.exit(1);console.log('manifest OK:',m.name,m.version);\""
+  },
+  "keywords": [
+    "gemini",
+    "mcp",
+    "model-context-protocol",
+    "chrome-extension",
+    "side-panel",
+    "local-workspace",
+    "oauth2"
+  ]
+}
