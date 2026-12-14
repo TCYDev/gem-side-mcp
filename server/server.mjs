@@ -1,0 +1,2084 @@
+#!/usr/bin/env node
+/**
+ * GemSideMCP — Local Workspace MCP Server & Side Panel Sidecar (Zero npm deps, Node >= 20)
+ * - Remote MCP: Streamable HTTP (POST /mcp) with OAuth 2.1 + PKCE
+ * - Zero CDP / debugging port: 100% Chrome Side Panel Extension RPC
+ */
+import http from 'node:http';
+import { randomUUID, randomBytes, createHash } from 'node:crypto';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createCheckpointManager, createPanelFocus, buildHandoff, createApprovalGate } from './enhancements.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '..');
+const DATA_DIR = path.resolve(process.env.MCP_DATA_DIR || path.join(ROOT, 'data'));
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+try {
+  const envFile = path.join(ROOT, '.env');
+  if (fs.existsSync(envFile)) {
+    for (const rawLine of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) continue;
+      const eq = line.indexOf('=');
+      if (eq <= 0) continue;
+      const k = line.slice(0, eq).trim();
+      let v = line.slice(eq + 1).trim();
+      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+      if (!(k in process.env)) process.env[k] = v;
+    }
+  }
+} catch {}
+
+const HOST = process.env.MCP_HOST || '127.0.0.1';
+const PORT = Number(process.env.MCP_PORT || 8768);
+const PYTHON = process.env.MCP_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+
+const expandHome = (p) => String(p || '').replace(/^~(?=$|[\\/])/, os.homedir());
+let WORKSPACE = (() => {
+  try {
+    const t = fs.readFileSync(path.join(DATA_DIR, 'workspace.txt'), 'utf8').trim();
+    if (t) return path.resolve(expandHome(t));
+  } catch {}
+  const fallback = path.join(os.homedir(), 'GemSideMCP-workspace');
+  const dir = path.resolve(expandHome(process.env.MCP_WORKSPACE || fallback));
+  try { fs.mkdirSync(dir, { recursive: true }); } catch {}
+  return dir;
+})();
+const PUBLIC_URL = (process.env.MCP_PUBLIC_URL || `http://${HOST}:${PORT}`).replace(/\/$/, '');
+const MAX_LOG = 2000;
+const CREATE_NO_WINDOW = 0x08000000;
+
+/** 让命令里的 powershell/pwsh 以隐藏、非交互模式运行，结束即退出 */
+function hidePowerShell(cmd) {
+  return String(cmd)
+    .replace(/\b(powershell(?:\.exe)?|pwsh(?:\.exe)?)\b/gi, (m) => m + ' -NoProfile -NonInteractive -WindowStyle Hidden')
+    .replace(/\s-NoExit\b/gi, '');
+}
+
+/** 结束整棵进程树（超时或残留子进程） */
+function killTree(pid) {
+  if (!pid) return;
+  try { spawn('taskkill', ['/T', '/F', '/PID', String(pid)], { windowsHide: true, stdio: 'ignore' }); } catch {}
+}
+
+const SERVER_NAME = 'gem-side-mcp';
+const SERVER_VERSION = '0.5.0';
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+
+// ---------- 凭据 ----------
+function loadOrCreate(file, prefix) {
+  try {
+    const t = fs.readFileSync(path.join(DATA_DIR, file), 'utf8').trim();
+    if (t) return t;
+  } catch {}
+  const t = prefix + randomBytes(24).toString('hex');
+  fs.writeFileSync(path.join(DATA_DIR, file), t + '\n');
+  return t;
+}
+const CLIENT_ID = process.env.MCP_CLIENT_ID || loadOrCreate('client_id.txt', 'gemini-local-');
+const CLIENT_SECRET = process.env.MCP_CLIENT_SECRET || loadOrCreate('client_secret.txt', 'secret_');
+
+// ---------- 令牌持久化（重启不掉线） ----------
+const TOKEN_FILE = path.join(DATA_DIR, 'tokens.json');
+const codes = new Map();
+const tokens = (() => {
+  try {
+    const j = JSON.parse(fs.readFileSync(TOKEN_FILE, 'utf8'));
+    return new Map(Object.entries(j).filter(([, e]) => e.expires > Date.now()));
+  } catch {
+    return new Map();
+  }
+})();
+function saveTokens() {
+  try {
+    fs.writeFileSync(TOKEN_FILE, JSON.stringify(Object.fromEntries(tokens)), 'utf8');
+  } catch {}
+}
+function issueToken() {
+  const t = 'at_' + randomBytes(28).toString('hex');
+  const r = 'rt_' + randomBytes(28).toString('hex');
+  tokens.set(t, { expires: Date.now() + 24 * 3600 * 1000, refresh: r, kind: 'access' });
+  tokens.set(r, { expires: Date.now() + 90 * 24 * 3600 * 1000, kind: 'refresh' });
+  saveTokens();
+  return { access: t, refresh: r };
+}
+function validToken(t) {
+  const rec = tokens.get(t);
+  if (!rec || rec.kind !== 'access') return false;
+  if (rec.expires < Date.now()) return false;
+  return true;
+}
+
+// ---------- 通用 ----------
+function insideWorkspace(p) {
+  const abs = path.resolve(WORKSPACE, p || '.');
+  if (PERMISSION === 'full') return abs;
+  const rel = path.relative(WORKSPACE, abs);
+  if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) return abs;
+  throw new Error(`路径越界：${p}（当前权限「${PERM_LABEL[PERMISSION]}」，只允许 ${WORKSPACE} 内）`);
+}
+function truncate(s, max = MAX_LOG) {
+  s = String(s ?? '');
+  if (s.length <= max) return s;
+  const half = Math.floor((max - 40) / 2);
+  return `${s.slice(0, half)}\n…[已截断 ${s.length - half * 2} 字符]…\n${s.slice(-half)}`;
+}
+const ok = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data) }] });
+const fail = (msg) => ({ content: [{ type: 'text', text: String(msg).slice(0, 400) }], isError: true });
+
+function runPythonFile(script, args) {
+  return new Promise((resolve) => {
+    const child = spawn(PYTHON, [path.join(HERE, script), ...args], { stdio: 'ignore', windowsHide: true });
+    child.on('error', () => resolve(-1));
+    child.on('exit', (code) => resolve(code ?? -1));
+  });
+}
+
+async function pythonJob(script, job, suffix = '.json') {
+  const tmpDir = path.join(os.tmpdir(), 'gsc-run');
+  await fsp.mkdir(tmpDir, { recursive: true });
+  const id = randomUUID();
+  const jobPath = path.join(tmpDir, `${id}${suffix}`);
+  const resPath = path.join(tmpDir, `${id}.out.json`);
+  await fsp.writeFile(jobPath, JSON.stringify(job), 'utf8');
+  const code = await runPythonFile(script, [jobPath, resPath]);
+  let res = null;
+  try { res = JSON.parse(await fsp.readFile(resPath, 'utf8')); } catch {}
+  await fsp.rm(jobPath, { force: true }).catch(() => {});
+  await fsp.rm(resPath, { force: true }).catch(() => {});
+  return { code, res };
+}
+
+function imageSize(buf) {
+  try {
+    if (buf.length > 24 && buf[0] === 0x89 && buf[1] === 0x50) {
+      return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
+    }
+    if (buf.length > 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+      let i = 2;
+      while (i < buf.length - 9) {
+        if (buf[i] !== 0xff) { i++; continue; }
+        const m = buf[i + 1];
+        const len = buf.readUInt16BE(i + 2);
+        if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+          return { h: buf.readUInt16BE(i + 5), w: buf.readUInt16BE(i + 7) };
+        }
+        i += 2 + len;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+function extFromMime(m) {
+  if (m.includes('png')) return '.png';
+  if (m.includes('webp')) return '.webp';
+  if (m.includes('gif')) return '.gif';
+  return '.jpg';
+}
+function parseRatio(s) {
+  if (!s) return [16, 9];
+  const m = String(s).match(/^\s*(\d+(?:\.\d+)?)\s*[:：/xX]\s*(\d+(?:\.\d+)?)\s*$/);
+  if (m) return [parseFloat(m[1]), parseFloat(m[2])];
+  const n = parseFloat(s);
+  if (Number.isFinite(n) && n > 0) return [n, 1];
+  return [16, 9];
+}
+function slugify(s) {
+  return String(s).toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'images';
+}
+
+// ---------- 工具实现 ----------
+
+
+async function buildGrid(inputsRel, opts = {}) {
+  const inputs = inputsRel.map((p) => insideWorkspace(p));
+  const jobId = randomUUID().slice(0, 8);
+  const outRel = path.join('previews', `grid-${Date.now()}-${jobId}.jpg`);
+  const out = insideWorkspace(outRel);
+  const tmpdir = path.join(HERE, '.tmp', 'pdf', jobId);
+  try {
+    const { code, res } = await pythonJob('preview_grid.py', {
+      inputs,
+      pdf_pages: opts.pdf_pages || '1-9',
+      cols: opts.cols || 3,
+      max_width: opts.max_width || 1280,
+      out,
+      tmpdir,
+    });
+    if (!res) throw new Error(`预览图构建失败（exit ${code}）`);
+    const buf = await fsp.readFile(res.output);
+    return { base64: buf.toString('base64'), meta: { ...res, output: outRel } };
+  } finally {
+    await fsp.rm(tmpdir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+async function toolPreviewGrid({
+  inputs,
+  pdf_pages = '1-9',
+  cols = 3,
+  max_width = 2400,
+  open_local = false,
+  return_mcp_image = false,
+  push_to_gemini = false,
+  prompt = '',
+  auto_send = true,
+}) {
+  const list = Array.isArray(inputs) ? inputs : [inputs];
+  if (!list.length) throw new Error('inputs 不能为空');
+  if (list.length > 24) throw new Error('一次最多 24 个输入');
+  const g = await buildGrid(list, { pdf_pages, cols, max_width });
+  if (open_local) {
+    try {
+      spawn('cmd.exe', ['/c', 'start', '', insideWorkspace(g.meta.output)], { stdio: 'ignore', detached: true, windowsHide: true }).unref();
+    } catch {}
+  }
+  const payload = { ok: true, ...g.meta };
+  if (push_to_gemini) {
+    const defaultPrompt = `请审阅刚生成的预览拼图（${list.map((p) => path.basename(p)).join('、')}，共 ${g.meta.count || 1} 项），核验版面留白、图表对齐与清晰度并指出异常。`;
+    const pushRes = await pushViaExtension([g.meta.output], prompt || defaultPrompt, auto_send !== false);
+    payload.pushed = { ok: pushRes.ok, via: pushRes.via || 'none', error: pushRes.error };
+  }
+  const content = [{ type: 'text', text: JSON.stringify(payload) }];
+  if (return_mcp_image) {
+    content.push({ type: 'image', data: g.base64, mimeType: 'image/jpeg' });
+  }
+  return { content };
+}
+
+const IGNORE_DIRS = new Set(['.git', '__pycache__', 'node_modules', '.venv', 'venv', '.tmp', 'pylibs']);
+
+async function treeOf(dir, depth = 2) {
+  const out = [];
+  async function walk(d, level) {
+    if (level > depth || out.length > 300) return;
+    for (const e of await fsp.readdir(d, { withFileTypes: true })) {
+      if (out.length > 300) return;
+      if (e.isDirectory()) {
+        if (IGNORE_DIRS.has(e.name)) continue;
+        out.push({ type: 'dir', path: path.relative(WORKSPACE, path.join(d, e.name)) });
+        await walk(path.join(d, e.name), level + 1);
+      } else {
+        const s = await fsp.stat(path.join(d, e.name));
+        out.push({ type: 'file', path: path.relative(WORKSPACE, path.join(d, e.name)), bytes: s.size });
+      }
+    }
+  }
+  await walk(dir, 0);
+  return out;
+}
+
+async function toolFsReadBatch({ paths, max_lines = 300, start_line = 0 }) {
+  const list = Array.isArray(paths) ? paths : [paths];
+  if (!list.length) throw new Error('paths 不能为空');
+  const results = [];
+  let budget = 24000; // 总字符预算，防止撑爆上下文
+  for (const p of list.slice(0, 20)) {
+    try {
+      const abs = insideWorkspace(p);
+      const st = await fsp.stat(abs);
+      if (st.isDirectory()) {
+        results.push({ path: p, kind: 'dir', entries: await treeOf(abs) });
+        continue;
+      }
+      const buf = await fsp.readFile(abs);
+      if (buf.includes(0)) {
+        results.push({ path: p, kind: 'binary', bytes: buf.length });
+        continue;
+      }
+      const all = buf.toString('utf8').split(/\r?\n/);
+      const from = Math.max(0, Number(start_line) || 0);
+      const slice = all.slice(from, from + Math.max(1, Number(max_lines) || 300));
+      let text = slice.join('\n');
+      if (text.length > budget) text = text.slice(0, budget) + '\n…[预算截断]…';
+      budget -= text.length;
+      results.push({ path: p, kind: 'file', bytes: buf.length, total_lines: all.length, start_line: from, content: text });
+    } catch (e) {
+      results.push({ path: p, error: String(e.message || e).slice(0, 200) });
+    }
+  }
+  return ok({ count: results.length, items: results });
+}
+
+async function toolFsWriteBatch({ files }) {
+  if (!Array.isArray(files) || !files.length) throw new Error('files 不能为空');
+  if (files.length > 50) throw new Error('一次最多 50 个文件');
+  const written = [];
+  for (const f of files) {
+    const abs = insideWorkspace(f.path);
+    const cpTok = await checkpoints.snapshotBefore(abs, path.relative(WORKSPACE, abs) || f.path, 'fs_write_batch').catch(() => null);
+    await fsp.mkdir(path.dirname(abs), { recursive: true });
+    const data = String(f.content ?? '');
+    if (f.mode === 'append') await fsp.appendFile(abs, data, 'utf8');
+    else await fsp.writeFile(abs, data, 'utf8');
+    await checkpoints.commitAfter(cpTok).catch(() => null);
+    written.push({ path: f.path, bytes: Buffer.byteLength(data), mode: f.mode === 'append' ? 'append' : 'overwrite' });
+  }
+  return ok({ ok: true, count: written.length, files: written });
+}
+
+async function toolFsEditFile({ path: relPath, edits, dry_run = false }) {
+  if (!relPath) throw new Error('path 不能为空');
+  if (!Array.isArray(edits) || !edits.length) throw new Error('edits 不能为空');
+  const abs = insideWorkspace(relPath);
+  const st = await fsp.stat(abs).catch(() => null);
+  if (!st || !st.isFile()) throw new Error('文件不存在：' + relPath);
+  const raw = await fsp.readFile(abs, 'utf8');
+  const hasCRLF = raw.includes('\r\n');
+  let cur = hasCRLF ? raw.replace(/\r\n/g, '\n') : raw;
+
+  let totalReplaced = 0;
+  for (let idx = 0; idx < edits.length; idx++) {
+    const e = edits[idx] || {};
+    const oldNorm = String(e.old_text ?? '').replace(/\r\n/g, '\n');
+    const newNorm = String(e.new_text ?? '').replace(/\r\n/g, '\n');
+    if (!oldNorm) throw new Error(`第 ${idx + 1} 条 edit 的 old_text 不能为空`);
+    const parts = cur.split(oldNorm);
+    const hits = parts.length - 1;
+    if (hits === 0) {
+      throw new Error(`第 ${idx + 1} 条 edit 未找到匹配片段：${oldNorm.slice(0, 80)}`);
+    }
+    if (hits > 1 && !e.replace_all) {
+      throw new Error(`第 ${idx + 1} 条 edit 命中了 ${hits} 处（有歧义），请增加上下文或设 replace_all=true`);
+    }
+    cur = parts.join(newNorm);
+    totalReplaced += hits;
+  }
+
+  const finalOut = hasCRLF ? cur.replace(/\n/g, '\r\n') : cur;
+  if (dry_run) {
+    return ok({ ok: true, dry_run: true, path: relPath, edits: edits.length, replaced: totalReplaced, bytes: Buffer.byteLength(finalOut, 'utf8') });
+  }
+
+  const cpTok = await checkpoints.snapshotBefore(abs, path.relative(WORKSPACE, abs) || relPath, 'fs_edit_file').catch(() => null);
+  await fsp.writeFile(abs, finalOut, 'utf8');
+  await checkpoints.commitAfter(cpTok).catch(() => null);
+  return ok({ ok: true, path: relPath, edits: edits.length, replaced: totalReplaced, bytes: Buffer.byteLength(finalOut, 'utf8') });
+}
+
+async function toolFsManage({ action, path: relPath, dest = '', recursive = false }) {
+  if (!['mkdir', 'move', 'copy', 'delete'].includes(action)) {
+    throw new Error('action 必须是 mkdir / move / copy / delete');
+  }
+  if (!relPath) throw new Error('path 不能为空');
+  const abs = insideWorkspace(relPath);
+
+  if (action === 'mkdir') {
+    await fsp.mkdir(abs, { recursive: true });
+    return ok({ ok: true, action, path: relPath });
+  }
+
+  const st = await fsp.stat(abs).catch(() => null);
+  if (!st) throw new Error('源路径不存在：' + relPath);
+
+  if (action === 'move' || action === 'copy') {
+    if (!dest) throw new Error(action + ' 必须提供 dest 目标路径');
+    const dstAbs = insideWorkspace(dest);
+    await fsp.mkdir(path.dirname(dstAbs), { recursive: true });
+    if (action === 'move') {
+      await fsp.rename(abs, dstAbs);
+    } else {
+      await fsp.cp(abs, dstAbs, { recursive: true });
+    }
+    return ok({ ok: true, action, from: relPath, to: dest });
+  }
+
+  // delete
+  if (st.isDirectory()) {
+    if (!recursive) {
+      throw new Error('删除目录需显式传入 recursive=true（会触发高危审批保护）');
+    }
+    await fsp.rm(abs, { recursive: true, force: true });
+    return ok({ ok: true, action, path: relPath, kind: 'dir', recursive: true });
+  }
+  // 单文件安全删除：先存一份 Checkpoint 快照，支持在侧栏「变更」一键撤回恢复
+  const cpTok = await checkpoints.snapshotBefore(abs, path.relative(WORKSPACE, abs) || relPath, 'fs_manage:delete').catch(() => null);
+  await fsp.unlink(abs);
+  await checkpoints.commitAfter(cpTok).catch(() => null);
+  return ok({ ok: true, action, path: relPath, kind: 'file', recoverable_in_checkpoints: !!cpTok });
+}
+
+async function toolRunCmd({ cmd = '', python_code = '', node_code = '', cwd = '.', timeout = 45, background = false, wake_on_done = false, wake_text = '', wake_via = 'extension', wake_target = '@latest' }) {
+  if (!cmd && !python_code && !node_code) throw new Error('cmd / python_code / node_code 至少提供一个');
+  const dir = insideWorkspace(cwd);
+  const st = await fsp.stat(dir).catch(() => null);
+  if (!st?.isDirectory()) throw new Error(`cwd 不存在：${cwd}`);
+  const timeoutMs = Math.max(1, Math.min(300, Number(timeout) || 45)) * 1000;
+  const tmpDir = path.join(os.tmpdir(), 'gsc-run');
+  await fsp.mkdir(tmpDir, { recursive: true });
+  const id = randomUUID();
+  const outF = path.join(tmpDir, `${id}.out`);
+  const errF = path.join(tmpDir, `${id}.err`);
+  let inlineScript = null;
+  let bin = process.env.COMSPEC || 'cmd.exe';
+  let args = [];
+  if (python_code) {
+    inlineScript = path.join(tmpDir, `${id}.py`);
+    await fsp.writeFile(inlineScript, String(python_code), 'utf8');
+    bin = PYTHON;
+    args = [inlineScript];
+  } else if (node_code) {
+    inlineScript = path.join(tmpDir, `${id}.mjs`);
+    await fsp.writeFile(inlineScript, String(node_code), 'utf8');
+    bin = process.execPath;
+    args = [inlineScript];
+  } else {
+    // 写进临时 .cmd 再执行：避免 cmd /c 的引号转义被破坏
+    inlineScript = path.join(tmpDir, `${id}.cmd`);
+    const body = '@echo off\r\nchcp 65001 >nul\r\n' + hidePowerShell(cmd) + '\r\n';
+    await fsp.writeFile(inlineScript, body, 'utf8');
+    args = ['/d', '/s', '/c', inlineScript];
+  }
+  const outFd = fs.openSync(outF, 'w');
+  const errFd = fs.openSync(errF, 'w');
+  const started = Date.now();
+  const child = spawn(bin, args, {
+    cwd: dir,
+    stdio: ['ignore', outFd, errFd],
+    windowsHide: true,
+    creationflags: CREATE_NO_WINDOW,
+    detached: false,
+    env: {
+      ...process.env,
+      PATH: `${path.dirname(PYTHON)};${process.env.PATH || ''}`,
+      PYTHONIOENCODING: 'utf-8',
+      PYTHONUTF8: '1',
+    },
+  });
+  const jobId = id;
+  registerJob({
+    id: jobId,
+    cmd: python_code ? 'python: ' + String(python_code).slice(0, 120) : node_code ? 'node: ' + String(node_code).slice(0, 120) : String(cmd).slice(0, 200),
+    cwd: dir,
+    startedAt: Date.now(),
+    outF,
+    errF,
+    pid: child.pid,
+    kill: () => { killTree(child.pid); try { child.kill(); } catch {} },
+  });
+  if (background) {
+    const bgTimeoutMs = Math.max(timeoutMs, 1800 * 1000);
+    let bgTimedOut = false;
+    const bgTimer = setTimeout(() => { bgTimedOut = true; killTree(child.pid); try { child.kill(); } catch {} }, bgTimeoutMs);
+    const cmdLabel = python_code ? 'python: ' + String(python_code).slice(0, 100) : node_code ? 'node: ' + String(node_code).slice(0, 100) : String(cmd).slice(0, 160);
+    child.on('exit', async (code) => {
+      clearTimeout(bgTimer);
+      finishJob(jobId);
+      try { fs.closeSync(outFd); } catch {}
+      try { fs.closeSync(errFd); } catch {}
+      const stdout = truncate(await fsp.readFile(outF, 'utf8').catch(() => ''), 2000);
+      const stderr = truncate(await fsp.readFile(errF, 'utf8').catch(() => ''), 1200);
+      const rec = { id: jobId, cmd: cmdLabel, cwd: dir, exitCode: code ?? -1, timedOut: bgTimedOut, status: (code === 0 && !bgTimedOut) ? 'done' : 'failed', ms: Date.now() - started, finishedAt: new Date().toISOString(), outTail: stdout.slice(-600), errTail: stderr.slice(-400) };
+      recentBgJobs.unshift(rec); if (recentBgJobs.length > 15) recentBgJobs.pop();
+      pushEvent('run', { action: 'bg-done', ...rec });
+      if (wake_on_done && PERMISSION !== 'read') {
+        const msgText = ensureMcpPrefix((wake_text ? String(wake_text) + '\n' : '') + `【后台任务完成】${cmdLabel}\n状态：${rec.status}（exit=${rec.exitCode}，耗时 ${Math.round(rec.ms/1000)}s）` + (rec.outTail ? `\n输出摘要：\n${rec.outTail}` : '') + (rec.errTail ? `\n错误摘要：\n${rec.errTail}` : ''));
+        const wakeId = 'bg_' + jobId.slice(0, 8);
+        const wakeTitle = '后台任务完成：' + cmdLabel.slice(0, 40);
+        if (panelSubs.size > 0) {
+          pushEvent('goal-remind', { id: wakeId, title: wakeTitle, wakeText: msgText });
+        } else {
+          reminderQueue.push({ id: wakeId, title: wakeTitle, at: rec.finishedAt, wakeText: msgText });
+          if (reminderQueue.length > 50) reminderQueue.splice(0, reminderQueue.length - 50);
+        }
+      }
+      setTimeout(() => { fsp.rm(outF, { force: true }).catch(() => {}); fsp.rm(errF, { force: true }).catch(() => {}); if (inlineScript) fsp.rm(inlineScript, { force: true }).catch(() => {}); }, 120000);
+    });
+    return ok({ ok: true, background: true, job_id: jobId, pid: child.pid, wake_on_done: !!wake_on_done, note: '已转入后台托管，可在侧栏「运行中」查看实时日志或中止' });
+  }
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; killTree(child.pid); try { child.kill(); } catch {} }, timeoutMs);
+  const exitCode = await new Promise((resolve) => {
+    child.on('error', () => resolve(-1));
+    child.on('exit', (c) => resolve(c ?? -1));
+  });
+  clearTimeout(timer);
+  if (timedOut) killTree(child.pid);
+  finishJob(jobId);
+  try { fs.closeSync(outFd); } catch {}
+  try { fs.closeSync(errFd); } catch {}
+  const stdout = truncate(await fsp.readFile(outF, 'utf8').catch(() => ''));
+  const stderr = truncate(await fsp.readFile(errF, 'utf8').catch(() => ''));
+  await fsp.rm(outF, { force: true }).catch(() => {});
+  await fsp.rm(errF, { force: true }).catch(() => {});
+  if (inlineScript) await fsp.rm(inlineScript, { force: true }).catch(() => {});
+  return ok({ exit_code: timedOut ? 124 : exitCode, timed_out: timedOut, ms: Date.now() - started, stdout, stderr });
+}
+
+async function toolCaptureScreenshot({ mode = 'desktop', out_path = '', push_to_gemini = false, prompt = '', auto_send = false }) {
+  const m = mode === 'tab' ? 'tab' : 'desktop';
+  const rel = out_path ? String(out_path) : `previews/screenshot-${m}-${Date.now()}.png`;
+  const abs = insideWorkspace(rel);
+  await fsp.mkdir(path.dirname(abs), { recursive: true });
+
+  if (m === 'tab') {
+    if (panelSubs.size <= 0) {
+      throw new Error('截取当前标签页需要右侧 Gemini 侧栏处于打开状态；若要截整个桌面请传 mode="desktop"');
+    }
+    const extRes = await callSidepanelRpc('capture-tab', {}, 15000);
+    if (!extRes || !extRes.ok || !extRes.base64) {
+      throw new Error(extRes?.error || '标签页截图失败');
+    }
+    const buf = Buffer.from(String(extRes.base64), 'base64');
+    await fsp.writeFile(abs, buf);
+  } else {
+    // Windows 内置 PowerShell 零依赖 DPI 感知全屏截图
+    const psCode = `
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+Add-Type -TypeDefinition @"
+using System.Runtime.InteropServices;
+public class DpiAware {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+}
+"@
+[DpiAware]::SetProcessDPIAware() | Out-Null
+$bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+$bmp.Save('${abs.replace(/'/g, "''")}', [System.Drawing.Imaging.ImageFormat]::Png)
+$g.Dispose(); $bmp.Dispose()
+`;
+    await new Promise((resolve, reject) => {
+      const child = spawn('powershell.exe', ['-WindowStyle', 'Hidden', '-NoProfile', '-NonInteractive', '-Command', psCode], { windowsHide: true });
+      let err = '';
+      child.stderr.on('data', (d) => { err += d.toString(); });
+      child.on('error', reject);
+      child.on('close', (code) => code === 0 ? resolve() : reject(new Error('桌面截图失败: ' + err.trim())));
+    });
+  }
+
+  const st = await fsp.stat(abs);
+  const relOut = path.relative(WORKSPACE, abs).replace(/\\/g, '/');
+  let pushed = false;
+  if (push_to_gemini && panelSubs.size > 0) {
+    try {
+      const pr = await callSidepanelRpc('push-images', { paths: [relOut], prompt: String(prompt || ''), auto_send: !!auto_send }, 25000);
+      pushed = !!(pr && pr.ok);
+    } catch {}
+  }
+  return ok({ ok: true, mode: m, path: relOut, bytes: st.size, pushed_to_gemini: pushed });
+}
+
+async function toolHarvestGeminiImages({ count = 1, out_dir = 'images/3d', prefix = 'gemini-3d' }) {
+  const n = Math.max(1, Math.min(10, Number(count) || 1));
+  if (panelSubs.size <= 0) throw new Error(PANEL_REQUIRED);
+  let extRes;
+  try {
+    extRes = await callSidepanelRpc('harvest-images', { count: n }, 30000);
+  } catch (e) {
+    throw new Error('侧栏扩展响应超时：' + (e.message || e));
+  }
+  if (!extRes || !extRes.ok) throw new Error((extRes && extRes.error) || '扩展收图失败');
+  const images = Array.isArray(extRes.images) ? extRes.images : [];
+  if (!images.length) throw new Error('当前对话没有可回收的大图（先让 Gemini 生成图并停在对话里）');
+  const outAbsDir = insideWorkspace(out_dir || 'images/3d');
+  await fsp.mkdir(outAbsDir, { recursive: true });
+  const stamp = Date.now();
+  const saved = [];
+  for (let i = 0; i < images.length; i++) {
+    const item = images[i];
+    const buf = Buffer.from(String(item.base64 || ''), 'base64');
+    if (!buf.length) continue;
+    const ext = /png/i.test(item.mime || '') ? 'png' : (/webp/i.test(item.mime || '') ? 'webp' : 'jpg');
+    const fname = `${prefix || 'gemini'}-${stamp}-${i + 1}.${ext}`;
+    const abs = path.join(outAbsDir, fname);
+    await fsp.writeFile(abs, buf);
+    saved.push({ path: path.relative(WORKSPACE, abs).replace(/\\/g, '/'), width: item.width || 0, height: item.height || 0, bytes: buf.length });
+  }
+  if (!saved.length) throw new Error('收图成功但保存失败');
+  return ok({ ok: true, via: 'extension', count: saved.length, saved, note: '已通过侧栏扩展从当前 Chrome 收图存盘' });
+}
+
+// ---------- 扩展直连 RPC（推图 / 收图 / 唤醒统一走侧栏扩展，无调试端口） ----------
+const extRpcPending = new Map();
+
+function callSidepanelRpc(action, payload, timeoutMs = 25000) {
+  if (panelSubs.size <= 0) return Promise.resolve(null);
+  const id = 'rpc_' + randomUUID().slice(0, 8);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      extRpcPending.delete(id);
+      reject(new Error('侧栏扩展响应超时（' + action + '）'));
+    }, timeoutMs);
+    extRpcPending.set(id, { resolve, reject, timer });
+    pushEvent('ext-rpc', { id, action, payload });
+  });
+}
+
+function resolveSidepanelRpc(id, result) {
+  const rec = extRpcPending.get(id);
+  if (!rec) return false;
+  clearTimeout(rec.timer);
+  extRpcPending.delete(id);
+  rec.resolve(result);
+  return true;
+}
+
+const PANEL_REQUIRED = '侧栏未连接：请先点开右侧 GemSideMCP 侧栏，并保持 Gemini 标签页开启（本工具通过扩展直连当前浏览器，无需调试端口）';
+
+/** 通过侧栏扩展把图片注入当前 Gemini 页面 */
+async function pushViaExtension(paths, prompt = '', autoSend = true) {
+  if (panelSubs.size <= 0) return { ok: false, error: PANEL_REQUIRED };
+  const relPaths = [];
+  for (const p of paths) {
+    const abs = insideWorkspace(p);
+    const st = await fsp.stat(abs).catch(() => null);
+    if (!st || !st.isFile()) throw new Error('图片不存在：' + p);
+    relPaths.push(path.relative(WORKSPACE, abs).replace(/\\/g, '/'));
+  }
+  try {
+    const extRes = await callSidepanelRpc('push-images', { paths: relPaths, prompt: String(prompt || ''), auto_send: !!autoSend }, 30000);
+    if (extRes && extRes.ok) return { ok: true, via: 'extension', paths: relPaths, auto_sent: !!extRes.auto_sent };
+    return { ok: false, error: (extRes && extRes.error) || '扩展推送失败' };
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) };
+  }
+}
+
+async function toolPushImageToGemini(args) {
+  const a = args || {};
+  const list = Array.isArray(a.paths) ? a.paths : [];
+  if (!list.length) throw new Error('paths 不能为空');
+  if (list.length > 6) throw new Error('一次最多推送 6 张图片');
+  if (panelSubs.size <= 0) throw new Error(PANEL_REQUIRED);
+  const r = await pushViaExtension(list, a.prompt, a.auto_send !== false);
+  if (!r.ok) throw new Error(r.error || '推送失败');
+  return ok({ ok: true, via: 'extension', pushed: r.paths, auto_sent: r.auto_sent, note: '已通过扩展注入当前 Gemini 页面' });
+}
+
+// ---------- 桌面执行器（沙箱外 open-watcher） ----------
+/** 把请求写进 .open-queue，等打开器回执（队列固定在桥目录下，不跟随工作区） */
+async function desktopRequest(payload) {
+  const target = String(payload?.path || '');
+  const action = payload?.action || 'open';
+  if (!target) return { ok: false, error: 'missing path' };
+  try {
+    if (process.platform === 'win32') {
+      if (action === 'reveal') {
+        spawn('explorer.exe', ['/select,' + target], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+      } else {
+        spawn('cmd.exe', ['/c', 'start', '', target], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      }
+    } else if (process.platform === 'darwin') {
+      spawn('open', action === 'reveal' ? ['-R', target] : [target], { detached: true, stdio: 'ignore' }).unref();
+    } else {
+      const dir = action === 'reveal' ? path.dirname(target) : target;
+      spawn('xdg-open', [dir], { detached: true, stdio: 'ignore' }).unref();
+    }
+    return { ok: true, opened: true };
+  } catch (e) {
+    return { ok: false, error: String(e.message || e) };
+  }
+}
+
+async function toolOpenFile({ path: relPath, wait_ms = 6000 }) {
+  if (!relPath) throw new Error('path 不能为空');
+  const abs = insideWorkspace(relPath);
+  await fsp.access(abs).catch(() => { throw new Error(`文件不存在：${relPath}`); });
+  const res = await desktopRequest({ action: 'open', path: abs, root: WORKSPACE }, wait_ms);
+  if (!res.ok) throw new Error(String(res.error || '打开失败'));
+  return ok({ ok: true, opened: true, path: path.relative(WORKSPACE, abs) });
+}
+
+
+
+
+
+
+
+// ---------- 运行中任务 / 文件变更 ----------
+const runningJobs = new Map();
+const fsEvents = [];
+let fsWatcher = null;
+
+function startFsWatch() {
+  try { if (fsWatcher) fsWatcher.close(); } catch {}
+  try {
+    fsWatcher = fs.watch(WORKSPACE, { recursive: true }, (ev, filename) => {
+      if (!filename) return;
+      const rel = String(filename).split(path.sep).join('/');
+      if (rel.startsWith('.git/') || rel.includes('/node_modules/') || rel.startsWith('node_modules/')) return;
+      if (rel.startsWith('.open-queue')) return;
+      const item = { ev, path: rel, at: new Date().toISOString() };
+      fsEvents.unshift(item);
+      if (fsEvents.length > 300) fsEvents.length = 300;
+      pushEvent('fs', item);
+    });
+  } catch (e) {
+    log('fs watch failed:', e.message);
+  }
+}
+
+function jobSummary(j) {
+  return { id: j.id, cmd: j.cmd, cwd: j.cwd, startedAt: j.startedAt, elapsedMs: Date.now() - j.startedAt };
+}
+
+function registerJob(j) {
+  runningJobs.set(j.id, j);
+  pushEvent('run', { action: 'start', ...jobSummary(j) });
+}
+
+function finishJob(id) {
+  runningJobs.delete(id);
+  pushEvent('run', { action: 'end', id, at: new Date().toISOString() });
+}
+
+// ---------- 权限模式（由侧栏设置，Gemini 自己不能改） ----------
+const PERM_FILE = path.join(DATA_DIR, 'permission.json');
+let PERMISSION = 'write';
+try {
+  const j = JSON.parse(fs.readFileSync(PERM_FILE, 'utf8'));
+  if (['read', 'write', 'full'].includes(j.mode)) PERMISSION = j.mode;
+} catch {}
+
+const PERM_RANK = { read: 0, write: 1, full: 2 };
+const PERM_LABEL = { read: '只读', write: '工作区可写', full: '完全权限' };
+
+// 工具所需最低权限（未列出的按 read 处理）
+const TOOL_PERM = {
+  fs_write_batch: 'write',
+  fs_edit_file: 'write',
+  fs_manage: 'write',
+  run_cmd: 'write',
+  harvest_gemini_images: 'write',
+  push_image_to_gemini: 'write',
+  capture_screenshot: 'write',
+  wake_gemini: 'write',
+  update_goal: 'write',
+  update_plan: 'write',
+};
+
+function setPermission(mode) {
+  if (!['read', 'write', 'full'].includes(mode)) throw new Error('未知权限模式：' + mode);
+  PERMISSION = mode;
+  try { fs.writeFileSync(PERM_FILE, JSON.stringify({ mode }), 'utf8'); } catch {}
+  pushEvent('permission', { mode, at: new Date().toISOString() });
+  log('permission ->', mode);
+  return mode;
+}
+
+function assertToolAllowed(name) {
+  const need = TOOL_PERM[name] || 'read';
+  if (PERM_RANK[need] > PERM_RANK[PERMISSION]) {
+    throw new Error('权限不足：' + name + ' 需要「' + PERM_LABEL[need] + '」，当前是「' + PERM_LABEL[PERMISSION] + '」。请让用户在侧栏把权限调高。');
+  }
+}
+
+// ---------- 目标（周期提醒，直到被标记完成） ----------
+const GOALS_FILE = path.join(DATA_DIR, 'goals.json');
+let goals = [];
+try {
+  goals = (JSON.parse(fs.readFileSync(GOALS_FILE, 'utf8')).items) || [];
+} catch {}
+
+// 待弹系统提醒的队列（扩展后台每分钟取一次）
+const reminderQueue = [];
+
+function saveGoals() {
+  try { fs.writeFileSync(GOALS_FILE, JSON.stringify({ items: goals }), 'utf8'); } catch {}
+}
+
+function pushGoals() {
+  pushEvent('goal', { items: goals, at: new Date().toISOString() });
+}
+
+function parseEvery(v) {
+  if (!v) return null;
+  const t = String(v).trim();
+  const m = /^(\d+)\s*(m|min|分钟|h|hour|小时)?$/i.exec(t);
+  if (!m) return null;
+  const n = Number(m[1]);
+  const u = (m[2] || 'm').toLowerCase();
+  if (!n) return null;
+  const ms = u.startsWith('h') ? n * 3600000 : n * 60000;
+  return Math.max(60000, ms);
+}
+
+function addGoal({ title, note = '', every = '', wake_text = '', wake_target = '', wake_via = '' }) {
+  const name = String(title || '').trim().slice(0, 200);
+  if (!name) throw new Error('title 不能为空');
+  const everyMs = parseEvery(every);
+  const now = Date.now();
+  const g = {
+    id: 'g' + now.toString(36),
+    title: name,
+    note: String(note || '').slice(0, 500),
+    createdAt: new Date(now).toISOString(),
+    everyMs,
+    wakeText: String(wake_text || '').slice(0, 1000),
+    wakeTarget: String(wake_target || '').slice(0, 120) || '@latest',
+    wakeVia: 'extension',
+    nextAt: everyMs ? new Date(now + everyMs).toISOString() : null,
+    lastRemindAt: null,
+    status: 'open',
+    doneAt: null,
+  };
+  goals.unshift(g);
+  saveGoals();
+  pushGoals();
+  return g;
+}
+
+function completeGoal({ id = '', title = '' }) {
+  const key = String(id || '').trim();
+  const name = String(title || '').trim();
+  const g = goals.find((x) => x.id === key) || (name ? goals.find((x) => x.status === 'open' && x.title.includes(name)) : null);
+  if (!g) throw new Error('找不到该目标：' + (key || name));
+  if (g.status !== 'done') {
+    g.status = 'done';
+    g.doneAt = new Date().toISOString();
+    g.nextAt = null;
+    saveGoals();
+    pushGoals();
+  }
+  return g;
+}
+
+function updateGoal({ id = '', title = '', every, wake_text, wake_target, wake_via }) {
+  const key = String(id || '').trim();
+  const name = String(title || '').trim();
+  const g = goals.find((x) => x.id === key) || (name ? goals.find((x) => x.status === 'open' && x.title.includes(name)) : null);
+  if (!g) throw new Error('找不到该目标：' + (key || name));
+  if (every !== undefined) {
+    const ms = parseEvery(every);
+    g.everyMs = ms;
+    g.nextAt = ms ? new Date(Date.now() + ms).toISOString() : null;
+  }
+  if (wake_text !== undefined) g.wakeText = String(wake_text || '').slice(0, 1000);
+  if (wake_target !== undefined) g.wakeTarget = String(wake_target || '').slice(0, 120) || '@latest';
+  if (wake_via !== undefined) g.wakeVia = 'extension';
+  saveGoals();
+  pushGoals();
+  return g;
+}
+
+async function toolUpdateGoal(args) {
+  const g = updateGoal(args);
+  return ok({ goal: g, hint: '目标已更新' });
+}
+
+async function toolAddGoal({ title, note, every, wake_text, wake_target, wake_via }) {
+  const g = addGoal({ title, note, every, wake_text, wake_target, wake_via });
+  const base = g.everyMs ? '目标已建立，每 ' + Math.round(g.everyMs / 60000) + ' 分钟提醒一次' : '目标已建立（无周期提醒）';
+  const wakeHint = g.everyMs && !g.wakeText ? '；若需要它自己醒来继续，请再调用 update_goal 补 wake_text' : '';
+  return ok({ goal: g, hint: base + wakeHint });
+}
+
+async function toolCompleteGoal({ id, title }) {
+  const g = completeGoal({ id, title });
+  return ok({ goal: g, hint: '目标已标记完成，提醒停止' });
+}
+
+async function toolListGoals() {
+  return ok({ items: goals });
+}
+
+// 每 10 秒检查：到点的目标推提醒并排下一次
+setInterval(() => {
+  const now = Date.now();
+  let changed = false;
+  for (const g of goals) {
+    if (g.status !== 'open' || !g.everyMs || !g.nextAt) continue;
+    if (new Date(g.nextAt).getTime() <= now) {
+      g.lastRemindAt = new Date(now).toISOString();
+      g.nextAt = new Date(now + g.everyMs).toISOString();
+      const canWake = PERMISSION !== 'read';
+      const panelOpen = panelSubs.size > 0;
+      reminderQueue.push({
+        id: g.id,
+        title: g.title,
+        at: g.lastRemindAt,
+        wakeText: canWake && !panelOpen && g.wakeText ? g.wakeText : '',
+        wakeTarget: g.wakeTarget || '@latest',
+      });
+      if (reminderQueue.length > 50) reminderQueue.splice(0, reminderQueue.length - 50);
+      changed = true;
+      pushEvent('goal-remind', g);
+      if (g.wakeText && !canWake) {
+        pushEvent('wake', { goal: g.id, ok: false, skipped: '权限为只读，未自动发送', at: new Date().toISOString() });
+      }
+    }
+  }
+  if (changed) { saveGoals(); pushGoals(); }
+}, 10000);
+
+let currentPlan = { items: [], at: null };
+try {
+  currentPlan = JSON.parse(fs.readFileSync(PLAN_FILE, 'utf8'));
+} catch {}
+
+async function toolUpdatePlan({ items = [] }) {
+  const clean = items.slice(0, 30).map((it) => ({
+    step: String(it.step || it.text || '').slice(0, 200),
+    status: ['todo', 'doing', 'done'].includes(it.status) ? it.status : 'todo',
+  })).filter((x) => x.step);
+  currentPlan = { items: clean, at: new Date().toISOString() };
+  try { await fsp.writeFile(PLAN_FILE, JSON.stringify(currentPlan), 'utf8'); } catch {}
+  pushEvent('plan', currentPlan);
+  return ok({ items: clean, hint: '侧栏计划已更新' });
+}
+
+async function toolSidecarGuide() {
+  const txt = await fsp.readFile(path.join(HERE, 'panel_guide.md'), 'utf8');
+  return ok({ guide: txt });
+}
+
+async function toolWakeGemini({ text = '' }) {
+  const body = String(text || '').trim();
+  if (!body) throw new Error('text 不能为空');
+  if (panelSubs.size <= 0) throw new Error(PANEL_REQUIRED);
+  const r = await callSidepanelRpc('send-text', { text: body }, 20000);
+  if (!r || !r.ok) throw new Error((r && r.error) || '扩展发送失败');
+  return ok({ sent: !!r.sent, via: 'extension', hint: r.sent ? '已发送' : '未发送（输入框或发送按钮状态异常）' });
+}
+
+async function toolShowInPanel({ path: relPath = '', url: webUrl = '', mode = 'auto', note = '' }) {
+  if (webUrl) {
+    const u = String(webUrl).trim();
+    if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(u)) {
+      throw new Error('仅支持在侧栏内嵌预览 localhost 或 127.0.0.1 本地网页');
+    }
+    pushPanelEvent({ action: 'show-web', url: u, note: String(note || ''), at: new Date().toISOString() });
+    return ok({ ok: true, shown_web: u, panel_clients: panelSubs.size });
+  }
+  const abs = insideWorkspace(relPath);
+  const st = await fsp.stat(abs).catch(() => null);
+  if (!st) throw new Error('路径不存在：' + relPath);
+  const rel = path.relative(WORKSPACE, abs).split(path.sep).join('/') || '.';
+  const isDir = st.isDirectory();
+  const ext = isDir ? '' : extOf(path.basename(abs));
+  const kind = isDir ? 'dir' : sidecarKind(ext);
+  const action = mode === 'dir' || isDir ? 'dir' : 'preview';
+  const ev = { action, path: rel, name: path.basename(abs), kind, note, at: new Date().toISOString() };
+  pushPanelEvent(ev);
+  await recordArtifact(ev);
+  return ok({
+    shown: action,
+    path: rel,
+    kind,
+    panel_clients: panelSubs.size,
+    hint: panelSubs.size ? '已推送到侧栏' : '侧栏当前未打开，打开时会显示该文件',
+  });
+}
+
+async function toolSearchFiles({
+  query,
+  search_root = '.',
+  extensions = [],
+  regex = false,
+  case_sensitive = false,
+  max_results = 50,
+  max_per_file = 8,
+}) {
+  if (!query || !String(query).trim()) throw new Error('query 不能为空');
+  const rootAbs = insideWorkspace(search_root || '.');
+  const res = await proposalJob('search_files', {
+    query: String(query).trim(),
+    search_root: rootAbs,
+    extensions,
+    regex,
+    case_sensitive,
+    max_results,
+    max_per_file,
+  });
+  return ok(res);
+}
+
+
+
+
+
+// ---------- 工具清单 ----------
+const TOOLS = [
+  {
+    name: 'preview_grid',
+    description: '把多张图片（或 PDF 指定页）拼成 2400px 高清编号网格；设 push_to_gemini=true 一步推到当前对话审图。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        inputs: { type: 'array', items: { type: 'string' }, description: '图片路径列表，或单个 PDF 路径' },
+        pdf_pages: { type: 'string', description: '仅 PDF 生效，如 "1-9"、"2,5,7"' },
+        cols: { type: 'number', description: '列数，默认 3（1-6）。按清晰度选档：3=粗筛版面留白/页码(1图9页，单页784px)；2=精看表格数据/小标注(1图4页，单页1182px)；1=逐字校对关键页(单页2376px原生高清)' },
+        max_width: { type: 'number', description: '总宽上限，默认 2400' },
+        open_local: { type: 'boolean', description: '是否在本机看图器打开' },
+        push_to_gemini: { type: 'boolean', description: 'true 时直接推到当前对话审图' },
+        prompt: { type: 'string' },
+        auto_send: { type: 'boolean' },
+        return_mcp_image: { type: 'boolean', description: '默认 false（省流量）' },
+      },
+      required: ['inputs'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'capture_screenshot',
+    description: '截取当前 Windows 桌面全屏（mode="desktop"，零依赖 DPI 感知）或当前 Gemini 浏览器标签页（mode="tab"，走侧栏扩展扩展直连），存盘到工作区；设 push_to_gemini=true 时一步直接推入对话框审图。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        mode: { type: 'string', enum: ['desktop', 'tab'], description: 'desktop=截整个主屏幕（默认），tab=截当前 Gemini 标签页' },
+        out_path: { type: 'string', description: '可选：保存相对路径，默认 previews/screenshot-<mode>-<ts>.png' },
+        push_to_gemini: { type: 'boolean', description: 'true=截完直接推到 Gemini 输入框，默认 false' },
+        prompt: { type: 'string', description: '配合 push_to_gemini=true 时附带的文字说明' },
+        auto_send: { type: 'boolean', description: '配合 push_to_gemini=true 时是否自动发送，默认 false' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'push_image_to_gemini',
+    description: '通过浏览器扩展把本地图片、短视频（MP4/WebM）、PDF 或音频直接注入当前 Gemini 页面输入框（支持防打断自动发送）。需保持右侧侧栏与 Gemini 标签页开启，无需调试端口。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        paths: { type: 'array', items: { type: 'string' }, description: '工作区内的图片路径列表（最多 6 张）' },
+        prompt: { type: 'string', description: '可选：同时填入输入框的审图提示词' },
+        auto_send: { type: 'boolean', description: '默认 true；等待本轮回复结束且上传完成后自动发送，传 false 则仅注入不发送' },
+      },
+      required: ['paths'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'fs_read_batch',
+    description: '批量读取多个文件或列出目录树（自动忽略 .git/__pycache__/node_modules），单文件可限行数与起始行。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        paths: { type: 'array', items: { type: 'string' } },
+        max_lines: { type: 'number', description: '单文件最多读取行数，默认 300' },
+        start_line: { type: 'number', description: '起始行（0 基），默认 0' },
+      },
+      required: ['paths'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'fs_write_batch',
+    description: '批量写入/追加文件，自动创建父目录，返回路径与字节数。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        files: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              path: { type: 'string' },
+              content: { type: 'string' },
+              mode: { type: 'string', enum: ['overwrite', 'append'] },
+            },
+            required: ['path', 'content'],
+          },
+        },
+      },
+      required: ['files'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'fs_edit_file',
+    description: '对工作区内文件做局部精准替换（Edit/Patch），自动保留原有换行符并在修改前自动记录 Checkpoint 快照（可在侧栏「变更」看 Diff 或一键撤回）。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '相对工作区的文件路径' },
+        edits: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              old_text: { type: 'string', description: '要查找并替换的原文本片段（默认要求唯一匹配）' },
+              new_text: { type: 'string', description: '替换后的新文本片段' },
+              replace_all: { type: 'boolean', description: 'true=替换所有命中处，默认 false（要求唯一匹配防误改）' },
+            },
+            required: ['old_text', 'new_text'],
+          },
+        },
+        dry_run: { type: 'boolean', description: 'true=仅校验匹配不写入，默认 false' },
+      },
+      required: ['path', 'edits'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'fs_manage',
+    description: '工作区内目录与文件管理（新建目录 mkdir、移动/重命名 move、复制 copy、单文件安全删除 delete）。单文件删除会自动写入 Checkpoint 快照支持侧栏一键撤回；递归删目录需 recursive=true 并受高危审批保护。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['mkdir', 'move', 'copy', 'delete'], description: '操作类型' },
+        path: { type: 'string', description: '目标路径（或源路径）' },
+        dest: { type: 'string', description: 'move 或 copy 时的目标相对路径' },
+        recursive: { type: 'boolean', description: '删除目录时需显式设为 true（默认 false）' },
+      },
+      required: ['action', 'path'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'run_cmd',
+    description: '在工作区内执行命令（后台隐藏运行，不弹窗，结束后自动退出；命令里的 powershell/pwsh 会自动加 -WindowStyle Hidden -NoProfile）。也支持内联 python_code / node_code（免去先写临时文件，1步完成）。内置 Python 已在 PATH 中。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        cmd: { type: 'string', description: 'Shell 命令（与 python_code/node_code 三选一）' },
+        python_code: { type: 'string', description: '直接执行的 Python 脚本内容（自动落盘运行后清理）' },
+        node_code: { type: 'string', description: '直接执行的 Node ESM 脚本内容（自动落盘运行后清理）' },
+        cwd: { type: 'string', description: '相对工作区的目录，默认 "."' },
+        timeout: { type: 'number', description: '秒，默认 45，最大 300' },
+        background: { type: 'boolean', description: 'true=后台托管运行并立即返回 job_id，可在侧栏「运行中」看实时日志或中止' },
+        wake_on_done: { type: 'boolean', description: '配合 background=true 使用：进程结束或报错时一次性自动唤醒对话（省轮询额度）' },
+        wake_text: { type: 'string', description: '可选：后台完成唤醒时附带的提示词' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'harvest_gemini_images',
+    description: '通过浏览器扩展从当前 Gemini 页面取最后 N 张生成图并传回本地存盘。需保持右侧 GemSideMCP 侧栏与 Gemini 标签页开启，无需调试端口。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        count: { type: 'number', description: '1-10，默认 1' },
+        out_dir: { type: 'string', description: '默认 images/3d' },
+        prefix: { type: 'string', description: '文件名前缀，默认 gemini-3d' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'open_file',
+    description: '在用户桌面上用默认程序打开工作区内的文件（PDF/图片/Word）。需沙箱外的 open-watcher 在运行；返回是否真的弹出。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '工作区内的文件路径' },
+        wait_ms: { type: 'number', description: '等待打开器回执的毫秒数，默认 6000' },
+      },
+      required: ['path'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'add_goal',
+    description: '在用户侧栏建立一条目标。every 指定周期提醒（如 30m / 1h），到点后每隔这么久提醒一次，直到用 complete_goal 标记完成。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: '目标标题' },
+        note: { type: 'string', description: '可选说明' },
+        every: { type: 'string', description: '可选：周期提醒间隔，如 30m / 1h / 90（默认分钟）' },
+        wake_text: { type: 'string', description: '可选：到点时自动发给 Gemini 自己的唤醒词（会真的发消息并触发一轮回复）' },
+      },
+      required: ['title'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'complete_goal',
+    description: '把侧栏里的目标标记为完成。传 id 或标题关键词。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: '目标 id' },
+        title: { type: 'string', description: '目标标题关键词（找不到 id 时用）' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'list_goals',
+    description: '列出当前所有目标及其状态、截止时间，用于开工前确认进度。',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'wake_gemini',
+    description: '立即向当前 Gemini 对话发送一条消息（模拟用户发送），用于定时唤醒自己继续干活。需保持右侧 GemSideMCP 侧栏开启，无需调试端口。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: '要发送的消息内容' },
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: 'update_goal',
+    description: '修改已有目标：可改周期 every、唤醒词 wake_text。传 id 或标题关键词。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        title: { type: 'string' },
+        every: { type: 'string' },
+        wake_text: { type: 'string' },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'show_in_panel',
+    description: '把工作区里的文件或目录直接显示在用户浏览器的「本地工作区」侧栏：图片/PDF/视频/文本立即预览，Office 显示定位/打开按钮。每个最终成品生成后立即调用一次（主成果优先，一批最多 3 个）；回复正文里同时附上相对工作区根的完整路径。细节见 sidecar_guide。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: '工作区内的文件或目录路径' },
+        mode: { type: 'string', enum: ['auto', 'preview', 'dir'], description: 'auto=按类型自动（默认）；preview=强制预览；dir=只切换到目录' },
+        note: { type: 'string', description: '可选：给用户看的一句话说明' },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'sidecar_guide',
+    description: '读取「侧栏工作区使用规范」：成品如何推到用户浏览器侧栏、回复里如何附路径、哪些不要推。开工前或不确定时先调用一次。',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'search_files',
+    description: '全工作区全文检索（支持文本、.docx、.xlsx），仅返回命中路径、位置与前后文摘录，不浪费上下文额度。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: '检索词或正则表达式' },
+        search_root: { type: 'string', description: '限定检索子目录，默认 "."' },
+        extensions: { type: 'array', items: { type: 'string' }, description: '限定扩展名，如 [".docx", ".xlsx", ".md"]' },
+        regex: { type: 'boolean', description: '是否启用正则，默认 false' },
+        case_sensitive: { type: 'boolean', description: '是否区分大小写，默认 false' },
+        max_results: { type: 'number', description: '最大返回条数，默认 50' },
+        max_per_file: { type: 'number', description: '单文件最大命中数，默认 8' },
+      },
+      required: ['query'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: 'get_panel_state',
+    description: '读取用户侧栏当前视角（正在浏览的目录和正在预览的文件）、权限模式、后台运行任务和待审批状态。',
+    inputSchema: { type: 'object', properties: {} },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+];
+
+const HANDLERS = {
+  fs_read_batch: toolFsReadBatch,
+  fs_write_batch: toolFsWriteBatch,
+  fs_edit_file: toolFsEditFile,
+  fs_manage: toolFsManage,
+  run_cmd: toolRunCmd,
+  preview_grid: toolPreviewGrid,
+  harvest_gemini_images: toolHarvestGeminiImages,
+  push_image_to_gemini: toolPushImageToGemini,
+  capture_screenshot: toolCaptureScreenshot,
+  open_file: toolOpenFile,
+  wake_gemini: toolWakeGemini,
+  update_goal: toolUpdateGoal,
+  show_in_panel: toolShowInPanel,
+  add_goal: toolAddGoal,
+  complete_goal: toolCompleteGoal,
+  list_goals: toolListGoals,
+  sidecar_guide: toolSidecarGuide,
+  update_plan: toolUpdatePlan,
+  search_files: toolSearchFiles,
+  get_status: async () => ok({ server: SERVER_NAME, version: SERVER_VERSION, workspace: WORKSPACE, permission: PERMISSION, permission_label: PERM_LABEL[PERMISSION], now: new Date().toISOString(), tools: TOOLS.map((t) => t.name) }),
+  get_panel_state: async () => ok({ ok: true, workspace: WORKSPACE, permission: PERMISSION, focus: panelFocus.get(), panel_clients: panelSubs.size, running_jobs: [...runningJobs.values()].map(jobSummary), recent_bg_jobs: recentBgJobs.slice(0, 5), pending_approvals: approvalGate.list(), approval_gate_enabled: approvalGate.enabled }),
+};
+
+// ---------- MCP ----------
+async function handleRpc(msg) {
+  const { id, method, params } = msg;
+  if (method === 'initialize') {
+    return {
+      jsonrpc: '2.0', id,
+      result: {
+        protocolVersion: params?.protocolVersion || '2025-06-18',
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
+        instructions: 'GemSideMCP 本地工作区桥（扩展直连 扩展直连版）。优先使用原生原子工具：fs_read_batch / fs_write_batch / fs_edit_file（局部精准替换并自动记录 Checkpoint）/ fs_manage / search_files / run_cmd（支持后台托管与完成自动唤醒）/ capture_screenshot / preview_grid / push_image_to_gemini（支持图片、短视频、PDF、音频直传）/ show_in_panel（支持工作区文件与本地网站预览）。',
+      },
+    };
+  }
+  if (method === 'ping') return { jsonrpc: '2.0', id, result: {} };
+  if (method === 'tools/list') return { jsonrpc: '2.0', id, result: { tools: TOOLS } };
+  if (method === 'tools/call') {
+    const name = params?.name;
+    const fn = HANDLERS[name];
+    if (!fn) return { jsonrpc: '2.0', id, error: { code: -32601, message: '未知工具：' + name } };
+    const args = params?.arguments || {};
+    try {
+      assertToolAllowed(name);
+      const risk = approvalGate.detectHighRisk(name, args, WORKSPACE);
+      if (risk) {
+        const apr = await approvalGate.requestApproval({ tool: name, reason: risk.reason, summary: risk.summary });
+        if (apr.status === 'pending') {
+          const pendingRes = ok({
+            pending_approval: true,
+            approval_id: apr.id,
+            reason: apr.reason,
+            summary: apr.summary,
+            note: '高危操作已暂停并推送到右侧栏顶部横幅等待用户审批（有效期 10 分钟）。请简短提示用户去侧栏点击「允许执行」或「拒绝」；用户点击「允许执行」后会自动颁发一次性放行凭证并唤醒你继续执行，不会超时。',
+          });
+          recordToolCall({ tool: name, args: briefArgs(args), ok: true, ms: 0, result: '等待侧栏审批', at: new Date().toISOString() });
+          return { jsonrpc: '2.0', id, result: pendingRes };
+        }
+        if (apr.status === 'denied') throw new Error(`用户拒绝了高危操作（${risk.reason}）`);
+        if (apr.status === 'no_panel') throw new Error(apr.message);
+      }
+    } catch (e) {
+      recordToolCall({ tool: name, args: briefArgs(args), ok: false, ms: 0, error: String(e.message || e), at: new Date().toISOString() });
+      return { jsonrpc: '2.0', id, result: fail(e.message || String(e)) };
+    }
+    const t0 = Date.now();
+    try {
+      const result = await fn(args);
+      recordToolCall({ tool: name, args: briefArgs(args), ok: true, ms: Date.now() - t0, result: briefResult(result), inChars: argsCharLen(args), outChars: resultCharLen(result), at: new Date().toISOString() });
+      return { jsonrpc: '2.0', id, result };
+    } catch (e) {
+      recordToolCall({ tool: name, args: briefArgs(args), ok: false, ms: Date.now() - t0, error: String(e.message || e), at: new Date().toISOString() });
+      return { jsonrpc: '2.0', id, result: fail(e.message || String(e)) };
+    }
+  }
+  if (method === 'resources/list') return { jsonrpc: '2.0', id, result: { resources: [] } };
+  if (method === 'prompts/list') return { jsonrpc: '2.0', id, result: { prompts: [] } };
+  return { jsonrpc: '2.0', id, error: { code: -32601, message: `未实现：${method}` } };
+}
+
+// ---------- OAuth ----------
+const metadata = () => ({
+  issuer: PUBLIC_URL,
+  authorization_endpoint: `${PUBLIC_URL}/authorize`,
+  token_endpoint: `${PUBLIC_URL}/token`,
+  registration_endpoint: `${PUBLIC_URL}/register`,
+  response_types_supported: ['code'],
+  grant_types_supported: ['authorization_code', 'refresh_token'],
+  code_challenge_methods_supported: ['S256'],
+  token_endpoint_auth_methods_supported: ['client_secret_basic', 'client_secret_post'],
+  scopes_supported: ['mcp', 'offline_access'],
+});
+
+function consentPage(params, rawState) {
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return `<!doctype html><html lang="zh"><meta charset="utf-8"><title>授权 Gemini 访问本地桥</title>
+<style>body{font:15px/1.7 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:640px;margin:8vh auto;padding:0 20px;color:#222}
+h1{font-size:20px}code{background:#f4f4f5;padding:2px 6px;border-radius:4px;font-size:13px}
+.card{border:1px solid #e5e5e5;border-radius:10px;padding:16px 20px;background:#fafafa;margin:16px 0}
+button{background:#1a73e8;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:15px;cursor:pointer}
+li{margin:4px 0}</style>
+<h1>Authorize Gemini to access GemSideMCP</h1>
+<p>授权后，Gemini 可在 <code>${esc(WORKSPACE)}</code> 内：</p>
+<ul>
+  <li>批量读取/写入文件，列出目录树</li>
+  <li>运行构建命令（Python 转 PDF、python-docx 生成等）</li>
+  <li>检索并裁切实景图、生成预览九宫格</li>
+  <li>从网页对话取回生成的图片（只读）</li>
+</ul>
+<div class="card"><b>客户端</b>：<code>${esc(params.client_id)}</code><br><b>回调</b>：<code>${esc(params.redirect_uri)}</code></div>
+<form method="POST" action="/approve">
+  ${Object.entries(params).filter(([k]) => k !== 'state')
+    .map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(Array.isArray(v) ? v.join(' ') : v)}">`).join('\n  ')}
+  <input type="hidden" name="state_raw" value="${esc(rawState ?? '')}">
+  <button type="submit">允许</button>
+</form></html>`;
+}
+
+function send(res, code, body, headers = {}) {
+  res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', ...headers });
+  res.end(typeof body === 'string' ? body : JSON.stringify(body));
+}
+
+function rawQuery(rawUrl) {
+  const i = rawUrl.indexOf('?');
+  const out = {};
+  if (i < 0) return out;
+  for (const part of rawUrl.slice(i + 1).split('&')) {
+    if (!part) continue;
+    const j = part.indexOf('=');
+    let k = j < 0 ? part : part.slice(0, j);
+    try { k = decodeURIComponent(k); } catch {}
+    out[k] = j < 0 ? '' : part.slice(j + 1);
+  }
+  return out;
+}
+
+// ---------- 侧栏事件总线（SSE，供 show_in_panel 推送） ----------
+const panelSubs = new Set();
+let lastPanelEvent = null;
+
+function pushEvent(name, data) {
+  const payload = 'event: ' + name + '\ndata: ' + JSON.stringify(data) + '\n\n';
+  for (const res of panelSubs) {
+    try { res.write(payload); } catch {}
+  }
+}
+
+function pushPanelEvent(ev) {
+  lastPanelEvent = ev;
+  pushEvent('panel', ev);
+}
+
+const checkpoints = createCheckpointManager({ baseDir: DATA_DIR, pushEvent: (...a) => pushEvent(...a) });
+const panelFocus = createPanelFocus();
+const approvalGate = createApprovalGate({
+  baseDir: DATA_DIR,
+  pushEvent: (...a) => pushEvent(...a),
+  getPanelClients: () => panelSubs.size,
+  onDelayedAllow: (item) => {
+    const wakeMsg = ensureMcpPrefix(`【已批准高危操作】用户已在侧栏点击「允许执行」（${item.reason}），一次性放行凭证已生效，请立即重新执行刚才被拦截的操作：${item.summary.slice(0, 120)}`);
+    item.wakeText = wakeMsg;
+    if (panelSubs.size > 0) {
+      pushEvent('goal-remind', { id: 'ap_' + Date.now(), title: '已批准高危操作', wakeText: wakeMsg });
+    } else {
+      reminderQueue.push({ id: 'ap_' + Date.now(), title: '已批准高危操作', at: new Date().toISOString(), wakeText: wakeMsg });
+      if (reminderQueue.length > 50) reminderQueue.splice(0, reminderQueue.length - 50);
+    }
+  },
+});
+const recentBgJobs = [];
+
+const toolLog = [];
+const ARTIFACTS_FILE = path.join(DATA_DIR, 'artifacts.jsonl');
+const PLAN_FILE = path.join(DATA_DIR, 'plan.json');
+
+const MCP_MENTION = process.env.MCP_MENTION || '@GemSideMCP';
+function ensureMcpPrefix(text) {
+  const t = String(text || '').trim();
+  if (!t) return '';
+  return /^@/.test(t) ? t : MCP_MENTION + ' ' + t;
+}
+
+function resultCharLen(res) {
+  try {
+    return (res && res.content ? res.content : []).reduce(
+      (acc, c) => acc + (c.type === 'text' ? String(c.text || '').length : 2000),
+      0
+    );
+  } catch { return 0; }
+}
+
+function argsCharLen(args) {
+  try { return JSON.stringify(args || {}).length; } catch { return 0; }
+}
+
+function briefArgs(args) {
+  try {
+    const t = JSON.stringify(args || {});
+    return t.length > 200 ? t.slice(0, 197) + '...' : t;
+  } catch { return ''; }
+}
+
+function briefResult(res) {
+  try {
+    const t = (res && res.content ? res.content : []).map((c) => (c.type === 'text' ? c.text : '[' + c.type + ']')).join(' ');
+    return t.length > 180 ? t.slice(0, 177) + '...' : t;
+  } catch { return ''; }
+}
+
+function recordToolCall(entry) {
+  toolLog.unshift(entry);
+  if (toolLog.length > 200) toolLog.length = 200;
+  pushEvent('tool', entry);
+}
+
+async function recordArtifact(art) {
+  try { await fsp.appendFile(ARTIFACTS_FILE, JSON.stringify(art) + '\n', 'utf8'); } catch {}
+}
+
+// ---------- Sidecar 文件 API（给 Gemini 侧边栏脚本用） ----------
+const SIDECAR_TOKEN = (() => {
+  const f = path.join(DATA_DIR, 'sidecar_token.txt');
+  try {
+    const t = fs.readFileSync(f, 'utf8').trim();
+    if (t) return t;
+  } catch {}
+  const t = 'sc_' + randomBytes(16).toString('hex');
+  try { fs.writeFileSync(f, t + '\n'); } catch {}
+  return t;
+})();
+
+const SIDECAR_SKIP = new Set(['.git', 'node_modules', '__pycache__', '.tmp', 'pylibs', '.open-queue', 'dist', 'bin']);
+const IMG_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg']);
+const VID_EXT = new Set(['.mp4', '.webm', '.mov', '.m4v', '.mkv']);
+const OFFICE_EXT = new Set(['.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx']);
+
+function extOf(name) {
+  const e = path.extname(name).toLowerCase();
+  return e || (name.startsWith('.') ? name.toLowerCase() : '');
+}
+
+const TEXT_EXT = new Set([
+  '.md', '.txt', '.json', '.csv', '.ps1', '.log', '.py', '.js', '.mjs', '.ts', '.html', '.htm',
+  '.css', '.xml', '.yml', '.yaml', '.ini', '.bat', '.cmd', '.vbs', '.sh', '.srt', '.vtt', '.gitignore', '.env',
+]);
+
+function sidecarKind(ext) {
+  if (IMG_EXT.has(ext)) return 'image';
+  if (VID_EXT.has(ext)) return 'video';
+  if (ext === '.pdf') return 'pdf';
+  if (OFFICE_EXT.has(ext)) return 'office';
+  if (TEXT_EXT.has(ext)) return 'text';
+  return 'other';
+}
+
+const MIME = {
+  html: 'text/html; charset=utf-8',
+  htm: 'text/html; charset=utf-8',
+  css: 'text/css; charset=utf-8',
+  js: 'application/javascript; charset=utf-8',
+  mjs: 'application/javascript; charset=utf-8',
+  svg: 'image/svg+xml',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+  '.gif': 'image/gif', '.bmp': 'image/bmp', '.svg': 'image/svg+xml',
+  '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.m4v': 'video/mp4', '.mkv': 'video/x-matroska',
+  '.pdf': 'application/pdf', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8',
+  '.json': 'application/json; charset=utf-8', '.csv': 'text/csv; charset=utf-8',
+};
+
+function sidecarAuth(url) {
+  return url.searchParams.get('t') === SIDECAR_TOKEN;
+}
+
+function sidecarCors(res) {
+  res.setHeader('Access-Control-Allow-Origin', 'https://gemini.google.com');
+  res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'content-type, range');
+  res.setHeader('Access-Control-Expose-Headers', 'content-length, content-range, accept-ranges');
+}
+
+async function sidecarList(dirRel) {
+  const base = insideWorkspace(dirRel || '.');
+  const st = await fsp.stat(base).catch(() => null);
+  if (!st || !st.isDirectory()) throw new Error('目录不存在：' + dirRel);
+  const items = [];
+  for (const e of await fsp.readdir(base, { withFileTypes: true })) {
+    if (e.name.startsWith('.') && e.name !== '.open-queue') continue;
+    if (SIDECAR_SKIP.has(e.name)) continue;
+    const abs = path.join(base, e.name);
+    const rel = path.relative(WORKSPACE, abs).split(path.sep).join('/');
+    try {
+      if (e.isDirectory()) {
+        items.push({ name: e.name, path: rel, kind: 'dir', size: 0, mtime: (await fsp.stat(abs)).mtime.toISOString() });
+      } else {
+        const s = await fsp.stat(abs);
+        const ext = extOf(e.name);
+        items.push({ name: e.name, path: rel, kind: sidecarKind(ext), ext, size: s.size, mtime: s.mtime.toISOString() });
+      }
+    } catch {}
+    if (items.length >= 400) break;
+  }
+  items.sort((a, b) => (a.kind === 'dir' ? -1 : b.kind === 'dir' ? 1 : a.name.localeCompare(b.name, 'zh')));
+  return items;
+}
+
+async function sidecarServeRaw(req, res, relPath) {
+  const abs = insideWorkspace(relPath);
+  const st = await fsp.stat(abs).catch(() => null);
+  if (!st || !st.isFile()) { sidecarCors(res); res.writeHead(404); return res.end('not found'); }
+  const ext = extOf(path.basename(abs));
+  const mime = MIME[ext] || (TEXT_EXT.has(ext) ? 'text/plain; charset=utf-8' : 'application/octet-stream');
+  sidecarCors(res);
+  const range = req.headers.range;
+  if (range) {
+    const m = /bytes=(\d*)-(\d*)/.exec(String(range));
+    let start = m && m[1] ? parseInt(m[1], 10) : 0;
+    let end = m && m[2] ? parseInt(m[2], 10) : st.size - 1;
+    if (!Number.isFinite(start) || start < 0) start = 0;
+    if (!Number.isFinite(end) || end >= st.size) end = st.size - 1;
+    if (start > end) { res.writeHead(416, { 'Content-Range': `bytes */${st.size}` }); return res.end(); }
+    res.writeHead(206, {
+      'Content-Type': mime,
+      'Content-Length': end - start + 1,
+      'Content-Range': `bytes ${start}-${end}/${st.size}`,
+      'Accept-Ranges': 'bytes',
+    });
+    fs.createReadStream(abs, { start, end }).pipe(res);
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': mime, 'Content-Length': st.size, 'Accept-Ranges': 'bytes' });
+  fs.createReadStream(abs).pipe(res);
+}
+
+// ---------- HTTP ----------
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host || HOST}`);
+  const p = url.pathname;
+  if (p !== '/health') {
+    log('REQ', req.method, p, 'ua=' + String(req.headers['user-agent'] || '').slice(0, 40), 'ip=' + String(req.socket.remoteAddress || ''));
+  }
+  const readBody = async () => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    return Buffer.concat(chunks).toString('utf8');
+  };
+
+  if (req.method === 'GET' && p === '/health') return send(res, 200, { ok: true, server: SERVER_NAME, version: SERVER_VERSION });
+  if (req.method === 'GET' && (p === '/.well-known/oauth-authorization-server' || p === '/.well-known/openid-configuration')) return send(res, 200, metadata());
+  if (req.method === 'GET' && p === '/.well-known/oauth-protected-resource')
+    return send(res, 200, { resource: `${PUBLIC_URL}/mcp`, authorization_servers: [PUBLIC_URL] });
+
+  if (req.method === 'POST' && p === '/register') {
+    let meta = {};
+    try { meta = JSON.parse((await readBody()) || '{}'); } catch {}
+    const cid = 'gemini-local-' + randomBytes(8).toString('hex');
+    log('DCR', cid);
+    return send(res, 201, {
+      client_id: cid, client_secret: CLIENT_SECRET,
+      client_id_issued_at: Math.floor(Date.now() / 1000), client_secret_expires_at: 0,
+      redirect_uris: meta.redirect_uris || [], grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'], token_endpoint_auth_method: 'client_secret_post',
+    });
+  }
+
+  if (req.method === 'GET' && p === '/authorize') {
+    const q = Object.fromEntries(url.searchParams.entries());
+    const qRaw = rawQuery(req.url);
+    if (!q.client_id || !q.redirect_uri) return send(res, 400, { error: 'invalid_request' });
+    if (q.code_challenge_method && q.code_challenge_method !== 'S256') return send(res, 400, { error: 'invalid_request', error_description: 'only S256' });
+    const st = q.state || '';
+    const stRaw = qRaw.state || '';
+    const diag = {
+      at: new Date().toISOString(),
+      rawQuery: req.url,
+      stateLen: st.length,
+      stateRawLen: stRaw.length,
+      plusInRaw: (stRaw.match(/\+/g) || []).length,
+      spaceInDecoded: (st.match(/ /g) || []).length,
+      pctInRaw: (stRaw.match(/%/g) || []).length,
+      specialDecoded: [...new Set(st.replace(/[A-Za-z0-9]/g, ''))].join('').slice(0, 40),
+      clientId: q.client_id,
+      redirectUri: q.redirect_uri,
+    };
+    try {
+      await fsp.mkdir(path.join(DATA_DIR, '.tmp'), { recursive: true });
+      await fsp.writeFile(path.join(HERE, '.tmp', 'last-authorize.json'), JSON.stringify(diag, null, 2), 'utf8');
+    } catch {}
+    log('authorize', { client: String(q.client_id).slice(0, 24), redirectHost: (() => { try { return new URL(q.redirect_uri).host; } catch { return 'bad'; } })(), stateLen: st.length, plusInRaw: diag.plusInRaw, spaceInDecoded: diag.spaceInDecoded, keys: Object.keys(q).join(',') });
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    return res.end(consentPage(q, stRaw));
+  }
+
+  if (req.method === 'POST' && p === '/approve') {
+    const form = Object.fromEntries(new URLSearchParams(await readBody()));
+    const stateRaw = form.state_raw ?? '';
+    if (!form.redirect_uri || !form.code_challenge) return send(res, 400, { error: 'invalid_request' });
+    const code = 'code_' + randomBytes(20).toString('hex');
+    codes.set(code, { challenge: form.code_challenge, redirectUri: form.redirect_uri, clientId: form.client_id, scope: form.scope || 'mcp', expires: Date.now() + 10 * 60 * 1000 });
+    const sep = form.redirect_uri.includes('?') ? '&' : '?';
+    let loc = `${form.redirect_uri}${sep}code=${encodeURIComponent(code)}`;
+    if (stateRaw) loc += `&state=${stateRaw}`;
+    let host = 'bad';
+    try { host = new URL(form.redirect_uri).host; } catch {}
+    try {
+      await fsp.writeFile(path.join(HERE, '.tmp', 'last-approve-url.txt'), loc, 'utf8');
+    } catch {}
+    log('approve ->', host, 'stateRawLen=' + stateRaw.length, 'locLen=' + loc.length);
+    res.writeHead(303, { location: loc });
+    return res.end();
+  }
+
+  if (req.method === 'POST' && (p === '/token' || p === '/oauth/token')) {
+    const form = Object.fromEntries(new URLSearchParams(await readBody()));
+    let clientId = form.client_id;
+    let clientSecret = form.client_secret;
+    const auth = req.headers['authorization'] || '';
+    if (auth.startsWith('Basic ')) {
+      const [i, s] = Buffer.from(auth.slice(6), 'base64').toString('utf8').split(':');
+      clientId = clientId || i;
+      clientSecret = clientSecret || s;
+    }
+    if (form.grant_type === 'refresh_token') {
+      const rec = tokens.get(form.refresh_token);
+      if (!rec || rec.kind !== 'refresh') { log('refresh reject'); return send(res, 400, { error: 'invalid_grant' }); }
+      const t = issueToken();
+      log('refresh issued');
+      return send(res, 200, { access_token: t.access, token_type: 'Bearer', expires_in: 86400, refresh_token: t.refresh, scope: 'mcp' });
+    }
+    log('token request', { client: String(clientId || '(none)').slice(0, 26), hasSecret: !!clientSecret, secretOK: clientSecret === CLIENT_SECRET, hasVerifier: !!form.code_verifier, hasCode: !!form.code });
+    const rec = codes.get(form.code);
+    if (!rec) { log('token reject: unknown code'); return send(res, 400, { error: 'invalid_grant' }); }
+    codes.delete(form.code);
+    if (rec.expires < Date.now()) { log('token reject: expired'); return send(res, 400, { error: 'invalid_grant', error_description: 'expired' }); }
+    if (rec.redirectUri !== form.redirect_uri) { log('token reject: redirect mismatch'); return send(res, 400, { error: 'invalid_grant', error_description: 'redirect_uri mismatch' }); }
+    if (clientId && rec.clientId && clientId !== rec.clientId) { log('token reject: client mismatch'); return send(res, 400, { error: 'invalid_grant' }); }
+    if (clientSecret && clientSecret !== CLIENT_SECRET) { log('token reject: bad secret'); return send(res, 401, { error: 'invalid_client' }); }
+    if (!form.code_verifier) { log('token reject: no verifier'); return send(res, 400, { error: 'invalid_request', error_description: 'code_verifier required' }); }
+    const calc = createHash('sha256').update(form.code_verifier).digest('base64url');
+    if (calc !== rec.challenge) { log('token reject: PKCE'); return send(res, 400, { error: 'invalid_grant', error_description: 'PKCE failed' }); }
+    const t = issueToken();
+    log('token issued');
+    return send(res, 200, { access_token: t.access, token_type: 'Bearer', expires_in: 86400, refresh_token: t.refresh, scope: rec.scope || 'mcp' });
+  }
+
+  if (p === '/mcp' || p === '/mcp/') {
+    const auth = req.headers['authorization'] || '';
+    const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+    if (!bearer || !validToken(bearer)) {
+      return send(res, 401, { error: 'unauthorized' }, {
+        'www-authenticate': `Bearer resource_metadata="${PUBLIC_URL}/.well-known/oauth-protected-resource"`,
+      });
+    }
+    if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }); return res.end('use POST'); }
+    let body;
+    try { body = JSON.parse(await readBody()); } catch {
+      return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } });
+    }
+    if (body && body.id === undefined) { res.writeHead(202); return res.end(); }
+    const out = await handleRpc(body);
+    const headers = { 'content-type': 'application/json' };
+    if (body?.method === 'initialize') headers['mcp-session-id'] = randomUUID();
+    log('mcp', body?.method || '?', out?.error ? 'ERR' : 'ok');
+    return send(res, 200, out, headers);
+  }
+
+  // 浏览器可直接安装/更新侧边栏脚本
+  if (p === '/sidecar.user.js') {
+    try {
+      const txt = await fsp.readFile(path.join(WORKSPACE, 'scripts', 'gemini-sidecar.user.js'), 'utf8');
+      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end(txt);
+    } catch {
+      res.writeHead(404); return res.end('not found');
+    }
+  }
+
+  // ---------- Sidecar 路由（给浏览器侧边栏用，仅本机 + 指定来源） ----------
+  if (p === '/preview' || p.startsWith('/preview/')) {
+    const qTok = url.searchParams.get('t') || '';
+    const cMatch = String(req.headers.cookie || '').match(/(?:^|;\s*)gsc_t=([^;]+)/);
+    const cTok = cMatch ? decodeURIComponent(cMatch[1]) : '';
+    if (qTok !== SIDECAR_TOKEN && cTok !== SIDECAR_TOKEN) {
+      res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });
+      return res.end('unauthorized');
+    }
+    try {
+      let rel = decodeURIComponent(p.slice('/preview/'.length));
+      if (!rel || rel.endsWith('/')) rel += 'index.html';
+      let abs = insideWorkspace(rel);
+      let st = await fsp.stat(abs).catch(() => null);
+      if (st && st.isDirectory()) {
+        abs = insideWorkspace(path.posix.join(rel, 'index.html'));
+        st = await fsp.stat(abs).catch(() => null);
+      }
+      if (!st || !st.isFile()) {
+        res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+        return res.end('not found');
+      }
+      const ext = extOf(path.basename(abs));
+      const cleanExt = String(ext || '').replace(/^\./, '').toLowerCase();
+      const WEB_MIME = { html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'application/javascript; charset=utf-8', mjs: 'application/javascript; charset=utf-8', svg: 'image/svg+xml', json: 'application/json; charset=utf-8', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', woff2: 'font/woff2' };
+      const mime = WEB_MIME[cleanExt] || MIME[ext] || MIME[cleanExt] || (TEXT_EXT.has(ext) ? 'text/plain; charset=utf-8' : 'application/octet-stream');
+      const headers = { 'Content-Type': mime, 'Content-Length': st.size, 'Cache-Control': 'no-store' };
+      if (qTok === SIDECAR_TOKEN) {
+        headers['Set-Cookie'] = `gsc_t=${encodeURIComponent(SIDECAR_TOKEN)}; Path=/preview; HttpOnly; SameSite=Lax`;
+      }
+      res.writeHead(200, headers);
+      return fs.createReadStream(abs).pipe(res);
+    } catch (e) {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+      return res.end(String(e.message || e));
+    }
+  }
+
+  if (p === '/api/health') {
+    sidecarCors(res);
+    return send(res, 200, { ok: true, name: 'GemSideMCP', version: '1.0.0', port: PORT, workspace: WORKSPACE, panel_clients: panelSubs.size });
+  }
+  if (p.startsWith('/api/')) {
+    if (req.method === 'OPTIONS') { sidecarCors(res); res.writeHead(204); return res.end(); }
+    if (!sidecarAuth(url)) { sidecarCors(res); return send(res, 401, { error: 'unauthorized' }); }
+    try {
+      if (p === '/api/workspace') {
+        if (req.method === 'POST') {
+          let obj = {};
+          try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
+          const target = String(obj.root || '').trim();
+          if (!target) throw new Error('root 不能为空');
+          const abs = path.resolve(target);
+          const st = await fsp.stat(abs).catch(() => null);
+          if (!st || !st.isDirectory()) throw new Error('不是有效目录：' + abs);
+          WORKSPACE = abs;
+          await fsp.writeFile(path.join(DATA_DIR, 'workspace.txt'), abs + '\n', 'utf8');
+          startFsWatch();
+          log('workspace switched ->', abs);
+          sidecarCors(res);
+          return send(res, 200, { ok: true, root: WORKSPACE });
+        }
+        sidecarCors(res);
+        return send(res, 200, { ok: true, root: WORKSPACE });
+      }
+      if (p === '/api/running') {
+        const items = [...runningJobs.values()].map(jobSummary);
+        sidecarCors(res);
+        return send(res, 200, { ok: true, items, recent: recentBgJobs.slice(0, 10) });
+      }
+      if (p === '/api/checkpoints') {
+        sidecarCors(res);
+        return send(res, 200, { ok: true, items: checkpoints.list(40) });
+      }
+      if (p === '/api/checkpoints/diff') {
+        const data = await checkpoints.diff(url.searchParams.get('id') || '');
+        sidecarCors(res);
+        return send(res, 200, { ok: true, ...data });
+      }
+      if (p === '/api/checkpoints/revert' && req.method === 'POST') {
+        let obj = {}; try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
+        const item = await checkpoints.revert(String(obj.id || ''));
+        sidecarCors(res);
+        return send(res, 200, { ok: true, item });
+      }
+      if (p === '/api/panel/focus') {
+        if (req.method === 'POST') {
+          let obj = {}; try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
+          const state = panelFocus.set(obj);
+          sidecarCors(res);
+          return send(res, 200, { ok: true, ...state });
+        }
+        sidecarCors(res);
+        return send(res, 200, { ok: true, ...panelFocus.get() });
+      }
+      if (p === '/api/handoff') {
+        let bodyObj = {};
+        if (req.method === 'POST') {
+          try { bodyObj = JSON.parse((await readBody()) || '{}'); } catch {}
+        }
+        let arts = [];
+        try {
+          const txt = await fsp.readFile(ARTIFACTS_FILE, 'utf8');
+          arts = txt.trim().split('\n').filter(Boolean).slice(-10).reverse().map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+        } catch {}
+        const jobsSummary = [
+          ...[...runningJobs.values()].map((j) => ({ cmd: j.cmd, running: true, exit_code: null, tail: '' })),
+          ...(typeof recentBgJobs !== 'undefined' ? recentBgJobs.slice(0, 5) : []),
+        ];
+        const data = buildHandoff({
+          workspace: WORKSPACE,
+          permission: PERM_LABEL[PERMISSION] || PERMISSION,
+          focus: panelFocus.get(),
+          goals,
+          artifacts: arts,
+          checkpoints: checkpoints.list(10),
+          recentJobs: jobsSummary,
+          conv: {
+            title: bodyObj.title || url.searchParams.get('title') || '',
+            turns: Number(bodyObj.turns ?? url.searchParams.get('turns') ?? 0),
+            chars: Number(bodyObj.chars ?? url.searchParams.get('chars') ?? 0),
+          },
+          chatHistory: Array.isArray(bodyObj.chatHistory) ? bodyObj.chatHistory : [],
+        });
+        sidecarCors(res);
+        return send(res, 200, { ok: true, ...data });
+      }
+      if (p === '/api/approvals') {
+        sidecarCors(res);
+        return send(res, 200, { ok: true, enabled: approvalGate.enabled, items: approvalGate.list() });
+      }
+      if (p === '/api/ext-rpc/reply' && req.method === 'POST') {
+        let obj = {}; try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
+        const matched = resolveSidepanelRpc(String(obj.id || ''), obj.result || { ok: false, error: 'empty result' });
+        sidecarCors(res);
+        return send(res, matched ? 200 : 404, { ok: matched });
+      }
+      if (p === '/api/approvals/decide' && req.method === 'POST') {
+        let obj = {}; try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
+        const r = approvalGate.decide(String(obj.id || ''), String(obj.decision || 'deny'));
+        sidecarCors(res);
+        return send(res, r.ok ? 200 : 404, r);
+      }
+      if (p === '/api/approvals/config' && req.method === 'POST') {
+        let obj = {}; try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
+        const en = approvalGate.setEnabled(!!obj.enabled);
+        sidecarCors(res);
+        return send(res, 200, { ok: true, enabled: en });
+      }
+      if (p === '/api/running/tail') {
+        const id = url.searchParams.get('id') || '';
+        const j = runningJobs.get(id);
+        if (!j) { sidecarCors(res); return send(res, 404, { ok: false, error: '任务不存在' }); }
+        let out = '';
+        try { out = await fsp.readFile(j.outF, 'utf8'); } catch {}
+        let err = '';
+        try { err = await fsp.readFile(j.errF, 'utf8'); } catch {}
+        sidecarCors(res);
+        return send(res, 200, { ok: true, id, out: out.slice(-4000), err: err.slice(-2000), elapsedMs: Date.now() - j.startedAt });
+      }
+      if (p === '/api/running/kill') {
+        let obj = {};
+        try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
+        const j = runningJobs.get(String(obj.id || ''));
+        if (!j) { sidecarCors(res); return send(res, 404, { ok: false, error: '任务不存在' }); }
+        try { j.kill(); } catch {}
+        sidecarCors(res);
+        return send(res, 200, { ok: true, killed: j.id });
+      }
+      if (p === '/api/changes') {
+        const limit = Math.min(300, Math.max(1, Number(url.searchParams.get('limit') || 60)));
+        sidecarCors(res);
+        return send(res, 200, { ok: true, items: fsEvents.slice(0, limit) });
+      }
+      if (p === '/api/tools') {
+        const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') || 50)));
+        sidecarCors(res);
+        return send(res, 200, { ok: true, items: toolLog.slice(0, limit) });
+      }
+      if (p === '/api/artifacts') {
+        const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') || 50)));
+        let items = [];
+        try {
+          const txt = await fsp.readFile(ARTIFACTS_FILE, 'utf8');
+          items = txt.trim().split('\n').filter(Boolean).slice(-limit).reverse()
+            .map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+        } catch {}
+        sidecarCors(res);
+        return send(res, 200, { ok: true, items });
+      }
+      if (p === '/api/plan') {
+        sidecarCors(res);
+        return send(res, 200, { ok: true, ...currentPlan });
+      }
+      if (p === '/api/goals') {
+        if (req.method === 'POST') {
+          let obj = {};
+          try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
+          if (obj.complete) {
+            const g = completeGoal({ id: obj.complete });
+            sidecarCors(res);
+            return send(res, 200, { ok: true, goal: g });
+          }
+          const g = addGoal({ title: obj.title, note: obj.note, every: obj.every });
+          sidecarCors(res);
+          return send(res, 200, { ok: true, goal: g });
+        }
+        sidecarCors(res);
+        return send(res, 200, { ok: true, items: goals });
+      }
+      if (p === '/api/reminders') {
+        if (req.method === 'POST') {
+          let obj = {};
+          try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
+          const ids = Array.isArray(obj.ids) ? obj.ids : [];
+          for (let k = reminderQueue.length - 1; k >= 0; k--) {
+            if (ids.includes(reminderQueue[k].id)) reminderQueue.splice(k, 1);
+          }
+          sidecarCors(res);
+          return send(res, 200, { ok: true, left: reminderQueue.length });
+        }
+        sidecarCors(res);
+        return send(res, 200, { ok: true, items: reminderQueue });
+      }
+      if (p === '/api/permission') {
+        if (req.method === 'POST') {
+          let obj = {};
+          try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
+          const mode = setPermission(String(obj.mode || ''));
+          sidecarCors(res);
+          return send(res, 200, { ok: true, mode, label: PERM_LABEL[mode] });
+        }
+        sidecarCors(res);
+        return send(res, 200, { ok: true, mode: PERMISSION, label: PERM_LABEL[PERMISSION] });
+      }
+      if (p === '/api/events') {
+        sidecarCors(res);
+        res.writeHead(200, {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-cache, no-transform',
+          connection: 'keep-alive',
+          'x-accel-buffering': 'no',
+        });
+        res.write(': connected\n\n');
+        if (lastPanelEvent) res.write('event: panel\ndata: ' + JSON.stringify(lastPanelEvent) + '\n\n');
+        panelSubs.add(res);
+        const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch {} }, 20000);
+        req.on('close', () => { clearInterval(ping); panelSubs.delete(res); });
+        return;
+      }
+      if (p === '/api/root') {
+        sidecarCors(res);
+        return send(res, 200, { root: WORKSPACE, sep: path.sep });
+      }
+      if (p === '/api/files') {
+        const items = await sidecarList(url.searchParams.get('path') || '.');
+        sidecarCors(res);
+        return send(res, 200, { ok: true, path: url.searchParams.get('path') || '.', items });
+      }
+      if (p === '/api/stat') {
+        const abs = insideWorkspace(url.searchParams.get('path') || '');
+        const st = await fsp.stat(abs).catch(() => null);
+        if (!st) throw new Error('路径不存在：' + abs);
+        const ext = extOf(path.basename(abs));
+        const rel = path.relative(WORKSPACE, abs).split(path.sep).join('/') || '.';
+        sidecarCors(res);
+        return send(res, 200, {
+          ok: true,
+          rel,
+          name: path.basename(abs),
+          kind: st.isDirectory() ? 'dir' : sidecarKind(ext),
+          size: st.size,
+          ext,
+        });
+      }
+      if (p === '/api/raw') {
+        return sidecarServeRaw(req, res, url.searchParams.get('path') || '');
+      }
+      if (p === '/api/open' || p === '/api/reveal') {
+        const target = insideWorkspace(url.searchParams.get('path') || '');
+        await fsp.access(target);
+        const action = p === '/api/reveal' ? 'reveal' : 'open';
+        const r = await desktopRequest({ action, path: target, root: WORKSPACE }, 8000);
+        sidecarCors(res);
+        if (!r.ok) return send(res, 500, { ok: false, error: r.error || 'failed' });
+        return send(res, 200, { ok: true, action, path: path.relative(WORKSPACE, target) });
+      }
+    } catch (e) {
+      sidecarCors(res);
+      return send(res, 400, { ok: false, error: String(e.message || e) });
+    }
+    sidecarCors(res);
+    res.writeHead(404, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify({ error: 'unknown api' }));
+  }
+
+  res.writeHead(404, { 'content-type': 'text/plain' });
+  res.end('not found');
+});
+
+startFsWatch();
+
+server.listen(PORT, HOST, () => {
+  console.log('');
+  console.log('  MCP 端点   ' + PUBLIC_URL + '/mcp');
+  console.log('  客户端 ID  ' + CLIENT_ID);
+  console.log('  客户端密钥 ' + CLIENT_SECRET);
+  console.log('  工作区     ' + WORKSPACE);
+  console.log('  工具       ' + TOOLS.map((t) => t.name).join(', '));
+  console.log('');
+});

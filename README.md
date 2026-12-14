@@ -1,0 +1,134 @@
+# GemSideMCP
+
+**Turn official Gemini Web (`gemini.google.com`) into a local desktop AI workspace — zero reverse proxy, zero Cookie scraping, zero CDP/9222 debugging port.**
+
+GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable HTTP + OAuth 2.1 PKCE) with a **Chrome Manifest V3 Side Panel Extension**. Without leaving your everyday Chrome browser, Gemini can safely read/edit local files, run background scripts, inspect multimodal outputs, preview local web apps, and hand off long conversations automatically.
+
+[English Overview](#what-it-can-do) · [Quick Start](#quick-start-step-by-step) · [中文完整介绍与使用指南](#中文完整介绍与使用指南)
+
+> **Install with your AI assistant (copy & paste to Claude Code / Cursor / Codex):**
+>
+> ```text
+> Clone this repo, read INSTALL_BY_AI.md, detect my Node.js and Tailscale/Cloudflare tunnel environment, run setup.mjs in non-interactive mode, start and verify /api/health, then give me the final 3 manual clicks.
+> ```
+
+## Architecture & Security Boundary
+
+- **Official Protocol Only**: Connects to `gemini.google.com` via Gemini's native Remote MCP (OAuth 2.1 + PKCE) over your own HTTPS tunnel (Tailscale Funnel, Cloudflare Tunnel, or custom reverse proxy).
+- **100% Zero CDP / Zero `9222`**: All browser interactions (file/video uploads, image harvesting, tab screenshots, auto-wake) run through standard Chrome Extension RPC — no debug flags, no dedicated Chrome profile.
+- **Strict Permission Scope**: Extension `host_permissions` are locked strictly to `https://gemini.google.com/*` and `http://127.0.0.1/*`. It never touches third-party websites or external cookies.
+- **Workspace Sandbox & 3-Level Permissions**: File access and command execution are locked to the active workspace directory with live switching between **Read-only**, **Workspace**, and **Full** modes.
+
+## What It Can Do
+
+### 1. Local Files, Surgical Edits & One-Click Undo
+- **Tools**: `fs_read_batch`, `fs_write_batch`, `fs_edit_file` (surgical patch preserving CRLF/LF), `fs_manage` (`mkdir` / `move` / `copy` / `delete`), `search_files`.
+- **Automatic Checkpoint Diff / Undo**: Every file write or single-file deletion saves a snapshot automatically. Inspect red/green diffs and revert any change in one click from the Side Panel.
+
+### 2. Command Runner & Timeout-Proof High-Risk Approval Gate
+- **Sync & Background Jobs (`run_cmd`)**: Run shell commands or inline Python/Node scripts with live log streaming, instant kill, and automatic chat wake-up on completion.
+- **High-Risk Approval Gate**: Destructive commands (recursive delete, out-of-workspace writes, etc.) pause and trigger a high-visibility approval card in the Side Panel. Uses an 18s fast-path + 5-minute one-time grant so delayed approvals still wake Gemini cleanly without hitting MCP timeouts.
+
+### 3. Zero-CDP Multimodal Bridge & Local Web Preview
+- **Reverse Feed to Chat**: Send local images, video frames, **full MP4/WebM videos** (3MB chunked MAIN-world injection, up to 100MB), PDFs, and audio straight into Gemini's composer.
+- **Harvest, Screenshot & Contact Sheets**: Save Gemini-generated images back to disk with zero tokens (`harvest_gemini_images`), capture full desktop or active tab screenshots (`capture_screenshot`), and stitch multi-image or multi-page PDF grids (`preview_grid`).
+- **Inline Local Web Preview**: Preview local `.html` files (with Source/Page toggle) or `localhost` dev servers right inside the Side Panel.
+
+### 4. Warm Desktop Side Panel & 3x3 Chat Control Deck
+- **Pro Desktop UI**: Unified 1.5px monochrome SVG icons, **Light / Dark theme toggle**, and full **English / Chinese** live language switching.
+- **Real-Time Quota + 3x3 Control Deck**: Left side tracks official 5-hour & weekly Gemini quotas; right side puts 9 high-frequency actions one click away:
+  - **Chat**: `Pack & New` (Smart Project Handoff + auto Task mode + send), `Handoff`, `New Chat`
+  - **Content**: `Copy Reply`, `Save Img` (zero tokens), `Copy Code`
+  - **MCP**: `Call MCP` (insert `@GemSideMCP`), `Retry @` (auto-prepend `@` and resend last prompt if MCP drops), `Open Dir`
+- **Resizable, Collapsible Bottom Dock**: 5 live-badged tabs — **Tools** (click to expand full args/output), **Active Jobs**, **Outputs**, **Diffs**, and **Goals** — plus automatic dropped-MCP detection.
+
+### Complete MCP Toolset
+| Category | Tools |
+| :--- | :--- |
+| Files & Search | `fs_read_batch`, `fs_write_batch`, `fs_edit_file`, `fs_manage`, `search_files` |
+| Execution | `run_cmd` (sync, background, inline Python/Node, completion wake) |
+| Multimodal & UI | `push_image_to_gemini`, `harvest_gemini_images`, `capture_screenshot`, `preview_grid`, `show_in_panel`, `get_panel_state`, `open_file`, `sidecar_guide` |
+| Goals & Wake | `add_goal`, `update_goal`, `complete_goal`, `list_goals`, `wake_gemini` |
+
+## Quick Start (Step-by-Step)
+
+### Step 1 — Setup & Start Local Bridge
+1. Require **Node.js >= 20** (optional: `pip install -r requirements-optional.txt` for PDF grids via `preview_grid`).
+2. Expose port `8768` over HTTPS (default `8768`; customizable via `node setup.mjs --port <PORT>` — the extension permits any local port):
+   - **Tailscale Funnel (Recommended)**: `tailscale funnel 8768`
+   - **Cloudflare Tunnel**: `cloudflared tunnel --url http://127.0.0.1:8768`
+   - **Custom HTTPS**: Caddy / Nginx / ngrok / Frp forwarding to `127.0.0.1:8768`
+3. Run setup (auto-generates Sidecar Token and OAuth Client ID / Secret in `data/`):
+   ```bash
+   node setup.mjs
+   ```
+4. Start the server:
+   ```bash
+   node server/server.mjs
+   ```
+   *(Windows silent launcher: double-click `scripts/windows/start-hidden.vbs`.)*
+
+### Step 2 — Enable Chrome Developer Mode & Load Extension
+1. Open `chrome://extensions` in Chrome.
+2. Turn ON **Developer mode** (top-right).
+3. Click **Load unpacked** (top-left) and select the `extension/` folder in this repo.
+4. Pin **GemSideMCP** to your Chrome toolbar.
+5. Open `https://gemini.google.com`, open the **GemSideMCP** Side Panel, paste your **Sidecar Token** from `setup.mjs`, and click **Test & Save** until the header shows `● MCP Online`.
+
+### Step 3 — Add Custom Remote MCP Server in Gemini Web
+1. On `https://gemini.google.com`, open **Settings / Extensions / MCP Connectors** and click **Add custom MCP server**.
+2. Fill in:
+   - **Name**: `GemSideMCP`
+   - **Server URL**: `<YOUR_HTTPS_URL>/mcp` (e.g. `https://your-host.tailxxxx.ts.net/mcp`)
+   - **Authentication**: **OAuth** (enter the auto-generated `OAuth Client ID` and `OAuth Client Secret` from `setup.mjs` if prompted; dynamic registration is also supported)
+3. Click **Save / Connect** → approve the local OAuth consent page (`Authorize Gemini to access GemSideMCP`).
+4. Type `@GemSideMCP list files in my workspace` in Gemini chat to verify.
+
+---
+
+## 中文完整介绍与使用指南
+
+### 项目定位
+**把日常 Chrome 里的官方网页版 Gemini（`gemini.google.com`）变成能读写本机文件、跑脚本、收发多模态素材、预览本地网页的桌面级 AI 工作台。**  
+无需逆向反代抠 Cookie、无需等官方桌面客户端、无需开启 `9222` 调试端口，纯 Node.js（≥ 20）零 npm 依赖。
+
+### 架构与安全边界
+- **官方协议直连**：通过 Gemini 网页版原生 Remote MCP（Streamable HTTP + OAuth 2.1 PKCE）配合自建 HTTPS 隧道（Tailscale / Cloudflare 等）接入。
+- **100% 零 9222 / CDP**：传图/传视频、收生成图、标签页截图、自动唤醒全部通过 Chrome 侧栏扩展 RPC 完成，无需启动调试模式浏览器。
+- **严格安全隔离**：扩展权限严格锁死在 `gemini.google.com` 与 `127.0.0.1`，绝不接管任何第三方外部网站；所有文件与命令默认限定在当前工作区目录，支持 **只读 / 工作区 / 完全** 三档权限实时切换。
+
+### 核心功能一览
+1. **本地文件、局部改写与一键撤回**
+   - 内置 `fs_read_batch`、`fs_write_batch`、`fs_edit_file`（局部精准补丁，保留 CRLF/LF）、`fs_manage`、`search_files`。
+   - 每次写入或单文件删除自动记录 **Checkpoint 快照**，侧栏「变更」面板支持查看红绿 Diff 与一键撤回。
+2. **命令托管与防超时高危审批门**
+   - `run_cmd` 支持同步、内联 Python/Node 脚本与后台托管（实时日志尾、随时终止、跑完自动唤醒对话）。
+   - 命中删目录、越界写入等高危操作时自动拦截并在侧栏顶部弹出醒目审批卡；18 秒快速通道 + 5 分钟一次性放行凭证，超时后点击允许也能自动唤醒续跑。
+3. **零 9222 多模态双向传输与本地网页预览**
+   - 侧栏一键向对话发送本地原图、视频当前帧、**整段视频**（3MB 分片直传，最高 100MB）、PDF 与音频；
+   - 支持零额度保存 Gemini 生成图（`harvest_gemini_images`）、桌面全屏/标签页截图（`capture_screenshot`）、多图与大 PDF 按页拼图（`preview_grid`）；
+   - 内置 **本地网站预览**，支持工作区 `.html`（网页/源码一键切换）及 `localhost` 开发服务器内联预览。
+4. **温润桌面风侧栏 & 3×3 对话控制台**
+   - 统一 1.5px 单色线性 SVG 图标，支持 **浅色 / 深色主题** 与 **全量中 / 英双语** 实时切换；
+   - 左侧展示官方 5 小时 / 每周真实额度，右侧提供 **3×3 快捷控制台**：
+     - **对话**：`交接新开`（自动打包项目上下文 + 切任务模式并发送）、`生成交接`、`新建对话`
+     - **内容**：`复制回复`、`保存新图`（零额度）、`复制代码`
+     - **协作**：`调用 MCP`、`补 @ 重发`（掉工具一键救场）、`打开目录`
+   - 底部可拖拽调高、可一键折叠的 5 面板（`工具` 可展开完整参数与返回、`运行中`、`交付`、`变更`、`目标`）+ 掉 MCP 自动检测提醒。
+
+### 快速上手（三步完成）
+1. **初始化并启动本地桥**
+   - 安装 **Node.js >= 20**（如需大 PDF 按页拼图可选装 `pip install -r requirements-optional.txt`）；
+   - 用 Tailscale Funnel（`tailscale funnel 8768`）或 Cloudflare Tunnel（`cloudflared tunnel --url http://127.0.0.1:8768`）暴露端口（默认 `8768`，可通过 `node setup.mjs --port <端口>` 自定义，扩展已允许任意本地端口）；
+   - 运行 `node setup.mjs`（自动随机生成 Sidecar Token 与 OAuth Client ID / Secret，无需去任何平台申请），然后运行 `node server/server.mjs`（Windows 可双击 `scripts/windows/start-hidden.vbs` 无黑窗后台启动）。
+2. **Chrome 开启开发者模式并安装扩展**
+   - 打开 `chrome://extensions` → 开启右上角 **「开发者模式」** → 点击左上角 **「加载已解压的扩展程序」** 选中 `extension/` 文件夹 → 将 **GemSideMCP** 固定到工具栏；
+   - 打开 `https://gemini.google.com`，点开右侧边栏，粘贴 `Sidecar Token` 点击 **「测试并保存」**，看到顶栏亮绿灯 `● MCP 在线` 即可。
+3. **在 Gemini 网页版添加自定义 Remote MCP**
+   - 打开 `https://gemini.google.com` → 进入设置/工具里的 **添加自定义 MCP 服务器**；
+   - 名称填 `GemSideMCP`，服务器地址填 `<公网HTTPS地址>/mcp`，认证选 **OAuth**（如要求填写 Client ID / Secret 直接粘贴 `setup.mjs` 生成的值）；
+   - 保存后在跳转的本机授权页点击 **允许 / Approve**，回到对话输入 `@GemSideMCP 列出当前工作区文件` 验证连通即可。
+
+## License & Disclaimer
+
+Released under the [MIT License](LICENSE). GemSideMCP is an independent open-source project and is not affiliated with or endorsed by Google. Users are responsible for reviewing commands approved through the high-risk gate and securing their HTTPS tunnel.

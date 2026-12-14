@@ -1,0 +1,1245 @@
+// 侧栏：文件浏览 + 预览 + 资源管理器定位 + 额度（每分钟拉数据、每 10 秒更新倒计时）
+let API = 'http://127.0.0.1:8768/api';
+let TOKEN = '';
+
+const quotaEl = document.getElementById('quota');
+const filesEl = document.getElementById('files');
+const qtimeEl = document.getElementById('qtime');
+const msgEl = document.getElementById('msg');
+
+let cwd = '.';
+let lastQuota = null;
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const L = (zh, en) => (window.__gscLang === 'en' ? en : zh);
+let lastRawMsg = '就绪';
+
+function translateMsgToEn(raw) {
+  let s = String(raw ?? '');
+  if (!s || !/[\u4e00-\u9fa5]/.test(s)) return s;
+  const rules = [
+    [/^就绪$/, 'Ready'],
+    [/^切换中…$/, 'Switching…'],
+    [/^已返回文件列表$/, 'Back to file list'],
+    [/^已打开空白新对话$/, 'Opened new blank chat'],
+    [/^已关闭全部标签$/, 'Closed all tabs'],
+    [/^未找到 Gemini 标签页$/, 'Gemini tab not found'],
+    [/^当前页面未找到可复制的回复$/, 'No reply found to copy'],
+    [/^当前对话未找到可复制的代码块$/, 'No code block found to copy'],
+    [/^正在提取当前对话最新生成图…$/, 'Extracting latest generated image…'],
+    [/^正在打包项目交接包…$/, 'Packing project handoff…'],
+    [/^正在打开新对话并切换到任务模式…$/, 'Opening new chat & switching to Task mode…'],
+    [/^正在扫描项目全貌与对话脉络，打包交接包…$/, 'Scanning workspace & packing handoff…'],
+    [/^✓?\s*已新开对话、切到任务模式并发送交接包$/, 'New Task chat opened & handoff sent'],
+    [/^✓?\s*已新开对话并发送交接包（未检测到任务模式入口）$/, 'New chat opened & handoff sent (Task mode button not found)'],
+    [/^已新开对话并复制交接包到剪贴板，按 Ctrl\+V 粘贴发送$/, 'New chat opened & handoff copied — press Ctrl+V'],
+    [/^已补 @GemSideMCP 并重发上一句$/, 'Resent last prompt with @GemSideMCP'],
+    [/^未找到上一条提问，请直接点「调用 MCP」$/, 'No previous prompt found — click Call MCP'],
+    [/^插入失败，请先切到 Gemini 页面$/, 'Insert failed — focus the Gemini tab first'],
+    [/^后台任务完成，已自动唤醒对话$/, 'Background job finished — chat woken'],
+    [/^目标提醒，已自动唤醒对话$/, 'Goal reminder — chat woken'],
+    [/^已允许执行，并已自动唤醒对话继续$/, 'Approved & chat woken to continue'],
+    [/^已允许执行$/, 'Approved'],
+    [/^已拒绝该高危操作$/, 'High-risk action denied'],
+    [/^(\d+)\s*项$/, '$1 items'],
+    [/^已复制最新回复（(\d+)\s*字）$/, 'Copied latest reply ($1 chars)'],
+    [/^已复制最新代码块（(\d+)\s*行\s*·\s*(\d+)\s*字）$/, 'Copied code block ($1 lines · $2 chars)'],
+    [/^已保存最新生成图：(.*)$/, 'Saved latest image: $1'],
+    [/^已在资源管理器定位：(.*)$/, 'Revealed in Explorer: $1'],
+    [/^已用默认程序打开：(.*)$/, 'Opened: $1'],
+    [/^已插入路径到对话：(.*)$/, 'Inserted path: $1'],
+    [/^已插入\s+(.*)$/, 'Inserted $1'],
+    [/^已发送(?:原图|视频|当前帧|文件|PDF|音频)?到对话：?(.*)$/, 'Sent to chat: $1'],
+    [/^工作区已切换到\s*(.*)$/, 'Workspace switched to $1'],
+    [/^权限已切换为「(.*)」$/, 'Permission set to "$1"'],
+    [/^侧栏已切到：(.*)$/, 'Panel focused: $1'],
+    [/^目录：(.*)$/, 'Folder: $1'],
+    [/^预览：(.*)$/, 'Preview: $1'],
+    [/^已终止：(.*)$/, 'Killed: $1'],
+    [/^未找到：(.*)$/, 'Not found: $1'],
+    [/^⚠\s*等待审批：(.*)$/, 'Approval required: $1'],
+    [/^⏰\s*目标提醒：(.*)$/, 'Goal reminder: $1'],
+    [/^正在上传(?:视频|图片|文件)?([^%]*?\d+%.*)$/, 'Uploading $1'],
+    [/^正在上传(.*)$/, 'Uploading $1'],
+    [/^定位失败：(.*)$/, 'Reveal failed: $1'],
+    [/^打开失败：(.*)$/, 'Open failed: $1'],
+    [/^切换失败：(.*)$/, 'Switch failed: $1'],
+    [/^工作区读取失败：(.*)$/, 'Workspace load failed: $1'],
+    [/^复制失败：(.*)$/, 'Copy failed: $1'],
+    [/^复制代码失败：(.*)$/, 'Copy code failed: $1'],
+    [/^存图失败：(.*)$/, 'Save image failed: $1'],
+    [/^重发失败：(.*)$/, 'Resend failed: $1'],
+    [/^补 @ 重发失败：(.*)$/, 'Retry @ failed: $1'],
+    [/^打包交接失败：(.*)$/, 'Handoff failed: $1'],
+    [/^未找到可保存的生成图：(.*)$/, 'No generated image found: $1'],
+  ];
+  for (const [re, rep] of rules) {
+    if (re.test(s)) return s.replace(re, rep);
+  }
+  return s
+    .replace(/请刷新 Gemini 页面/g, 'Please refresh the Gemini tab')
+    .replace(/请确认对话里有图片/g, 'Make sure there is an image in chat')
+    .replace(/高危操作/g, 'High-risk action');
+}
+
+const msg = (t) => {
+  if (!msgEl) return;
+  lastRawMsg = String(t ?? '');
+  const text = window.__gscLang === 'en' ? translateMsgToEn(lastRawMsg) : lastRawMsg;
+  let span = msgEl.querySelector('.msg-txt');
+  if (!span) { span = document.createElement('span'); span.className = 'msg-txt'; msgEl.textContent = ''; msgEl.appendChild(span); }
+  span.textContent = text;
+  msgEl.title = text;
+  msgEl.classList.remove('is-busy', 'is-ok', 'is-warn', 'is-err', 'pop');
+  if (/正在|上传|处理中|加载中|扫描|提取|%|loading|uploading|packing|extracting|switching|scanning/i.test(text)) msgEl.classList.add('is-busy');
+  else if (/失败|错误|出错|拒绝|不可用|未找到|fail|error|denied|not found/i.test(text)) msgEl.classList.add('is-err');
+  else if (/⚠|等待|注意|请先|已有|approval|warn/i.test(text)) msgEl.classList.add('is-warn');
+  else if (/已|完成|成功|就绪|ready|copied|saved|done|opened|items|inserted|revealed|switched|approved|sent|back/i.test(text)) msgEl.classList.add('is-ok');
+  void msgEl.offsetWidth;
+  msgEl.classList.add('pop');
+};
+
+async function apiGet(path, params = {}) {
+  const qs = new URLSearchParams({ t: TOKEN, ...params });
+  const r = await fetch(`${API}${path}?${qs}`);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+
+function rawUrl(p) {
+  return API + '/raw?t=' + TOKEN + '&path=' + encodeURIComponent(p);
+}
+
+async function apiBinary(path) {
+  const r = await fetch(`${API}/raw?t=${TOKEN}&path=${encodeURIComponent(path)}`);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return { blob: await r.blob(), type: r.headers.get('content-type') || 'application/octet-stream' };
+}
+
+async function reveal(p) {
+  try { await apiGet('/reveal', { path: p }); msg('已在资源管理器定位：' + p); }
+  catch (e) { msg('定位失败：' + e.message); }
+}
+async function openLocal(p) {
+  try { await apiGet('/open', { path: p }); msg('已用默认程序打开：' + p); }
+  catch (e) { msg('打开失败：' + e.message); }
+}
+
+// ---------- 额度 ----------
+async function fetchQuota() {
+  const r = await fetch('https://gemini.google.com/usage', { credentials: 'include' });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const html = await r.text();
+  const flat = html.replace(/\\/g, '');
+  const pick = (type) => {
+    const re = new RegExp('"poolType":"' + type + '".{0,400}?"percentageUsed":([0-9.]+(?:[eE][+-]?[0-9]+)?).{0,400}?"windowRefreshesAt":"([^"]+)"');
+    const m = re.exec(flat);
+    if (m) return { pct: parseFloat(m[1]), at: m[2] };
+    const re0 = new RegExp('"poolType":"' + type + '".{0,400}?"windowRefreshesAt":"([^"]+)"');
+    const m0 = re0.exec(flat);
+    return m0 ? { pct: 0, at: m0[1] } : null;
+  };
+  return { five: pick('GXU_FIVE_HOURLY'), weekly: pick('GXU_WEEKLY') };
+}
+
+function formatRemain(ms) {
+  if (ms <= 0) return L('已重置', 'Reset');
+  const totalMin = Math.floor(ms / 60000);
+  const d = Math.floor(totalMin / 1440);
+  const h = Math.floor((totalMin % 1440) / 60);
+  const m = totalMin % 60;
+  if (d > 0) return L(`${d} 天 ${h} 小时`, `${d}d ${h}h`);
+  if (h > 0) return L(`${h} 小时 ${m} 分`, `${h}h ${m}m`);
+  return L(`${m} 分`, `${m}m`);
+}
+
+function quotaCard(title, pool) {
+  if (!pool) return '<div class="qitem"><div class="qrow"><b>' + title + '</b><span class="muted">' + L('未读取到', 'N/A') + '</span></div></div>';
+  const pct = Math.round(pool.pct * 1000) / 10;
+  const cls = pct >= 80 ? 'crit' : pct >= 50 ? 'warn' : '';
+  const at = pool.at ? new Date(pool.at) : null;
+  const remain = at ? formatRemain(at.getTime() - Date.now()) : L('未知', 'Unknown');
+  const reset = at ? at.toLocaleString(window.__gscLang === 'en' ? 'en-US' : 'zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : L('未知', 'Unknown');
+  return '<div class="qitem">' +
+    '<div class="qrow"><b>' + title + '</b><span>' + pct + '%</span></div>' +
+    '<div class="bar ' + cls + '"><i style="width:' + Math.min(100, pct) + '%"></i></div>' +
+    '<div class="qmeta"><span>' + L('剩 ', 'Left ') + remain + '</span><span>' + L('重置 ', 'Reset ') + reset + '</span></div>' +
+    '</div>';
+}
+
+async function renderQuota() {
+  try {
+    lastQuota = await fetchQuota();
+    drawQuota();
+    qtimeEl.textContent = L('更新 ', 'Upd ') + new Date().toLocaleTimeString(window.__gscLang === 'en' ? 'en-US' : 'zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+  } catch (e) {
+    if (quotaLeft) quotaLeft.innerHTML = '<div class="err">额度读取失败：' + esc(e.message) + '</div>';
+    qtimeEl.textContent = '';
+  }
+}
+
+function quotaEta() {
+  if (!lastQuota || !lastQuota.five) return null;
+  const rate = quotaRate();
+  if (!rate || rate <= 0.005) return null;
+  const remain = 100 - lastQuota.five.pct;
+  if (remain <= 0) return null;
+  const hours = (remain / 100) / rate;
+  if (hours > 24) return null;
+  return formatRemain(hours * 3600 * 1000);
+}
+
+function drawQuota() {
+  if (!lastQuota) return;
+  const isEnQ = window.__gscLang === 'en'; if (quotaLeft) quotaLeft.innerHTML = quotaCard(isEnQ ? '5-Hour' : '5 小时', lastQuota.five) + quotaCard(isEnQ ? 'Weekly' : '每周', lastQuota.weekly);
+  trackQuota(lastQuota.five ? lastQuota.five.pct : null);
+  const eta = quotaEta();
+  if (eta && quotaLeft) {
+    const d = document.createElement('div');
+    d.className = 'qeta';
+    d.textContent = isEnQ ? ('~' + eta.trim() + ' left on 5h quota at current pace') : ('按当前速度约 ' + eta + '后用尽 5h 额度');
+    quotaLeft.appendChild(d);
+  }
+}
+
+// ---------- 文件 ----------
+let renderFilesSeq = 0;
+async function renderFiles() {
+  const seq = ++renderFilesSeq;
+  let data;
+  try { data = await apiGet('/files', { path: cwd }); }
+  catch (e) {
+    if (seq !== renderFilesSeq) return;
+    filesEl.textContent = '';
+    const d = document.createElement('div');
+    d.className = 'err';
+    d.textContent = L('读取目录失败：', 'Failed to load folder: ') + e.message;
+    filesEl.appendChild(d);
+    return;
+  }
+  if (seq !== renderFilesSeq) return;
+  filesEl.textContent = '';
+  const crumb = document.createElement('div');
+  crumb.style.marginBottom = '6px';
+  const parts = cwd === '.' ? [] : cwd.split('/');
+  crumb.innerHTML = `<span class="crumb" data-p=".">${L('工作区', 'Workspace')}</span>` +
+    parts.map((p, i) => ` / <span class="crumb" data-p="${esc(parts.slice(0, i + 1).join('/'))}">${esc(p)}</span>`).join('');
+  crumb.addEventListener('click', (e) => {
+    const t = e.target.closest('.crumb');
+    if (t) { cwd = t.dataset.p; renderFiles(); }
+  });
+  filesEl.appendChild(crumb);
+
+
+
+  let filterInput = null;
+  if (data.items.length >= 6) {
+    filterInput = document.createElement('input');
+    filterInput.className = 'file-filter';
+    filterInput.placeholder = L(`筛选当前目录（共 ${data.items.length} 项）…`, `Filter folder (${data.items.length} items)…`);
+    filesEl.appendChild(filterInput);
+  }
+  const rowsList = [];
+  for (const it of data.items) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const svgIcon = (k) => {
+      if (k === 'dir') return '<svg class="ico" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
+      if (k === 'image') return '<svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>';
+      if (k === 'video') return '<svg class="ico" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10 9 15 12 10 15 10 9"/></svg>';
+      if (k === 'pdf' || k === 'office' || k === 'text') return '<svg class="ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+      return '<svg class="ico" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>';
+    };
+    const sendSvg = '<svg class="ico" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>';
+    const citeSvg = '<svg class="ico" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
+    const canDirectSend = ['image', 'pdf', 'video', 'audio'].includes(it.kind);
+    row.innerHTML = `<span class="row-ico ${it.kind === 'dir' ? 'dir' : ''}">${svgIcon(it.kind)}</span><span class="name">${esc(it.name)}</span>${canDirectSend ? '<button class="row-send" title="一键作为附件发到对话">' + sendSvg + '</button>' : ''}<button class="row-cite" title="插入相对路径到输入框">${citeSvg}</button><span class="kind">${it.kind === 'dir' ? '' : Math.round(it.size / 1024) + ' KB'}</span>`;
+    row.title = it.path;
+    const sendBtn = row.querySelector('.row-send');
+    if (sendBtn) {
+      sendBtn.onclick = (e) => {
+        e.stopPropagation();
+        window.__gscEnh?.quickSendFile?.(it);
+      };
+    }
+    rowsList.push({ el: row, name: (it.name || '').toLowerCase() });
+    const citeBtn = row.querySelector('.row-cite');
+    if (citeBtn) citeBtn.addEventListener('click', (e) => { e.stopPropagation(); window.__gscEnh?.insertPathToChat(it.path); });
+    row.addEventListener('click', () => {
+      if (it.kind === 'dir') { cwd = it.path; renderFiles(); }
+      else preview(it);
+    });
+    filesEl.appendChild(row);
+  }
+  if (filterInput) {
+    filterInput.oninput = () => {
+      const q = filterInput.value.trim().toLowerCase();
+      for (const r of rowsList) r.el.style.display = (!q || r.name.includes(q)) ? '' : 'none';
+    };
+  }
+  msg(L(`${data.items.length} 项`, `${data.items.length} items`));
+  window.__gscEnh?.reportFocus(cwd, currentFile, null);
+}
+
+// ---------- 整栏预览 ----------
+const viewEl = document.getElementById('view');
+const viewBody = document.getElementById('viewbody');
+const viewTitle = document.getElementById('viewtitle');
+let currentFile = null;
+
+function closeView() {
+  viewEl.classList.remove('on');
+  window.__gscEnh?.hideWebBar?.();
+  viewBody.textContent = '';
+  currentFile = null;
+  window.__gscEnh?.reportFocus(cwd, null, null);
+  if (msgEl) msg('已返回文件列表');
+}
+
+document.getElementById('viewback').onclick = closeView;
+document.getElementById('viewreveal').onclick = () => { if (currentFile) reveal(currentFile); };
+document.getElementById('viewopen').onclick = () => { if (currentFile) openLocal(currentFile); };
+
+async function preview(it) {
+  currentFile = it.path;
+  window.__gscEnh?.reportFocus(cwd, it.path, it.kind || null);
+  window.__gscEnh?.updatePreviewActions?.(it);
+  viewTitle.textContent = it.name || it.path;
+  viewBody.textContent = '';
+  viewEl.classList.add('on');
+  msg(it.path);
+
+  if (it.kind === 'image') {
+    try {
+      const { blob } = await apiBinary(it.path);
+      const img = document.createElement('img');
+      img.src = URL.createObjectURL(blob);
+      viewBody.appendChild(img);
+    } catch (e) { showFallback(e.message); }
+  } else if (it.kind === 'text' && /\.html?$/i.test(it.path) && window.__gscEnh?.openHtmlPreview) {
+    await window.__gscEnh.openHtmlPreview(it);
+  } else if (it.kind === 'text') {
+    if (it.size > 5 * 1024 * 1024) {
+      showFallback(`文本 ${(it.size / 1048576).toFixed(1)}MB 过大，请用「打开」`);
+    } else {
+      try {
+        const { blob } = await apiBinary(it.path);
+        const pre = document.createElement('pre');
+        pre.textContent = (await blob.text()).slice(0, 20000);
+        viewBody.appendChild(pre);
+      } catch (e) { showFallback(e.message); }
+    }
+  } else if (it.kind === 'pdf') {
+    try {
+      const { blob } = await apiBinary(it.path);
+      const frame = document.createElement('iframe');
+      frame.src = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+      viewBody.appendChild(frame);
+    } catch (e) { showFallback(e.message); }
+  } else if (it.kind === 'video') {
+    if (it.size > 200 * 1024 * 1024) {
+      showFallback(`视频 ${(it.size / 1048576).toFixed(0)}MB 超过内嵌上限，请用「打开」`);
+    } else {
+      try {
+        const { blob, type } = await apiBinary(it.path);
+        const v = document.createElement('video');
+        v.controls = true;
+        v.autoplay = false;
+        v.src = URL.createObjectURL(new Blob([blob], { type }));
+        viewBody.appendChild(v);
+      } catch (e) { showFallback(e.message); }
+    }
+  } else {
+    showFallback('该类型不支持内嵌预览，请用「定位」或「打开」');
+  }
+}
+
+function showFallback(text) {
+  const d = document.createElement('div');
+  d.className = 'fallback';
+  d.textContent = text;
+  viewBody.appendChild(d);
+}
+
+async function showPath(pathStr) {
+  try {
+    const info = await apiGet('/stat', { path: pathStr });
+    if (info.kind === 'dir') {
+      cwd = info.rel;
+      renderFiles();
+      msg('目录：' + info.rel);
+      return;
+    }
+    const idx = info.rel.lastIndexOf('/');
+    cwd = idx > 0 ? info.rel.slice(0, idx) : '.';
+    await renderFiles();
+    preview({ path: info.rel, name: info.name, kind: info.kind, size: info.size, ext: info.ext });
+    msg('预览：' + info.rel);
+  } catch (e) {
+    msg('未找到：' + pathStr);
+  }
+}
+
+chrome.runtime.onMessage.addListener((m) => {
+  if (m && m.type === 'gsc-show-path') showPath(m.path);
+});
+
+const permButtons = [...document.querySelectorAll('#permbar .pm')];
+
+function markPermission(mode) {
+  permButtons.forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+}
+
+async function loadPermission() {
+  try {
+    const j = await apiGet('/permission');
+    markPermission(j.mode);
+  } catch (e) {}
+}
+
+async function setPermission(mode) {
+  try {
+    const r = await fetch(API + '/permission?t=' + TOKEN, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mode }),
+    });
+    const j = await r.json();
+    if (!r.ok || !j.ok) throw new Error(j.error || 'HTTP ' + r.status);
+    markPermission(j.mode);
+    msg('权限已切换为「' + j.label + '」');
+  } catch (e) {
+    msg('切换失败：' + e.message);
+  }
+}
+
+permButtons.forEach((b) => { b.onclick = () => setPermission(b.dataset.mode); });
+loadPermission();
+
+const wsInput = document.getElementById('wsinput');
+const wsBtn = document.getElementById('wsset');
+
+async function loadWorkspace() {
+  try {
+    const r = await fetch(`${API}/workspace?t=${TOKEN}`);
+    const j = await r.json();
+    wsInput.value = j.root || '';
+  } catch (e) { msg('工作区读取失败：' + e.message); }
+}
+
+async function switchWorkspace() {
+  const root = wsInput.value.trim();
+  if (!root) return;
+  msg('切换中…');
+  try {
+    const r = await fetch(`${API}/workspace?t=${TOKEN}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ root }),
+    });
+    const j = await r.json();
+    if (!r.ok || !j.ok) throw new Error(j.error || 'HTTP ' + r.status);
+    wsInput.value = j.root;
+    cwd = '.';
+    renderFiles();
+    msg('工作区已切换到 ' + j.root);
+  } catch (e) { msg('切换失败：' + e.message); }
+}
+
+wsBtn.onclick = switchWorkspace;
+wsInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') switchWorkspace(); });
+
+// ---------- 侧栏推送（SSE）：Gemini 调 show_in_panel 时直接显示 ----------
+let evtSource = null;
+
+function connectPanelEvents() {
+  try { if (evtSource) evtSource.close(); } catch (e) {}
+  try {
+    evtSource = new EventSource(`${API}/events?t=${TOKEN}`);
+    evtSource.addEventListener('panel', (e) => {
+      try { handlePanelEvent(JSON.parse(e.data)); } catch (err) {}
+      loadArtifacts();
+    });
+    evtSource.addEventListener('tool', (e) => {
+      try {
+        const it = JSON.parse(e.data);
+        toolCache.unshift(it);
+        if (toolCache.length > 120) toolCache.pop();
+        if (lowerTab === 'tools') drawTools(); else updateLowerBadges();
+        lastMcpCallAt = Date.now(); if (mcpAlertEl) mcpAlertEl.style.display = 'none';
+      } catch (err) {}
+    });
+    evtSource.addEventListener('goal', (e) => {
+      try {
+        goalsCache = (JSON.parse(e.data).items) || [];
+        if (lowerTab === 'goals') drawGoals(); else updateLowerBadges();
+      } catch (err) {}
+    });
+    evtSource.addEventListener('run', () => loadRunning());
+    evtSource.addEventListener('fs', (e) => {
+      try {
+        const it = JSON.parse(e.data);
+        changeCache.unshift(it);
+        if (changeCache.length > 120) changeCache.pop();
+        if (lowerTab === 'changes') drawChanges();
+      } catch (err) {}
+    });
+    evtSource.addEventListener('permission', (e) => {
+      try { markPermission(JSON.parse(e.data).mode); } catch (err) {}
+    });
+    evtSource.addEventListener('checkpoint', (e) => {
+      try { window.__gscEnh?.onSseEvent('checkpoint', JSON.parse(e.data)); } catch (err) {}
+    });
+    evtSource.addEventListener('approval', (e) => {
+      try { window.__gscEnh?.onSseEvent('approval', JSON.parse(e.data)); } catch (err) {}
+    });
+    evtSource.addEventListener('ext-rpc', (e) => {
+      try { window.__gscEnh?.onSseEvent('ext-rpc', JSON.parse(e.data)); } catch (err) {}
+    });
+    evtSource.addEventListener('approval-config', (e) => {
+      try { window.__gscEnh?.onSseEvent('approval-config', JSON.parse(e.data)); } catch (err) {}
+    });
+    evtSource.addEventListener('goal-remind', (e) => {
+      try {
+        const g = JSON.parse(e.data);
+        msg('⏰ 目标提醒：' + g.title);
+        loadGoals();
+        window.__gscEnh?.onSseEvent('goal-remind', g);
+      } catch (err) {}
+    });
+    evtSource.onopen = () => { window.__gscEnh?.setMcpStatus?.(true); };
+    evtSource.onerror = () => {
+      window.__gscEnh?.setMcpStatus?.(false);
+      try { evtSource.close(); } catch (e) {}
+      setTimeout(connectPanelEvents, 3000);
+    };
+  } catch (e) {
+    setTimeout(connectPanelEvents, 5000);
+  }
+}
+
+const pushbar = document.getElementById('pushbar');
+let batchBuf = [];
+let batchTimer = null;
+let batchItems = [];
+let activeIdx = 0;
+
+function renderChips() {
+  pushbar.textContent = '';
+  if (!batchItems.length) { pushbar.style.display = 'none'; return; }
+  pushbar.style.display = 'flex';
+  batchItems.forEach((it, i) => {
+    const chip = document.createElement('div');
+    chip.className = 'chip' + (i === activeIdx ? ' active' : '');
+    chip.title = it.path;
+
+    const label = document.createElement('span');
+    label.className = 'chip-label';
+    label.textContent = (i + 1) + '. ' + (it.name || it.path).split('/').pop();
+    label.onclick = () => activate(i);
+
+    const x = document.createElement('span');
+    x.className = 'chip-x';
+    x.textContent = '\u00d7';
+    x.title = '关闭';
+    x.onclick = (e) => { e.stopPropagation(); closeChip(i); };
+
+    chip.append(label, x);
+    pushbar.appendChild(chip);
+  });
+}
+
+function activate(i) {
+  if (i < 0 || i >= batchItems.length) return;
+  activeIdx = i;
+  renderChips();
+  showPath(batchItems[i].path);
+}
+
+function closeChip(i) {
+  if (i < 0 || i >= batchItems.length) return;
+  batchItems.splice(i, 1);
+  if (!batchItems.length) {
+    activeIdx = 0;
+    renderChips();
+    closeView();
+    msg('已关闭全部标签');
+    return;
+  }
+  if (i < activeIdx) activeIdx--;
+  else if (i === activeIdx) activeIdx = Math.min(i, batchItems.length - 1);
+  renderChips();
+  showPath(batchItems[activeIdx].path);
+}
+
+function flushBatch() {
+  batchTimer = null;
+  if (!batchBuf.length) return;
+  batchItems = batchBuf.slice();
+  batchBuf = [];
+  activeIdx = 0;
+  renderChips();
+  showPath(batchItems[0].path);
+}
+
+const REPLAY_MAX_AGE = 3 * 60 * 1000;
+
+function handlePanelEvent(ev) {
+  if (!ev) return;
+  // 打开面板时桥会复播最后一次推送；超过 3 分钟只刷新「最近交付」，不抢视图
+  if (ev.at && Date.now() - new Date(ev.at).getTime() > REPLAY_MAX_AGE) {
+    loadArtifacts();
+    return;
+  }
+  if (!ev) return;
+  if (ev.action === 'dir') {
+    cwd = ev.path;
+    viewEl.classList.remove('on');
+    batchItems = [];
+    activeIdx = 0;
+    renderChips();
+    renderFiles();
+    msg('侧栏已切到：' + ev.path + (ev.note ? ' · ' + ev.note : ''));
+    return;
+  }
+  if (ev.note) msg(ev.note);
+  batchBuf.push(ev);
+  if (batchTimer) clearTimeout(batchTimer);
+  batchTimer = setTimeout(flushBatch, 800);
+}
+
+// ---------- 对话健康度（轮数/字数 + 额度消耗速率） ----------
+let MCP_MENTION = '@GemSideMCP';
+const quotaLeft = document.getElementById('quota-left');
+const mcpAlertEl = document.getElementById('mcpAlert');
+let convCache = null;
+let lastMcpCallAt = 0;
+let dismissedMcpDropKey = '';
+
+// 额度历史（仅用于 5h 预计用尽倒计时）
+const quotaHist = [];
+function trackQuota(pct) {
+  if (typeof pct !== 'number') return;
+  const now = Date.now();
+  const prev = quotaHist[quotaHist.length - 1];
+  if (prev && pct < prev.pct - 0.1) quotaHist.length = 0;
+  if (!prev || now - prev.t > 30000 || Math.abs(pct - prev.pct) > 0.0005) {
+    quotaHist.push({ t: now, pct });
+    if (quotaHist.length > 30) quotaHist.shift();
+  }
+}
+function quotaRate() {
+  if (quotaHist.length < 2) return null;
+  const a = quotaHist[0], b = quotaHist[quotaHist.length - 1];
+  const dh = (b.t - a.t) / 3600000;
+  if (dh < 0.05 || b.pct <= a.pct) return null;
+  return (b.pct - a.pct) / dh;
+}
+
+async function sendToGeminiTabSimple(payload) {
+  const tabs = await chrome.tabs.query({ url: 'https://gemini.google.com/*' });
+  const tab = tabs.find((t) => t.active) || tabs[0];
+  if (!tab) return { ok: false, error: '未找到 Gemini 标签页' };
+  return chrome.tabs.sendMessage(tab.id, payload).catch((e) => ({ ok: false, error: String(e.message || e) }));
+}
+
+function checkMcpDrop() {
+  if (!mcpAlertEl || !convCache) return;
+  const txt = String(convCache.lastModelText || '').trim();
+  const dropRe = /本地\s*MCP.*?(?:没连上|未连上|未挂载|断开|不可用|没挂上)|看不到本机.*?(?:文件|工具)|无法访问本地|调不到.*?(?:本地|MCP)|没有.*?本地.*?(?:工具|权限)|重新\s*@|需要.*?@\s*Gemini/i;
+  const key = (convCache.path || '') + ':' + txt.slice(0, 80);
+  const recentlyCalled = (Date.now() - lastMcpCallAt) < 12000;
+  if (!txt || !dropRe.test(txt) || recentlyCalled || dismissedMcpDropKey === key) {
+    mcpAlertEl.style.display = 'none';
+    return;
+  }
+  mcpAlertEl.style.display = 'flex';
+  const hasPrevUser = !!String(convCache.lastUserText || '').trim();
+  mcpAlertEl.innerHTML =
+    '<span class="ma-text">⚠ 疑似压缩掉了 MCP 连接</span>' +
+    '<span class="ma-acts">' +
+      (hasPrevUser ? '<button class="btn" id="ma-retry" title="在上一句前补上 @GemSideMCP 并直接重发">一键 @ 重发上一句</button>' : '') +
+      '<button class="btn" id="ma-insert" title="在输入框插入 @GemSideMCP 以调用/重连本地 MCP">调用MCP</button>' +
+      '<button class="ma-x" id="ma-close" title="忽略本次提示">✕</button>' +
+    '</span>';
+  const retryBtn = mcpAlertEl.querySelector('#ma-retry');
+  if (retryBtn) {
+    retryBtn.onclick = async () => {
+      const prev = String(convCache.lastUserText || '').trim();
+      const text = /^@/.test(prev) ? prev : (MCP_MENTION + ' ' + prev);
+      const r = await sendToGeminiTabSimple({ type: 'gsc-send-text', text });
+      if (r && r.ok) {
+        dismissedMcpDropKey = key;
+        mcpAlertEl.style.display = 'none';
+        msg('已补 @GemSideMCP 并重发上一句');
+      } else {
+        msg('重发失败：' + (r?.error || '请刷新 Gemini 页面'));
+      }
+    };
+  }
+  mcpAlertEl.querySelector('#ma-insert').onclick = async () => {
+    const r = await sendToGeminiTabSimple({ type: 'gsc-insert-text', text: MCP_MENTION + ' ' });
+    msg(r && r.ok ? '已插入 ' + MCP_MENTION : '插入失败，请先切到 Gemini 页面');
+  };
+  mcpAlertEl.querySelector('#ma-close').onclick = () => {
+    dismissedMcpDropKey = key;
+    mcpAlertEl.style.display = 'none';
+  };
+}
+
+async function loadConvStats(retry) {
+  try {
+    const res = await chrome.runtime.sendMessage({ type: 'gsc-conv-relay', scan: false });
+    if (res && res.ok) { convCache = res; checkMcpDrop(); return; }
+    if (!retry) { setTimeout(() => loadConvStats(true), 2000); }
+  } catch (e) {
+    if (!retry) { setTimeout(() => loadConvStats(true), 2000); }
+  }
+}
+
+// 绑定右上角对话控制台按钮
+document.getElementById('btnPackNew')?.addEventListener('click', () => window.__gscEnh?.handoffAndOpenNew?.());
+document.getElementById('btnNewBlank')?.addEventListener('click', () => {
+  window.open('https://gemini.google.com/app', '_blank');
+  msg('已打开空白新对话');
+});
+document.getElementById('btnInsertAt')?.addEventListener('click', async () => {
+  const r = await sendToGeminiTabSimple({ type: 'gsc-insert-text', text: MCP_MENTION + ' ' });
+  msg(r && r.ok ? '已插入 ' + MCP_MENTION : '插入失败，请先切到 Gemini 页面');
+});
+document.getElementById('btnCopyReply')?.addEventListener('click', () => window.__gscEnh?.copyLatestReply?.());
+document.getElementById('btnSaveImg')?.addEventListener('click', () => window.__gscEnh?.saveLatestImage?.());
+document.getElementById('btnCopyCode')?.addEventListener('click', () => window.__gscEnh?.copyLatestCode?.());
+document.getElementById('btnRetryAt')?.addEventListener('click', () => window.__gscEnh?.retryLastWithAt?.());
+document.getElementById('btnOpenDir')?.addEventListener('click', () => openLocal(cwd || '.'));
+
+loadConvStats();
+setInterval(() => loadConvStats(), 8000);
+
+// ---------- 下半区：工具调用 / 最近交付 / 目标 ----------
+const lowerBody = document.getElementById('lowerBody');
+let lowerTab = 'tools';
+let toolCache = [];
+let artifactCache = [];
+let goalsCache = [];
+
+const KIND_ICON = { image: '🖼', video: '🎬', pdf: '📕', text: '📝', office: '📄', other: '📦', dir: '📁' };
+
+function fmtDur(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  if (d) return d + ' 天 ' + h + ' 小时';
+  if (h) return h + ' 小时 ' + m + ' 分';
+  if (m) return m + ' 分';
+  return s + ' 秒';
+}
+
+function setLowerTab(t) {
+  lowerTab = t;
+  document.getElementById('lower')?.classList.remove('collapsed');
+  document.querySelectorAll('#lowerTabs .lt').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+  drawLower();
+  if (t === 'tools') loadTools();
+  else if (t === 'running') loadRunning();
+  else if (t === 'artifacts') loadArtifacts();
+  else if (t === 'changes') loadChanges();
+  else if (t === 'goals') loadGoals();
+}
+
+function drawLower() {
+  if (lowerTab === 'tools') drawTools();
+  else if (lowerTab === 'running') drawRunning();
+  else if (lowerTab === 'artifacts') drawArtifacts();
+  else if (lowerTab === 'changes') drawChanges();
+  else drawGoals();
+}
+
+function emptyHint(text) {
+  const d = document.createElement('div');
+  d.className = 'muted';
+  d.style.padding = '8px 6px';
+  d.textContent = text;
+  lowerBody.appendChild(d);
+}
+
+function updateLowerBadges() {
+  const setB = (id, count, isLive = false) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (count > 0) {
+      el.textContent = count > 99 ? '99+' : String(count);
+      el.classList.add('on');
+      el.classList.toggle('live', !!isLive);
+    } else {
+      el.textContent = '';
+      el.classList.remove('on', 'live');
+    }
+  };
+  setB('badge-tools', toolCache.length);
+  setB('badge-running', (typeof runningCache !== 'undefined' ? runningCache.length : 0), true);
+  setB('badge-artifacts', artifactCache.length);
+  const cps = (window.__gscEnh?.getCheckpoints?.() || []).filter((c) => !c.reverted);
+  setB('badge-changes', cps.length);
+  const openGoals = goalsCache.filter((g) => g.status === 'open');
+  setB('badge-goals', openGoals.length);
+}
+
+function drawTools() {
+  updateLowerBadges();
+  lowerBody.textContent = '';
+  if (!toolCache.length) return emptyHint(L('还没有工具调用', 'No tool calls yet'));
+  for (const it of toolCache) {
+    const wrap = document.createElement('div');
+    wrap.className = 'tl-wrap';
+    const row = document.createElement('div');
+    row.className = 'tl' + (it.ok ? '' : ' is-err');
+    const time = it.at ? new Date(it.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+    const detail = (it.ok ? it.result : it.error) || it.args || '';
+    row.innerHTML =
+      '<span class="tl-time">' + time + '</span>' +
+      '<span class="tl-name">' + esc(it.tool) + '</span>' +
+      '<span class="tl-state tl-' + (it.ok ? 'ok' : 'err') + '">' + (it.ok ? 'OK' : 'ERR') + '</span>' +
+      '<span class="tl-detail">' + esc(detail) + '</span>' +
+      (it.ms != null ? '<span class="tl-ms">' + it.ms + 'ms</span>' : '');
+    const exp = document.createElement('div');
+    exp.className = 'tl-exp';
+    exp.textContent =
+      (it.args ? L('参数：', 'Args: ') + it.args + '\n' : '') +
+      (it.ok ? (L('返回：', 'Result: ') + (it.result || L('(无)', '(none)'))) : (L('错误：', 'Error: ') + (it.error || L('(未知错误)', '(unknown)'))));
+    row.onclick = () => wrap.classList.toggle('open');
+    wrap.appendChild(row);
+    wrap.appendChild(exp);
+    lowerBody.appendChild(wrap);
+  }
+}
+
+function fmtClock(ms) {
+  const s = Math.floor(ms / 1000);
+  const m = Math.floor(s / 60);
+  return String(m).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+
+function drawRunning() {
+  lowerBody.textContent = '';
+  const recent = window.__gscEnh?.getRecentBg() || [];
+  if (!runningCache.length && !recent.length) return emptyHint(L('当前没有运行中的任务', 'No active background jobs'));
+  for (const j of runningCache) {
+    const row = document.createElement('div');
+    row.className = 'run';
+    const elapsed = Date.now() - new Date(j.startedAt).getTime();
+    row.innerHTML =
+      '<span class="run-cmd"></span>' +
+      '<span class="run-time">' + fmtClock(elapsed) + '</span>' +
+      '<button class="btn run-kill">' + L('终止', 'Kill') + '</button>';
+    row.querySelector('.run-cmd').textContent = j.cmd || '(命令)';
+    row.title = (j.cwd || '') + '\n' + (j.cmd || '');
+    row.querySelector('.run-kill').onclick = async (e) => {
+      e.stopPropagation();
+      try {
+        await fetch(API + '/running/kill?t=' + TOKEN, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: j.id }) });
+        msg('已终止：' + (j.cmd || '').slice(0, 40));
+        loadRunning();
+      } catch (err) { msg('终止失败：' + err.message); }
+    };
+    row.style.cursor = 'pointer';
+    const wrap = document.createElement('div');
+    wrap.appendChild(row);
+    row.onclick = () => {
+      const oldTail = wrap.querySelector('.run-tail');
+      if (oldTail) oldTail.remove();
+      window.__gscEnh?.toggleJobTail(j.id, wrap);
+    };
+    if (window.__gscEnh?.getExpandedJobId() === j.id) window.__gscEnh.toggleJobTail(j.id, wrap);
+    lowerBody.appendChild(wrap);
+  }
+  if (recent.length) {
+    const hd = document.createElement('div'); hd.className = 'cp-head'; hd.textContent = L('最近后台任务', 'Recent Background Jobs'); lowerBody.appendChild(hd);
+    for (const rj of recent) {
+      const rrow = document.createElement('div'); rrow.className = 'cp-row';
+      rrow.innerHTML = `<span class="run-badge ${rj.status === 'done' ? 'done' : 'failed'}">${rj.status === 'done' ? L('完成', 'Done') : L('失败', 'Failed')}</span><span class="cp-path"></span><span class="cp-stat">${Math.round((rj.ms||0)/1000)}s</span>`;
+      rrow.querySelector('.cp-path').textContent = rj.cmd || '';
+      rrow.title = (rj.outTail || '') + (rj.errTail ? '\n' + rj.errTail : '');
+      lowerBody.appendChild(rrow);
+    }
+  }
+}
+
+function drawChanges() {
+  lowerBody.textContent = '';
+  const cps = window.__gscEnh?.getCheckpoints() || [];
+  if (cps.length) {
+    const hd = document.createElement('div'); hd.className = 'cp-head'; hd.textContent = L('文件快照（可看 Diff / 一键撤回）', 'Checkpoints (Diff / Undo)'); lowerBody.appendChild(hd);
+    for (const cp of cps) {
+      const r = document.createElement('div'); r.className = 'cp-row' + (cp.reverted ? ' cp-rev' : '');
+      const stat = cp.isText ? `<span class="cp-add">+${cp.add}</span> <span class="cp-del">-${cp.del}</span>` : (cp.existed ? '已修改' : '新建');
+      r.innerHTML = `<span class="cp-path"></span><span class="cp-stat">${stat}</span><button class="cp-btn cp-diff">Diff</button>${cp.reverted ? `<span class="cp-stat">${L('已撤回', 'Undone')}</span>` : `<button class="cp-btn cp-undo">${L('撤回', 'Undo')}</button>`}`;
+      r.querySelector('.cp-path').textContent = cp.path;
+      r.title = cp.path + ' (' + cp.tool + ')';
+      r.querySelector('.cp-diff').onclick = () => window.__gscEnh?.openCheckpointDiff(cp);
+      const ubtn = r.querySelector('.cp-undo');
+      if (ubtn) ubtn.onclick = () => window.__gscEnh?.revertCheckpoint(cp);
+      lowerBody.appendChild(r);
+    }
+    if (changeCache.length) { const hd2 = document.createElement('div'); hd2.className = 'cp-head'; hd2.textContent = L('实时文件监听', 'Live File Watcher'); lowerBody.appendChild(hd2); }
+  }
+  if (!changeCache.length && !cps.length) return emptyHint(L('还没有文件变更', 'No file changes yet'));
+  for (const c of changeCache) {
+    const row = document.createElement('div');
+    row.className = 'chg';
+    const time = c.at ? new Date(c.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+    row.innerHTML =
+      '<span class="chg-time">' + time + '</span>' +
+      '<span class="chg-new">' + (c.ev === 'rename' ? '+' : '·') + '</span>' +
+      '<span class="chg-path"></span>';
+    row.querySelector('.chg-path').textContent = c.path;
+    row.title = c.path;
+    row.onclick = () => { if (c.path) showPath(c.path); };
+    lowerBody.appendChild(row);
+  }
+}
+
+function drawArtifacts() {
+  lowerBody.textContent = '';
+  if (!artifactCache.length) return emptyHint(L('还没有推送过成品', 'No outputs yet'));
+  for (const it of artifactCache) {
+    const row = document.createElement('div');
+    row.className = 'ar';
+    const time = it.at ? new Date(it.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : '';
+    row.innerHTML =
+      '<span>' + (KIND_ICON[it.kind] || '📦') + '</span>' +
+      '<span class="ar-name"></span>' +
+      '<span class="ar-time">' + time + '</span>';
+    row.querySelector('.ar-name').textContent = it.name || it.path;
+    row.title = it.path + (it.note ? '\n' + it.note : '');
+    row.onclick = () => showPath(it.path);
+    lowerBody.appendChild(row);
+  }
+}
+
+function drawGoals() {
+  lowerBody.textContent = '';
+  if (!goalsCache.length) return emptyHint(L('尚未建立目标', 'No goals yet'));
+  const isEn = window.__gscLang === 'en';
+  const now = Date.now();
+  for (const g of goalsCache) {
+    const done = g.status === 'done';
+    const created = new Date(g.createdAt).getTime();
+    const endAt = done ? new Date(g.doneAt).getTime() : now;
+    const elapsed = fmtDur(endAt - created);
+    const every = g.everyMs ? Math.round(g.everyMs / 60000) : 0;
+    const nextAt = g.nextAt ? new Date(g.nextAt).getTime() : null;
+    const fmtTime = (t) => new Date(t).toLocaleString(isEn ? 'en-US' : 'zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+    const card = document.createElement('div');
+    card.className = 'gl' + (done ? ' done' : '');
+
+    const head = document.createElement('div');
+    head.className = 'gl-head';
+    head.innerHTML = '<span class="gl-mark">' + (done ? '✅' : '🔵') + '</span>' +
+      '<span class="gl-title"></span>';
+    head.querySelector('.gl-title').textContent = g.title;
+    if (!done) {
+      const btn = document.createElement('button');
+      btn.className = 'btn gl-done';
+      btn.textContent = L('完成', 'Done');
+      btn.onclick = (e) => { e.stopPropagation(); completeGoal(g.id); };
+      head.appendChild(btn);
+    }
+    card.appendChild(head);
+
+    const fields = document.createElement('div');
+    fields.className = 'gl-fields';
+    const add = (label, value, cls) => {
+      const l = document.createElement('span');
+      l.className = 'gl-label';
+      l.textContent = label;
+      const v = document.createElement('span');
+      v.className = 'gl-value' + (cls ? ' ' + cls : '');
+      v.textContent = value;
+      fields.append(l, v);
+    };
+    add(L('已进行', 'Elapsed'), elapsed);
+    add(L('周期', 'Interval'), every ? (isEn ? ('Every ' + every + 'm') : ('每 ' + every + ' 分钟提醒')) : L('无周期提醒', 'No schedule'));
+    if (!done) {
+      const nextVal = nextAt
+        ? (nextAt > now
+            ? (isEn ? ('in ' + fmtDur(nextAt - now) + ' · ' + fmtTime(nextAt)) : (fmtDur(nextAt - now) + '后 · ' + fmtTime(nextAt)))
+            : L('即将触发', 'Due now'))
+        : '—';
+      add(L('下次提醒', 'Next'), nextVal);
+    }
+    add(L('唤醒', 'Wake'), g.wakeText ? L('已配置（扩展发送）', 'Configured (Extension)') : L('未配置', 'Not set'), g.wakeText ? '' : 'gl-warn');
+    add(L('开始', 'Started'), fmtTime(created));
+    if (done) add(L('完成于', 'Done at'), fmtTime(endAt));
+    card.appendChild(fields);
+
+    if (g.note) {
+      const note = document.createElement('div');
+      note.className = 'gl-note';
+      note.textContent = g.note;
+      note.title = g.note;
+      card.appendChild(note);
+    }
+
+    lowerBody.appendChild(card);
+  }
+}
+
+async function completeGoal(id) {
+  try {
+    await fetch(API + '/goals?t=' + TOKEN, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ complete: id }),
+    });
+    msg('目标已标记完成');
+    await loadGoals();
+  } catch (e) { msg('标记失败：' + e.message); }
+}
+
+let runningCache = [];
+let changeCache = [];
+
+async function loadRunning() {
+  try {
+    const j = await apiGet('/running');
+    runningCache = j.items || [];
+    window.__gscEnh?.setRecentBg(j.recent || []);
+    if (lowerTab === 'running') drawRunning();
+  } catch (e) {}
+}
+
+async function loadChanges() {
+  try {
+    const j = await apiGet('/changes', { limit: 80 });
+    changeCache = j.items || [];
+    if (lowerTab === 'changes') drawChanges();
+  } catch (e) {}
+}
+
+async function loadTools() {
+  try {
+    const j = await apiGet('/tools', { limit: 120 });
+    toolCache = j.items || [];
+    if (lowerTab === 'tools') drawTools();
+  } catch (e) {}
+}
+
+async function loadArtifacts() {
+  try {
+    const j = await apiGet('/artifacts', { limit: 120 });
+    artifactCache = j.items || [];
+    if (lowerTab === 'artifacts') drawArtifacts();
+  } catch (e) {}
+}
+
+async function loadGoals() {
+  try {
+    const j = await apiGet('/goals');
+    goalsCache = j.items || [];
+    if (lowerTab === 'goals') drawGoals();
+  } catch (e) {}
+}
+
+document.querySelectorAll('#lowerTabs .lt').forEach((b) => { b.onclick = () => setLowerTab(b.dataset.tab); });
+
+// 底部面板折叠与拖拽调高
+(() => {
+  const lowerEl = document.getElementById('lower');
+  const collapseBtn = document.getElementById('lowerCollapse');
+  const splitter = document.getElementById('lowerSplitter');
+  const browseEl = document.getElementById('browse');
+  try {
+    const savedH = localStorage.getItem('gsc_lower_h');
+    if (savedH && lowerEl) lowerEl.style.flexBasis = savedH + 'px';
+  } catch {}
+  if (collapseBtn && lowerEl) {
+    collapseBtn.onclick = () => lowerEl.classList.toggle('collapsed');
+  }
+  if (splitter && lowerEl && browseEl) {
+    splitter.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const startY = e.clientY;
+      const startH = lowerEl.getBoundingClientRect().height;
+      const maxH = Math.max(180, browseEl.getBoundingClientRect().height * 0.72);
+      const onMove = (ev) => {
+        const nextH = Math.max(110, Math.min(maxH, startH + (startY - ev.clientY)));
+        lowerEl.style.flexBasis = Math.round(nextH) + 'px';
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        try { localStorage.setItem('gsc_lower_h', String(Math.round(lowerEl.getBoundingClientRect().height))); } catch {}
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+  }
+  setInterval(updateLowerBadges, 5000);
+})();
+setLowerTab('tools');
+loadTools();
+loadArtifacts();
+loadGoals();
+loadRunning();
+loadChanges();
+setInterval(loadTools, 20000);
+setInterval(loadGoals, 20000);
+setInterval(loadRunning, 2000);
+setInterval(loadChanges, 15000);
+setInterval(() => {
+  if (lowerTab === 'goals') drawGoals();
+  if (lowerTab === 'running' && runningCache.length) drawRunning();
+}, 1000);
+
+connectPanelEvents();
+loadWorkspace();
+renderQuota();
+renderFiles();
+setInterval(renderQuota, 60000);
+setInterval(drawQuota, 10000);
+
+// 调试钩子（仅供本地测试）
+window.__gscShowPath = showPath;
+
+
+// ---------- 主题切换（浅色 / 深色） & 语言切换（中 / EN） ----------
+(() => {
+  const SUN_SVG = '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>';
+  const MOON_SVG = '<svg class="ico" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+
+  const themeBtn = document.getElementById('themeToggle');
+  function applyTheme(t) {
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem('gsc_theme', t); } catch {}
+    if (themeBtn) themeBtn.innerHTML = t === 'dark' ? SUN_SVG : MOON_SVG;
+  }
+  let initTheme = 'light';
+  try {
+    initTheme = localStorage.getItem('gsc_theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  } catch {}
+  applyTheme(initTheme);
+  if (themeBtn) {
+    themeBtn.onclick = () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+  }
+
+  const I18N = {
+    zh: {
+      ws_switch: '切换', ws_ph: '工作区路径，例如 D:\\Projects\\my-app',
+      pm_read: '只读', pm_write: '工作区', pm_full: '完全',
+      local_web: '本地网站',
+      cat_chat: '对话', btn_pack_new: '交接新开', btn_handoff: '生成交接', btn_new_chat: '新建对话',
+      cat_content: '内容', btn_copy_reply: '复制回复', btn_save_img: '保存新图', btn_copy_code: '复制代码',
+      cat_tools: '协作', btn_call_mcp: '调用 MCP', btn_retry_at: '补 @ 重发', btn_open_dir: '打开目录',
+      tab_tools: '工具', tab_running: '运行中', tab_artifacts: '交付', tab_changes: '变更', tab_goals: '目标',
+      ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', cfg_url: '本地桥地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_close: '取消',
+    },
+    en: {
+      ws_switch: 'Switch', ws_ph: 'Workspace path, e.g. D:\\Projects\\my-app',
+      pm_read: 'Read', pm_write: 'Write', pm_full: 'Full',
+      local_web: 'Web',
+      cat_chat: 'Chat', btn_pack_new: 'Pack & New', btn_handoff: 'Handoff', btn_new_chat: 'New Chat',
+      cat_content: 'Data', btn_copy_reply: 'Copy Reply', btn_save_img: 'Save Img', btn_copy_code: 'Copy Code',
+      cat_tools: 'MCP', btn_call_mcp: 'Call MCP', btn_retry_at: 'Retry @', btn_open_dir: 'Open Dir',
+      tab_tools: 'Tools', tab_running: 'Active', tab_artifacts: 'Outputs', tab_changes: 'Diffs', tab_goals: 'Goals',
+      ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', cfg_url: 'Local Bridge URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_close: 'Close',
+    },
+  };
+
+  const langBtn = document.getElementById('langToggle');
+  function applyLang(lang, isInit = false) {
+    const l = lang === 'en' ? 'en' : 'zh';
+    window.__gscLang = l;
+    document.documentElement.lang = l === 'en' ? 'en' : 'zh-CN';
+    try { localStorage.setItem('gsc_lang', l); } catch {}
+    const dict = I18N[l];
+    document.querySelectorAll('[data-i18n]').forEach((el) => {
+      const k = el.getAttribute('data-i18n');
+      if (dict[k]) el.textContent = dict[k];
+    });
+    const wsIn = document.getElementById('wsinput');
+    if (wsIn) wsIn.placeholder = dict.ws_ph;
+    if (langBtn) langBtn.textContent = l === 'en' ? '中' : 'EN';
+    window.__gscEnh?.renderGateToggle?.();
+    window.__gscEnh?.refreshMcpStatusLang?.();
+    window.__gscEnh?.refreshPreviewActionsLang?.();
+    if (typeof drawQuota === 'function') drawQuota();
+    if (typeof drawLower === 'function') drawLower();
+    if (!isInit && typeof renderFiles === 'function') renderFiles();
+    if (qtimeEl && qtimeEl.textContent) qtimeEl.textContent = qtimeEl.textContent.replace(/^(?:更新 |Upd )/, l === 'en' ? 'Upd ' : '更新 ');
+    msg(lastRawMsg || '就绪');
+  }
+  let initLang = 'zh';
+  try { initLang = localStorage.getItem('gsc_lang') || 'zh'; } catch {}
+  applyLang(initLang, true);
+  if (langBtn) {
+    langBtn.onclick = () => applyLang(window.__gscLang === 'en' ? 'zh' : 'en');
+  }
+})();
+
+
+// ---------- 动态连接配置（零硬编码 Token） ----------
+(() => {
+  const cfgCard = document.getElementById('cfgCard');
+  const cfgToggle = document.getElementById('cfgToggle');
+  const cfgUrl = document.getElementById('cfgUrl');
+  const cfgToken = document.getElementById('cfgToken');
+  const cfgMention = document.getElementById('cfgMention');
+  const cfgSave = document.getElementById('cfgSave');
+  const cfgClose = document.getElementById('cfgClose');
+
+  function openCfg() {
+    if (!cfgCard) return;
+    if (cfgUrl) cfgUrl.value = API.replace(/\/api$/, '');
+    if (cfgToken) cfgToken.value = TOKEN;
+    if (cfgMention) cfgMention.value = MCP_MENTION;
+    cfgCard.classList.add('on');
+  }
+
+  if (cfgToggle) cfgToggle.onclick = () => cfgCard?.classList.toggle('on') ? openCfg() : null;
+  if (cfgClose) cfgClose.onclick = () => cfgCard?.classList.remove('on');
+
+  if (cfgSave) {
+    cfgSave.onclick = async () => {
+      const base = (cfgUrl?.value || 'http://127.0.0.1:8768').trim().replace(/\/$/, '');
+      const tok = (cfgToken?.value || '').trim();
+      const men = (cfgMention?.value || '@GemSideMCP').trim() || '@GemSideMCP';
+      if (!tok) { msg(L('请先填写 Sidecar Token', 'Please enter Sidecar Token')); return; }
+      try {
+        const r = await fetch(base + '/api/permission?t=' + encodeURIComponent(tok));
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        await chrome.storage.local.set({ gscApiBase: base, gscToken: tok, gscMention: men });
+        API = base + '/api';
+        TOKEN = tok;
+        MCP_MENTION = men;
+        cfgCard?.classList.remove('on');
+        msg(L('连接成功，正在刷新工作区…', 'Connected! Reloading workspace…'));
+        setTimeout(() => location.reload(), 300);
+      } catch (e) {
+        msg(L('连接测试失败：', 'Connection failed: ') + (e.message || e));
+      }
+    };
+  }
+
+  chrome.storage.local.get(['gscApiBase', 'gscToken', 'gscMention']).then((s) => {
+    const base = String(s.gscApiBase || 'http://127.0.0.1:8768').replace(/\/$/, '');
+    API = base + '/api';
+    TOKEN = String(s.gscToken || '').trim();
+    MCP_MENTION = String(s.gscMention || '@GemSideMCP').trim() || '@GemSideMCP';
+    if (!TOKEN) {
+      openCfg();
+      msg(L('首次使用请在上方填入本地桥 Token', 'First run: enter your local bridge token above'));
+    } else {
+      if (typeof renderFiles === 'function') renderFiles();
+      if (typeof loadTools === 'function') loadTools();
+      if (typeof loadRunning === 'function') loadRunning();
+      if (typeof loadGoals === 'function') loadGoals();
+      if (typeof loadArtifacts === 'function') loadArtifacts();
+      if (typeof loadPermission === 'function') loadPermission();
+      if (typeof loadWorkspace === 'function') loadWorkspace();
+      if (typeof connectEvents === 'function') connectEvents();
+      window.__gscEnh?.loadCheckpoints?.();
+      window.__gscEnh?.loadApprovals?.();
+    }
+  }).catch(() => {});
+})();

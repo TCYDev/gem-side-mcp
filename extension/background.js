@@ -1,0 +1,125 @@
+// 后台：侧栏开关、桥代理、目标提醒、对话统计中转
+async function getBridgeCfg() {
+  try {
+    const s = await chrome.storage.local.get(['gscApiBase', 'gscToken']);
+    const base = String(s.gscApiBase || 'http://127.0.0.1:8768').replace(/\/$/, '');
+    return { api: base + '/api', token: String(s.gscToken || '').trim() };
+  } catch {
+    return { api: 'http://127.0.0.1:8768/api', token: '' };
+  }
+}
+
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+
+async function bridge(action, path) {
+  const { api, token } = await getBridgeCfg();
+  if (!token) throw new Error('Token not configured');
+  const qs = new URLSearchParams({ t: token, path });
+  const r = await fetch(`${api}/${action}?${qs}`);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+
+// —— 目标提醒：每分钟检查一次待提醒队列，弹系统通知并确认 ——
+chrome.alarms.create('goal-check', { periodInMinutes: 1 });
+chrome.runtime.onInstalled.addListener(() => chrome.alarms.create('goal-check', { periodInMinutes: 1 }));
+
+async function runGoalCheck() {
+  try {
+    const { api, token } = await getBridgeCfg();
+    if (!token) return;
+    const r = await fetch(`${api}/reminders?t=${token}`);
+    if (!r.ok) return;
+    const j = await r.json();
+    const items = j.items || [];
+    if (!items.length) return;
+    for (const g of items) {
+      if (g.wakeText) {
+        try {
+          const tabs = await chrome.tabs.query({});
+          const gem = (tabs || []).filter((t) => (t.url || '').includes('gemini.google.com'));
+          for (const t of gem) {
+            await new Promise((resolve) => {
+              chrome.tabs.sendMessage(t.id, { type: 'gsc-send-text', text: g.wakeText }, () => {
+                void chrome.runtime.lastError;
+                resolve();
+              });
+            });
+          }
+        } catch (e) {}
+      }
+      try {
+        await chrome.notifications.create('goal-' + g.id + '-' + Date.now(), {
+          type: 'basic',
+          iconUrl: 'icon128.png',
+          title: '目标提醒',
+          message: g.title || '(无标题)',
+          contextMessage: '该目标仍在进行中',
+          priority: 2,
+        });
+      } catch (e) {}
+    }
+    await fetch(`${api}/reminders?t=${token}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ids: items.map((i) => i.id) }),
+    });
+  } catch (e) {}
+}
+
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name === 'goal-check') runGoalCheck();
+});
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (!msg) return;
+
+  // 对话规模统计中转（找任一能响应的 Gemini 标签）
+  if (msg.type === 'gsc-conv-relay') {
+    chrome.tabs.query({}, (all) => {
+      const list = (all || []).filter((t) => (t.url || '').includes('gemini.google.com'));
+      if (!list.length) { sendResponse({ ok: false, error: '没有 Gemini 标签页' }); return; }
+      const ordered = list.slice().sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0));
+      let i = 0;
+      const tryNext = () => {
+        if (i >= ordered.length) { sendResponse({ ok: false, error: '内容脚本未注入（刷新 Gemini 页面）' }); return; }
+        const t = ordered[i++];
+        chrome.tabs.sendMessage(t.id, { type: 'gsc-conv-stats', scan: msg.scan === true }, (res) => {
+          if (chrome.runtime.lastError || !res) return tryNext();
+          sendResponse(res);
+        });
+      };
+      tryNext();
+    });
+    return true;
+  }
+
+  // 对话里的路径点击：默认进侧栏，Ctrl=定位，Alt=打开
+  if (msg.type === 'gsc-click') {
+    if (msg.action === 'preview') {
+      chrome.runtime.sendMessage({ type: 'gsc-show-path', path: msg.path }, () => {
+        if (chrome.runtime.lastError) {
+          try {
+            chrome.sidePanel.open({ windowId: sender.tab && sender.tab.windowId }).then(() => {
+              setTimeout(() => chrome.runtime.sendMessage({ type: 'gsc-show-path', path: msg.path }), 800);
+            }).catch(() => {});
+          } catch (e) {}
+          sendResponse({ ok: false, error: chrome.runtime.lastError.message });
+          return;
+        }
+        sendResponse({ ok: true });
+      });
+      return true;
+    }
+    bridge(msg.action === 'open' ? 'open' : 'reveal', msg.path)
+      .then((j) => sendResponse({ ok: true, data: j }))
+      .catch((e) => sendResponse({ ok: false, error: String(e.message || e) }));
+    return true;
+  }
+
+  if (msg.type !== 'gsc-action') return;
+  bridge(msg.action === 'open' ? 'open' : 'reveal', msg.path)
+    .then((j) => sendResponse({ ok: true, data: j }))
+    .catch((e) => sendResponse({ ok: false, error: String(e.message || e) }));
+  return true;
+});

@@ -1,0 +1,3 @@
+# Optional Python dependencies for preview_grid (multi-image & multi-page PDF contact sheets)
+pypdfium2>=4.30.0
+pillow>=10.0.0
