@@ -5,6 +5,7 @@
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Chrome MV3](https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)](extension/manifest.json)
 [![Last Commit](https://img.shields.io/github/last-commit/TCYDev/gem-side-mcp)](https://github.com/TCYDev/gem-side-mcp/commits/main)
+[![Glama MCP server](https://glama.ai/mcp/servers/TCYDev/gem-side-mcp/badges/score.svg)](https://glama.ai/mcp/servers/TCYDev/gem-side-mcp)
 
 **Turn official Gemini Web (`gemini.google.com`) into a local desktop AI workspace — zero reverse proxy, zero Cookie scraping, zero CDP/9222 debugging port.**
 
