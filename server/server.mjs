@@ -1615,15 +1615,37 @@ const MIME = {
   '.json': 'application/json; charset=utf-8', '.csv': 'text/csv; charset=utf-8',
 };
 
-function sidecarAuth(url) {
-  return url.searchParams.get('t') === SIDECAR_TOKEN;
+const sidecarTickets = new Map();
+function issueTicket() {
+  const tk = 'tk_' + randomBytes(16).toString('hex');
+  sidecarTickets.set(tk, Date.now() + 10 * 60 * 1000);
+  if (sidecarTickets.size > 200) {
+    const now = Date.now();
+    for (const [k, exp] of sidecarTickets) if (exp < now) sidecarTickets.delete(k);
+  }
+  return tk;
+}
+function validTicket(tk) {
+  const exp = sidecarTickets.get(tk);
+  if (!exp) return false;
+  if (exp < Date.now()) { sidecarTickets.delete(tk); return false; }
+  return true;
+}
+function sidecarAuth(req, url) {
+  const h = String(req.headers['x-gsc-token'] || '');
+  const a = String(req.headers['authorization'] || '');
+  const bearer = a.startsWith('Bearer ') ? a.slice(7).trim() : '';
+  if (h && h === SIDECAR_TOKEN) return true;
+  if (bearer && bearer === SIDECAR_TOKEN) return true;
+  const tk = url.searchParams.get('ticket') || '';
+  return !!tk && validTicket(tk);
 }
 
 function sidecarCors(res) {
   res.setHeader('Access-Control-Allow-Origin', 'https://gemini.google.com');
   res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'content-type, range');
+  res.setHeader('Access-Control-Allow-Headers', 'content-type, range, x-gsc-token, authorization');
   res.setHeader('Access-Control-Expose-Headers', 'content-length, content-range, accept-ranges');
 }
 
@@ -1848,10 +1870,12 @@ const server = http.createServer(async (req, res) => {
 
   // ---------- Sidecar 路由（给浏览器侧边栏用，仅本机 + 指定来源） ----------
   if (p === '/preview' || p.startsWith('/preview/')) {
-    const qTok = url.searchParams.get('t') || '';
+    const qTicket = url.searchParams.get('ticket') || '';
     const cMatch = String(req.headers.cookie || '').match(/(?:^|;\s*)gsc_t=([^;]+)/);
     const cTok = cMatch ? decodeURIComponent(cMatch[1]) : '';
-    if (qTok !== SIDECAR_TOKEN && cTok !== SIDECAR_TOKEN) {
+    const authedByTicket = !!qTicket && validTicket(qTicket);
+    const authedByCookie = !!cTok && validTicket(cTok);
+    if (!authedByTicket && !authedByCookie) {
       res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });
       return res.end('unauthorized');
     }
@@ -1873,8 +1897,8 @@ const server = http.createServer(async (req, res) => {
       const WEB_MIME = { html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'application/javascript; charset=utf-8', mjs: 'application/javascript; charset=utf-8', svg: 'image/svg+xml', json: 'application/json; charset=utf-8', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', woff2: 'font/woff2' };
       const mime = WEB_MIME[cleanExt] || MIME[ext] || MIME[cleanExt] || (TEXT_EXT.has(ext) ? 'text/plain; charset=utf-8' : 'application/octet-stream');
       const headers = { 'Content-Type': mime, 'Content-Length': st.size, 'Cache-Control': 'no-store' };
-      if (qTok === SIDECAR_TOKEN) {
-        headers['Set-Cookie'] = `gsc_t=${encodeURIComponent(SIDECAR_TOKEN)}; Path=/preview; HttpOnly; SameSite=Lax`;
+      if (authedByTicket) {
+        headers['Set-Cookie'] = `gsc_t=${encodeURIComponent(qTicket)}; Path=/preview; HttpOnly; SameSite=Lax; Max-Age=600`;
       }
       res.writeHead(200, headers);
       return fs.createReadStream(abs).pipe(res);
@@ -1890,8 +1914,12 @@ const server = http.createServer(async (req, res) => {
   }
   if (p.startsWith('/api/')) {
     if (req.method === 'OPTIONS') { sidecarCors(res); res.writeHead(204); return res.end(); }
-    if (!sidecarAuth(url)) { sidecarCors(res); return send(res, 401, { error: 'unauthorized' }); }
+    if (!sidecarAuth(req, url)) { sidecarCors(res); return send(res, 401, { error: 'unauthorized' }); }
     try {
+      if (p === '/api/ticket') {
+        sidecarCors(res);
+        return send(res, 200, { ok: true, ticket: issueTicket(), expires_in: 600 });
+      }
       if (p === '/api/workspace') {
         if (req.method === 'POST') {
           let obj = {};

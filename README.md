@@ -100,6 +100,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 > - OAuth consent requires the local Approval PIN; dynamic clients get their own secret, and `/token` verifies client credentials + PKCE. Keep `data/` private (it is gitignored).
 > - Fresh installs start in **Read-only** mode. **Workspace (`write`)** allows file edits and `run_cmd`; **Full** additionally allows paths outside the workspace. `run_cmd` executes with your OS user privileges and is **not OS-sandboxed** — the high-risk approval card is a best-effort guard, not a sandbox. Only raise permissions when you trust the client.
 > - Your bridge is exposed through your own HTTPS tunnel; anyone who can reach it can call `/mcp` only with a valid OAuth token.
+> - The Sidecar Token is sent in an `x-gsc-token` request header; SSE and inline preview iframes use short-lived (10 min) tickets, so the long-lived token never appears in URLs.
 
 ---
 

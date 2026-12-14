@@ -270,9 +270,9 @@
   function reportFocus(cwdPath, filePath, kind) {
     clearTimeout(focusTimer);
     focusTimer = setTimeout(() => {
-      fetch(`${API}/panel/focus?t=${TOKEN}`, {
+      fetch(`${API}/panel/focus`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: authHeaders({ 'content-type': 'application/json' }),
         body: JSON.stringify({ cwd: cwdPath || '.', file: filePath || null, kind: kind || null }),
       }).catch(() => {});
     }, 150);
@@ -437,9 +437,9 @@
       chars: (typeof lastConv !== 'undefined' && lastConv?.chars) || 0,
       chatHistory,
     };
-    const r = await fetch(`${API}/handoff?t=${TOKEN}`, {
+    const r = await fetch(`${API}/handoff`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: authHeaders({ 'content-type': 'application/json' }),
       body: JSON.stringify(body),
     });
     const data = await r.json();
@@ -588,9 +588,9 @@
           chars: (typeof lastConv !== 'undefined' && lastConv?.chars) || 0,
           chatHistory,
         };
-        const r = await fetch(`${API}/handoff?t=${TOKEN}`, {
+        const r = await fetch(`${API}/handoff`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: authHeaders({ 'content-type': 'application/json' }),
           body: JSON.stringify(body),
         });
         const data = await r.json();
@@ -676,9 +676,9 @@
   async function revertCheckpoint(cp) {
     if (!confirm(`确定撤回对「${cp.path}」的此次修改吗？\n${cp.existed ? '将恢复为改前版本。' : '该文件是新建的，撤回将删除它。'}`)) return;
     try {
-      const r = await fetch(`${API}/checkpoints/revert?t=${TOKEN}`, {
+      const r = await fetch(`${API}/checkpoints/revert`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: authHeaders({ 'content-type': 'application/json' }),
         body: JSON.stringify({ id: cp.id }),
       });
       const j = await r.json();
@@ -751,9 +751,9 @@
 
   async function decideApproval(id, decision) {
     try {
-      const r = await fetch(`${API}/approvals/decide?t=${TOKEN}`, {
+      const r = await fetch(`${API}/approvals/decide`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: authHeaders({ 'content-type': 'application/json' }),
         body: JSON.stringify({ id, decision }),
       });
       const d = await r.json().catch(() => ({}));
@@ -782,9 +782,9 @@
   if (gateToggle) {
     gateToggle.onclick = async () => {
       try {
-        const r = await fetch(`${API}/approvals/config?t=${TOKEN}`, {
+        const r = await fetch(`${API}/approvals/config`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: authHeaders({ 'content-type': 'application/json' }),
           body: JSON.stringify({ enabled: !gateEnabled }),
         });
         const j = await r.json();
@@ -802,9 +802,9 @@
   // 8. 扩展直连 RPC（响应后端推图 / 收图 / 发送指令）
   async function replyExtRpc(id, result) {
     try {
-      await fetch(`${API}/ext-rpc/reply?t=${TOKEN}`, {
+      await fetch(`${API}/ext-rpc/reply`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: authHeaders({ 'content-type': 'application/json' }),
         body: JSON.stringify({ id, result }),
       });
     } catch {}
@@ -1016,7 +1016,13 @@
     activeHtmlItem = it;
     htmlShowingSource = false;
     const encPath = it.path.split('/').map(encodeURIComponent).join('/');
-    const prevUrl = `${API.replace(/\/api\/?$/, '')}/preview/${encPath}?t=${TOKEN}`;
+    let prevUrl;
+    try {
+      const ticket = await fetchSidecarTicket();
+      prevUrl = `${API.replace(/\/api\/?$/, '')}/preview/${encPath}?ticket=${encodeURIComponent(ticket)}`;
+    } catch (err) {
+      return msg('预览失败：' + err.message);
+    }
     if (webBar) webBar.style.display = 'flex';
     if (webModeBtn) {
       webModeBtn.style.display = '';
@@ -1082,7 +1088,7 @@
     if (lastMcpOnline !== null) setMcpStatus(lastMcpOnline);
   }
   // 启动时主动探测一次连接状态
-  fetch(`${API}/permission?t=${TOKEN}`).then((r) => setMcpStatus(r.ok)).catch(() => setMcpStatus(false));
+  fetch(`${API}/permission`, { headers: authHeaders() }).then((r) => setMcpStatus(r.ok)).catch(() => setMcpStatus(false));
 
   function renderWsHistory(list) {
     const dl = document.getElementById('wsHistory');
@@ -1301,9 +1307,9 @@
         const wakePayload = /^@/.test(String(data.wakeText || '').trim()) ? data.wakeText : ((typeof MCP_MENTION !== 'undefined' ? MCP_MENTION : '@GemSideMCP') + ' ' + String(data.wakeText || '').trim());
         sendToGeminiTab({ type: 'gsc-send-text', text: wakePayload }).then((wr) => {
           if (wr?.ok) {
-            fetch(`${API}/reminders?t=${TOKEN}`, {
+            fetch(`${API}/reminders`, {
               method: 'POST',
-              headers: { 'content-type': 'application/json' },
+              headers: authHeaders({ 'content-type': 'application/json' }),
               body: JSON.stringify({ ids: [data.id] }),
             }).catch(() => {});
             msg((data.id || '').startsWith('bg_') ? '后台任务完成，已自动唤醒对话' : '目标提醒，已自动唤醒对话');

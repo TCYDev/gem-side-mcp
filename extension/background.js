@@ -14,8 +14,8 @@ chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => 
 async function bridge(action, path) {
   const { api, token } = await getBridgeCfg();
   if (!token) throw new Error('Token not configured');
-  const qs = new URLSearchParams({ t: token, path });
-  const r = await fetch(`${api}/${action}?${qs}`);
+  const qs = new URLSearchParams({ path });
+  const r = await fetch(`${api}/${action}?${qs}`, { headers: { 'x-gsc-token': token } });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
@@ -41,7 +41,7 @@ async function runGoalCheck() {
   try {
     const { api, token } = await getBridgeCfg();
     if (!token) return;
-    const r = await fetch(`${api}/reminders?t=${token}`);
+    const r = await fetch(`${api}/reminders`, { headers: { 'x-gsc-token': token } });
     if (!r.ok) return;
     const j = await r.json();
     const items = j.items || [];
@@ -72,9 +72,9 @@ async function runGoalCheck() {
         });
       } catch (e) {}
     }
-    await fetch(`${api}/reminders?t=${token}`, {
+    await fetch(`${api}/reminders`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-gsc-token': token },
       body: JSON.stringify({ ids: items.map((i) => i.id) }),
     });
   } catch (e) {}

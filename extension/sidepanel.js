@@ -2,6 +2,13 @@
 let API = 'http://127.0.0.1:8768/api';
 let TOKEN = '';
 
+const authHeaders = (extra) => Object.assign({ 'x-gsc-token': TOKEN }, extra || {});
+async function fetchSidecarTicket() {
+  const r = await fetch(`${API}/ticket`, { headers: { 'x-gsc-token': TOKEN } });
+  if (!r.ok) throw new Error('ticket HTTP ' + r.status);
+  return (await r.json()).ticket;
+}
+
 const quotaEl = document.getElementById('quota');
 const filesEl = document.getElementById('files');
 const qtimeEl = document.getElementById('qtime');
@@ -100,18 +107,15 @@ const msg = (t) => {
 };
 
 async function apiGet(path, params = {}) {
-  const qs = new URLSearchParams({ t: TOKEN, ...params });
-  const r = await fetch(`${API}${path}?${qs}`);
+  const qs = new URLSearchParams({ ...params });
+  const q = qs.toString();
+  const r = await fetch(`${API}${path}${q ? '?' + q : ''}`, { headers: authHeaders() });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
 
-function rawUrl(p) {
-  return API + '/raw?t=' + TOKEN + '&path=' + encodeURIComponent(p);
-}
-
 async function apiBinary(path) {
-  const r = await fetch(`${API}/raw?t=${TOKEN}&path=${encodeURIComponent(path)}`);
+  const r = await fetch(`${API}/raw?path=${encodeURIComponent(path)}`, { headers: authHeaders() });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return { blob: await r.blob(), type: r.headers.get('content-type') || 'application/octet-stream' };
 }
@@ -393,9 +397,9 @@ async function loadPermission() {
 
 async function setPermission(mode) {
   try {
-    const r = await fetch(API + '/permission?t=' + TOKEN, {
+    const r = await fetch(API + '/permission', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: authHeaders({ 'content-type': 'application/json' }),
       body: JSON.stringify({ mode }),
     });
     const j = await r.json();
@@ -415,7 +419,7 @@ const wsBtn = document.getElementById('wsset');
 
 async function loadWorkspace() {
   try {
-    const r = await fetch(`${API}/workspace?t=${TOKEN}`);
+    const r = await fetch(`${API}/workspace`, { headers: authHeaders() });
     const j = await r.json();
     wsInput.value = j.root || '';
   } catch (e) { msg('工作区读取失败：' + e.message); }
@@ -426,9 +430,9 @@ async function switchWorkspace() {
   if (!root) return;
   msg('切换中…');
   try {
-    const r = await fetch(`${API}/workspace?t=${TOKEN}`, {
+    const r = await fetch(`${API}/workspace`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: authHeaders({ 'content-type': 'application/json' }),
       body: JSON.stringify({ root }),
     });
     const j = await r.json();
@@ -446,10 +450,11 @@ wsInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') switchWorksp
 // ---------- 侧栏推送（SSE）：Gemini 调 show_in_panel 时直接显示 ----------
 let evtSource = null;
 
-function connectPanelEvents() {
+async function connectPanelEvents() {
   try { if (evtSource) evtSource.close(); } catch (e) {}
   try {
-    evtSource = new EventSource(`${API}/events?t=${TOKEN}`);
+    const ticket = await fetchSidecarTicket();
+    evtSource = new EventSource(`${API}/events?ticket=${encodeURIComponent(ticket)}`);
     evtSource.addEventListener('panel', (e) => {
       try { handlePanelEvent(JSON.parse(e.data)); } catch (err) {}
       loadArtifacts();
@@ -830,7 +835,7 @@ function drawRunning() {
     row.querySelector('.run-kill').onclick = async (e) => {
       e.stopPropagation();
       try {
-        await fetch(API + '/running/kill?t=' + TOKEN, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: j.id }) });
+        await fetch(API + '/running/kill', { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify({ id: j.id }) });
         msg('已终止：' + (j.cmd || '').slice(0, 40));
         loadRunning();
       } catch (err) { msg('终止失败：' + err.message); }
@@ -981,9 +986,9 @@ function drawGoals() {
 
 async function completeGoal(id) {
   try {
-    await fetch(API + '/goals?t=' + TOKEN, {
+    await fetch(API + '/goals', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: authHeaders({ 'content-type': 'application/json' }),
       body: JSON.stringify({ complete: id }),
     });
     msg('目标已标记完成');
@@ -1204,7 +1209,7 @@ window.__gscShowPath = showPath;
       const men = (cfgMention?.value || '@GemSideMCP').trim() || '@GemSideMCP';
       if (!tok) { msg(L('请先填写 Sidecar Token', 'Please enter Sidecar Token')); return; }
       try {
-        const r = await fetch(base + '/api/permission?t=' + encodeURIComponent(tok));
+        const r = await fetch(base + '/api/permission', { headers: { 'x-gsc-token': tok } });
         if (!r.ok) throw new Error('HTTP ' + r.status);
         await chrome.storage.local.set({ gscApiBase: base, gscToken: tok, gscMention: men });
         API = base + '/api';
