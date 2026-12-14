@@ -142,7 +142,7 @@ const tokens = (() => {
 })();
 // 兼容旧版 refresh token（无 clientId）：归到预注册客户端，避免升级后掉线
 for (const [, rec] of tokens) {
-  if (rec.kind === 'refresh' && !rec.clientId) rec.clientId = CLIENT_ID;
+  if (rec.kind === 'refresh' && !rec.clientId) { rec.clientId = CLIENT_ID; rec.legacy = true; }
 }
 
 function saveTokens() {
@@ -1784,6 +1784,12 @@ const server = http.createServer(async (req, res) => {
       const rec = tokens.get(form.refresh_token);
       if (!rec || rec.kind !== 'refresh') { log('refresh reject'); return send(res, 400, { error: 'invalid_grant' }); }
       if (!rec.clientId) { log('refresh reject: legacy token'); return send(res, 400, { error: 'invalid_grant' }); }
+      if (rec.legacy) {
+        if (!secretEquals(clientSecret, CLIENT_SECRET)) { log('refresh reject: bad secret (legacy)'); return send(res, 401, { error: 'invalid_client' }); }
+        const t = issueToken(clientId || rec.clientId);
+        log('refresh issued (legacy)');
+        return send(res, 200, { access_token: t.access, token_type: 'Bearer', expires_in: 86400, refresh_token: t.refresh, scope: 'mcp' });
+      }
       if (!verifyClient(rec.clientId, clientSecret) || (clientId && clientId !== rec.clientId)) {
         log('refresh reject: bad client');
         return send(res, 401, { error: 'invalid_client' });
