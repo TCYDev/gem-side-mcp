@@ -612,6 +612,49 @@ let MCP_MENTION = '@GemSideMCP';
 const quotaLeft = document.getElementById('quota-left');
 const mcpAlertEl = document.getElementById('mcpAlert');
 let convCache = null;
+const convHealthEl = document.getElementById('convHealth');
+let convCalibrating = false;
+function renderConvHealth(busy) {
+  if (!convHealthEl) return;
+  const isEn = window.__gscLang === 'en';
+  if (busy) {
+    convHealthEl.classList.add('on');
+    convHealthEl.classList.remove('warn');
+    convHealthEl.textContent = isEn ? 'Conversation health: calibrating…' : '对话健康度：校准中…';
+    return;
+  }
+  if (!convCache) return;
+  const turns = Number(convCache.turns) || 0;
+  const chars = Number(convCache.chars) || 0;
+  if (!turns && !chars) { convHealthEl.classList.remove('on'); return; }
+  convHealthEl.classList.add('on');
+  convHealthEl.classList.toggle('warn', turns >= 100 || chars >= 150000);
+  convHealthEl.textContent = isEn
+    ? `Conversation health: ${turns} turns · ${chars.toLocaleString()} chars (click to calibrate)`
+    : `对话健康度：${turns} 轮 · ${chars.toLocaleString()} 字（点击校准）`;
+}
+async function calibrateConversation() {
+  if (convCalibrating) return;
+  convCalibrating = true;
+  renderConvHealth(true);
+  try {
+    const res = await chrome.runtime.sendMessage({ type: 'gsc-conv-relay', scan: true });
+    if (res && res.ok) {
+      convCache = res;
+      renderConvHealth();
+      msg(L('已校准：', 'Calibrated: ') + (res.turns || 0) + L(' 轮 · ', ' turns · ') + (res.chars || 0) + L(' 字', ' chars'));
+    } else {
+      renderConvHealth();
+      msg((window.__gscLang === 'en' ? 'Calibration failed: ' : '校准失败：') + ((res && res.error) || (window.__gscLang === 'en' ? 'open the Gemini tab' : '请打开 Gemini 标签页')));
+    }
+  } catch (e) {
+    renderConvHealth();
+    msg((window.__gscLang === 'en' ? 'Calibration failed: ' : '校准失败：') + e.message);
+  } finally {
+    convCalibrating = false;
+  }
+}
+if (convHealthEl) convHealthEl.onclick = calibrateConversation;
 let lastMcpCallAt = 0;
 let dismissedMcpDropKey = '';
 
@@ -689,7 +732,7 @@ function checkMcpDrop() {
 async function loadConvStats(retry) {
   try {
     const res = await chrome.runtime.sendMessage({ type: 'gsc-conv-relay', scan: false });
-    if (res && res.ok) { convCache = res; checkMcpDrop(); return; }
+    if (res && res.ok) { convCache = res; renderConvHealth(); checkMcpDrop(); return; }
     if (!retry) { setTimeout(() => loadConvStats(true), 2000); }
   } catch (e) {
     if (!retry) { setTimeout(() => loadConvStats(true), 2000); }
@@ -1168,6 +1211,7 @@ window.__gscShowPath = showPath;
     window.__gscEnh?.refreshPreviewActionsLang?.();
     if (typeof drawQuota === 'function') drawQuota();
     if (typeof drawLower === 'function') drawLower();
+    if (typeof renderConvHealth === 'function') renderConvHealth();
     if (!isInit && typeof renderFiles === 'function') renderFiles();
     if (qtimeEl && qtimeEl.textContent) qtimeEl.textContent = qtimeEl.textContent.replace(/^(?:更新 |Upd )/, l === 'en' ? 'Upd ' : '更新 ');
     msg(lastRawMsg || '就绪');

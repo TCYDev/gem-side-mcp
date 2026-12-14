@@ -68,13 +68,13 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 - **Live file watcher**: every write / edit / delete creates a Checkpoint in the **Changes** tab with red/green diff and one-click Undo.
 
 **Side Panel → Chat**
-- **Push anything into Gemini's composer**: from the file list's row send button or the preview toolbar — images, full PDFs, **full videos (≤100MB, 3MB chunks)**, audio, or the **current video frame** (with timestamp). Large files also offer "Path Only" to insert a relative path instead.
+- **Push anything into Gemini's composer**: from the file list's row send button (images / PDF / video) or the preview toolbar — images, full PDFs, **full videos (≤100MB, 3MB chunks)**, audio, or the **current video frame** (with timestamp). Large files also offer "Path Only" to insert a relative path instead.
 - **Insert path / URL / @GemSideMCP** into the composer (`insertPathToChat`, "Insert Path" / "Insert URL"), or send a message directly (`send-text`).
 - **3×3 control deck**: Pack & New (project handoff + open a new chat + send), Handoff, New Chat, Copy Reply, Save Img, Copy Code, Call MCP, Retry @, Open Dir.
 - **Goals & wake**: goal reminders can auto-send `wake_text` (panel open via SSE, panel closed via background alarm); background job completion can wake the chat too.
 
 **Built-in side panel viewers**
-- **Images**: inline; **PDF**: built-in PDF viewer (iframe); **Video**: inline player (≤200MB, bigger files use "Open"); **Audio**: play in panel + send to chat.
+- **Images**: inline; **PDF**: built-in PDF viewer (iframe); **Video**: inline player (≤200MB, bigger files use "Open"); **Audio**: no inline player — click the file to open its preview toolbar and use "Send Audio" / "Path Only" (or Locate / Open).
 - **Text / Markdown / source code**: fast preview (up to 20k chars, 5MB cap) with Locate / Open.
 - **HTML**: Page ↔ Source toggle, refresh, open in new tab.
 - **Office (docx / xlsx / pptx)**: Locate / Open (and `search_files` extracts .docx / .xlsx text).
@@ -83,7 +83,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 **Workbench & session helpers**
 - Resizable, collapsible bottom dock with live badges: **Tools** (expandable args/result), **Active Jobs** (tail + kill), **Outputs** (click to preview), **Changes** (diff + Undo), **Goals**.
 - **Dropped-MCP detection**: detects when the connector is forgotten and offers "Retry @" (auto-prepends `@GemSideMCP` and resends the last prompt) or inserts `@GemSideMCP`.
-- **Conversation health**: per-conversation turns/characters ledger (calibratable) plus quota burn-rate ETA; **Quota**: 5-hour & weekly usage from same-origin `/usage` (15-min polling + manual refresh).
+- **Conversation health**: a line under the message bar shows the current conversation's turns / characters (colored when large); click it to calibrate by deep-scanning the Gemini conversation (content-script scroll scan). **Quota & burn-rate ETA**: 5-hour & weekly usage from same-origin `/usage` (15-min polling + manual refresh).
 - **Permissions & approvals**: read / write / full switch, high-risk approval banner, approval gate toggle; light/dark theme and EN/ZH live switch.
 
 ### 6. Goals, Reminders & Auto-Wake
@@ -215,13 +215,13 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 - 文件一有写入，「变更」实时刷新；每次写入 / 改写 / 删除都有 Checkpoint，可看红绿 Diff 一键撤回。
 
 **侧栏 → 对话**
-- 文件列表行内发送按钮或预览工具栏一键把**原图**、**完整 PDF**、**整段视频（≤100MB，3MB 分片）**、**音频**、**视频当前帧（带时间戳）**直传进 Gemini 输入框；大文件还可选「仅插路径」。
+- 文件列表行内发送按钮（图片 / PDF / 视频）或预览工具栏一键把**原图**、**完整 PDF**、**整段视频（≤100MB，3MB 分片）**、**音频**、**视频当前帧（带时间戳）**直传进 Gemini 输入框；大文件还可选「仅插路径」。
 - 「插路径」「插网址」「调用 MCP」把相对路径 / URL / `@GemSideMCP` 插入输入框；也可以用 `send-text` 直接替你发消息。
 - 3×3 控制台：`交接新开`（打包上下文 + 新对话 + 发送）、`生成交接`、`新建对话`、`复制回复`、`保存新图`、`复制代码`、`调用 MCP`、`补 @ 重发`、`打开目录`。
 - 目标提醒可自动发 `wake_text`（侧栏开着走 SSE，关着走后台定时）；后台任务结束也能自动唤醒对话。
 
 **侧栏内置查看器**
-- **图片**内嵌；**PDF** 内置阅读器（iframe）；**视频**内嵌播放（≤200MB，超大用「打开」）；**音频**可播放并发送到对话。
+- **图片**内嵌；**PDF** 内置阅读器（iframe）；**视频**内嵌播放（≤200MB，超大用「打开」）；**音频**没有内嵌播放——点开文件后在预览工具栏用「发音频」/「仅插路径」（或定位 / 打开）。
 - **文本 / Markdown / 源码**快速预览（最多 20k 字符、5MB），带定位 / 打开。
 - **HTML**：网页 / 源码一键切换、刷新、新标签页打开。
 - **Office（docx / xlsx / pptx）**：定位 / 打开；`search_files` 还能抽取 .docx / .xlsx 文本。
@@ -230,7 +230,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 **工作台与会话辅助**
 - 底部可拖拽 / 可折叠 5 面板：**工具**（展开参数与返回）、**运行中**（日志尾 + 终止）、**交付**（点击预览）、**变更**（Diff + 撤回）、**目标**。
 - **掉 MCP 检测**：识别「连接器被忘掉」并给出「补 @ 重发上一句」或插入 `@GemSideMCP`。
-- **对话健康度**：按对话累计轮数 / 字数（可校准）+ 5h 额度消耗速率预计用尽时间；**额度**由内容脚本同源读取 `/usage`（15 分钟轮询 + 手动刷新）。
+- **对话健康度**：消息栏下方显示当前对话的轮数 / 字数（过大时变色提示），点击即可校准（自动翻页扫描当前 Gemini 对话）；另显示按当前速度估算的 5h 额度用尽时间。**额度**由内容脚本同源读取 `/usage`（15 分钟轮询 + 手动刷新）。
 - 权限三档切换、高危审批横幅、审批门开关；浅色 / 深色主题、中 / 英实时切换。
 
 ### 6. 目标、提醒与自动唤醒

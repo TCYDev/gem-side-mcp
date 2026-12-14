@@ -535,6 +535,10 @@
   .ctrl-msg.is-busy { background: var(--accent-soft); border-color: rgba(37,99,235,.25); border-left-color: var(--accent); }
   .ctrl-msg.is-warn { background: var(--card); border-color: rgba(180,83,9,.28); border-left-color: var(--warn); }
   .ctrl-msg.is-err { background: rgba(220,38,38,.08); border-color: rgba(220,38,38,.3); border-left-color: var(--err); }
+  .conv-health { display: none; margin: 0 0 6px 2px; font-size: 11px; color: var(--muted); cursor: pointer; user-select: none; }
+  .conv-health.on { display: block; }
+  .conv-health:hover { color: var(--text); text-decoration: underline; }
+  .conv-health.warn { color: var(--warn); }
   #files { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 6px; box-shadow: var(--shadow); }
   .row { border-radius: 7px; padding: 5px 8px; }
   .row-ico { width: 14px; height: 14px; color: var(--muted); flex: none; display: inline-flex; align-items: center; justify-content: center; }
@@ -632,6 +636,7 @@
         </div>
       </div>
       <div id="msg" class="ctrl-msg" role="status" aria-live="polite" title="就绪"><span class="msg-txt">就绪</span></div>
+      <div id="convHealth" class="conv-health" title="对话健康度：轮数 / 字数，点击校准"></div>
       <div id="mcpAlert"></div>
       <div id="files"></div>
       <div id="lower">
