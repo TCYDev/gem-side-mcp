@@ -724,7 +724,7 @@ async function toolPushImageToGemini(args) {
   return ok({ ok: true, via: 'extension', pushed: r.paths, auto_sent: r.auto_sent, note: '已通过扩展注入当前 Gemini 页面' });
 }
 
-// ---------- 桌面执行器（沙箱外 open-watcher） ----------
+// ---------- 桌面执行器（直接调用系统命令） ----------
 /** 把请求写进 .open-queue，等打开器回执（队列固定在桥目录下，不跟随工作区） */
 async function desktopRequest(payload) {
   const target = String(payload?.path || '');
@@ -1091,7 +1091,7 @@ const TOOLS = [
   },
   {
     name: 'capture_screenshot',
-    description: '截取当前 Windows 桌面全屏（mode="desktop"，零依赖 DPI 感知）或当前 Gemini 浏览器标签页（mode="tab"，走侧栏扩展扩展直连），存盘到工作区；设 push_to_gemini=true 时一步直接推入对话框审图。',
+    description: '截取 Windows 桌面全屏（mode="desktop"，PowerShell DPI 感知）或当前 Gemini 浏览器标签页（mode="tab"，需右侧侧栏处于打开状态，走扩展直连），存盘到工作区（默认 previews/screenshot-<mode>-<时间戳>.png）；设 push_to_gemini=true 时一步推入对话框审图。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1236,7 +1236,7 @@ const TOOLS = [
   },
   {
     name: 'open_file',
-    description: '在用户桌面上用默认程序打开工作区内的文件（PDF/图片/Word）。需沙箱外的 open-watcher 在运行；返回是否真的弹出。',
+    description: '在用户桌面上用默认程序打开工作区内的文件（PDF/图片/Word 等）。Windows 用 cmd start，macOS 用 open，Linux 用 xdg-open。',
     inputSchema: {
       type: 'object',
       properties: {

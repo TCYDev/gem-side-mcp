@@ -9,6 +9,8 @@ GemSideMCP combines a zero-dependency Node.js Remote MCP server (Streamable HTTP
 - Official protocol only: Gemini Web Remote MCP connector (OAuth 2.1 + PKCE). No API key, no cookie scraping, no reverse proxy to Gemini's web API, no CDP/9222 debugging port.
 - Two-way workflow: chat -> side panel (show_in_panel, clickable path tokens, focus reporting via get_panel_state) and side panel -> chat (images, full PDFs, full videos <=100MB, audio, video frames, insert path/URL/@GemSideMCP, send text).
 - Built-in side panel viewers: images, PDF reader, video playback, Markdown/source text, HTML page/source toggle, Office locate/open, localhost & workspace HTML preview; audio files can be sent from the preview toolbar (no inline player).
+- Side panel UX: workspace switch bar, breadcrumb/filter file browser, connection card with Test & Save, Locate/Open via OS commands, web bar (refresh / open in new tab / page-source toggle / insert URL), resizable dock (tools expand, job live tail + kill, line-numbered diff + undo, live watcher, outputs preview, goals done), MCP status pill, theme/lang toggles.
+- Notes: capture_screenshot desktop mode is Windows-only; tab mode needs the side panel open; Save Img downloads via the browser while harvest_gemini_images writes into the workspace.
 - Goals & auto-wake: add_goal/update_goal/complete_goal/list_goals with wake_text; reminders auto-send to the chat; background run_cmd wake_on_done; delayed approvals wake the chat; handoff/Pack & New for continuation.
 - Requirements: Node.js >= 20, Chrome, an HTTPS tunnel. Optional Python packages (`pillow`, `pypdfium2`) for `preview_grid` PDF contact sheets.
 - Permission modes: read / write / full. `run_cmd` executes with the user's OS privileges and is not OS-sandboxed.

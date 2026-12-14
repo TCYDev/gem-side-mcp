@@ -101,11 +101,11 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 
 - `push_image_to_gemini` — inject local images, short videos (MP4/WebM, chunked up to 100MB), PDFs, or audio into the current Gemini composer via the extension (auto-send supported). Requires the Side Panel + Gemini tab open.
 - `harvest_gemini_images` — download the last N generated images from the current Gemini page to the workspace (no quota/tokens). Requires the Side Panel + Gemini tab open.
-- `capture_screenshot` — capture the full desktop (Windows) or the current Gemini tab (via extension); can push into the chat.
+- `capture_screenshot` — capture the full desktop (Windows only; PowerShell, DPI-aware) or the current Gemini tab (requires the side panel open); default output previews/screenshot-<mode>-<ts>.png; optional push_to_gemini.
 - `preview_grid` — stitch multiple images or PDF pages into a numbered contact sheet (2400px, configurable columns/pages); optionally push to Gemini.
 - `show_in_panel` — show a workspace file/directory in the user's Side Panel (image/PDF/video/text preview; Office shows locate/open buttons) or a localhost URL.
 - `get_panel_state` — read the panel's current directory, previewing file, permission mode, running jobs and pending approvals.
-- `open_file` — open a workspace file with the OS default app (requires the open-watcher).
+- `open_file` — open a workspace file with the OS default app (Windows cmd start, macOS open, Linux xdg-open; no helper process).
 - `sidecar_guide` — read the Side Panel usage guide.
 
 ### Goals & wake
@@ -135,6 +135,19 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 - Delayed high-risk approval: allowing after the 18s fast path returned `pending_approval` issues a 5-minute one-time grant and wakes the chat to re-run the command.
 - `wake_gemini` sends an immediate message via the extension (no CDP).
 - Handoff / "Pack & New": workspace, permission, focus, goals, artifacts, checkpoints, recent jobs, conversation summary injected into a new chat.
+
+## Panel UX details
+
+- Workspace switch bar (path + Switch) changes the active workspace immediately (persisted in data/workspace.txt); file tree resets, watcher follows.
+- File browser: breadcrumb navigation, filter box for 6+ items, per-row send (images/PDF/video) and cite (insert relative path) buttons.
+- Connection card: bridge URL, Sidecar Token, MCP mention prefix + Test & Save (validates against /api/permission, stores in chrome.storage.local, reloads panel); custom ports supported.
+- Preview toolbar: Back, Locate (reveal in file manager), Open (OS default app); Escape closes preview/web bar. Direct OS commands: explorer /select, cmd start, open -R, xdg-open.
+- Web bar: URL + Go (localhost/127.0.0.1 only), Refresh, open in new browser tab, Page/Source toggle for workspace HTML (source up to 30k chars), Insert URL into chat.
+- Bottom dock: drag splitter to resize (height remembered), collapse button; Tools rows expand to full args/result; Active Jobs rows tail log live (1.5 s) + Kill; recent jobs show done/failed badges (hover for tail); Changes: Diff view with line numbers, Undo, reverted badge, Live File Watcher rows preview on click; Outputs preview on click; Goals Done button.
+- Header: MCP online/offline pill, EN/ZH toggle, light/dark toggle (first run follows system preference, then stored), quota update time + manual refresh.
+- Path tokens: hover hint; click = panel preview, Ctrl = locate, Alt = open; if the side panel is closed, clicking a path opens it automatically then shows the file.
+- Save Img (3×3 deck) downloads the latest generated image via the browser (Downloads); MCP tool harvest_gemini_images writes images into the workspace.
+- capture_screenshot: desktop mode is Windows-only (PowerShell, DPI-aware primary screen); tab mode requires the side panel open. open_file / Locate / Open use OS commands directly (no helper process).
 
 ## Extension features
 

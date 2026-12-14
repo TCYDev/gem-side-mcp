@@ -47,7 +47,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 ### 3. Zero-CDP Multimodal Bridge & Local Web Preview
 - **Reverse Feed to Chat**: Send local images, video frames, **full MP4/WebM videos** (3MB chunked MAIN-world injection, up to 100MB), PDFs, and audio straight into Gemini's composer.
-- **Harvest, Screenshot & Contact Sheets**: Save Gemini-generated images back to disk with zero tokens (`harvest_gemini_images`), capture full desktop or active tab screenshots (`capture_screenshot`), and stitch multi-image or multi-page PDF grids (`preview_grid`).
+- **Harvest, Screenshot & Contact Sheets**: Save Gemini-generated images back to disk with zero tokens (`harvest_gemini_images`), capture full desktop (Windows PowerShell) or active tab screenshots (`capture_screenshot`; tab capture needs the side panel open), and stitch multi-image or multi-page PDF grids (`preview_grid`).
 - **Inline Local Web Preview**: Preview local `.html` files (with Source/Page toggle) or `localhost` dev servers right inside the Side Panel.
 
 ### 4. Warm Desktop Side Panel & 3x3 Chat Control Deck
@@ -85,6 +85,18 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 - **Dropped-MCP detection**: detects when the connector is forgotten and offers "Retry @" (auto-prepends `@GemSideMCP` and resends the last prompt) or inserts `@GemSideMCP`.
 - **Quota & burn-rate ETA**: 5-hour & weekly usage from same-origin `/usage` (15-min polling + manual refresh) and an estimated time-to-exhaustion for the 5h quota based on the current burn rate.
 - **Permissions & approvals**: read / write / full switch, high-risk approval banner, approval gate toggle; light/dark theme and EN/ZH live switch.
+
+**Panel UX & configuration details**
+- **Workspace switch bar**: type a folder path and click Switch — the bridge switches its active workspace immediately (persisted to `data/workspace.txt`), the file tree resets to the new root and the file watcher follows.
+- **File browser**: breadcrumb navigation, a filter box when a folder has 6+ items, and per-row buttons to send the file (images / PDF / video) or cite its relative path into the chat.
+- **Connection card**: bridge URL, Sidecar Token and MCP mention prefix, with **Test & Save** (probes `/api/permission` with the token, stores in `chrome.storage.local`, reloads the panel) — works with any local port.
+- **Preview toolbar**: Back, **Locate** (reveal in the file manager) and **Open** (OS default app) — direct OS commands (`explorer /select`, `cmd start`, `open -R`, `xdg-open`), no helper process. Escape closes the preview / web bar.
+- **Web bar**: URL field + Go (`localhost` / `127.0.0.1` only), Refresh, ↗ open in a new browser tab, Page/Source toggle for workspace HTML (source view up to 30k chars), and Insert URL into the chat.
+- **Bottom dock**: drag the splitter to resize (height remembered), ⌄ to collapse. **Tools** rows click to expand full args/result; **Active Jobs** rows click to tail the log live (1.5 s) and have a Kill button; recent background jobs show done/failed badges (hover for output tail); **Changes** — Diff opens a line-numbered diff view, Undo reverts, reverted rows are marked, and Live File Watcher rows open previews on click; **Outputs** rows preview on click; **Goals** have a Done button.
+- **Header**: MCP online/offline pill, EN/中文 toggle, light/dark toggle (first run follows the system preference, then remembers), quota update time and ↻ refresh.
+- **Path tokens**: hovering shows a hint (click = panel preview, Ctrl = locate, Alt = open). If the side panel is closed, clicking a path opens it automatically and then shows the file.
+- **Save Img**: the 3×3 deck button downloads the latest generated image via the browser (Downloads folder); the MCP tool `harvest_gemini_images` writes images into the workspace instead.
+- **Tool caveats**: `capture_screenshot` desktop mode is Windows-only (PowerShell, DPI-aware primary screen); `mode="tab"` requires the side panel open. `open_file` / Locate / Open call OS commands directly — no extra helper needed.
 
 ### 6. Goals, Reminders & Auto-Wake
 
@@ -195,7 +207,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
    - 命中删目录、越界写入等高危操作时自动拦截并在侧栏顶部弹出醒目审批卡；18 秒快速通道 + 5 分钟一次性放行凭证，超时后点击允许也能自动唤醒续跑。
 3. **零 9222 多模态双向传输与本地网页预览**
    - 侧栏一键向对话发送本地原图、视频当前帧、**整段视频**（3MB 分片直传，最高 100MB）、PDF 与音频；
-   - 支持零额度保存 Gemini 生成图（`harvest_gemini_images`）、桌面全屏/标签页截图（`capture_screenshot`）、多图与大 PDF 按页拼图（`preview_grid`）；
+   - 支持零额度保存 Gemini 生成图（`harvest_gemini_images`）、桌面全屏（Windows）/ 标签页截图（`capture_screenshot`，标签页截图需侧栏打开）、多图与大 PDF 按页拼图（`preview_grid`）；
    - 内置 **本地网站预览**，支持工作区 `.html`（网页/源码一键切换）及 `localhost` 开发服务器内联预览。
 4. **温润桌面风侧栏 & 3×3 对话控制台**
    - 统一 1.5px 单色线性 SVG 图标，支持 **浅色 / 深色主题** 与 **全量中 / 英双语** 实时切换；
@@ -232,6 +244,18 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 - **掉 MCP 检测**：识别「连接器被忘掉」并给出「补 @ 重发上一句」或插入 `@GemSideMCP`。
 - **额度与消耗速率**：5 小时 / 每周额度由内容脚本同源读取 `/usage`（15 分钟轮询 + 手动刷新），并按当前消耗速度估算 5h 额度用尽时间。
 - 权限三档切换、高危审批横幅、审批门开关；浅色 / 深色主题、中 / 英实时切换。
+
+**侧栏细节与配置**
+- **工作区切换**：输入目录路径点「切换」立即切换桥的活动工作区（写入 `data/workspace.txt`），文件树回到新根目录，文件监听跟随。
+- **文件浏览**：面包屑导航；文件夹有 6 项以上出现筛选框；每行有「发送」按钮（图片 / PDF / 视频）和「引用路径」按钮（把相对路径插入对话）。
+- **连接设置卡片**：本地桥地址、Sidecar Token、MCP 唤醒前缀 + 「测试并保存」（用 token 探测 `/api/permission`，存入 `chrome.storage.local` 后重载面板）；支持自定义端口。
+- **预览工具栏**：返回、**定位**（资源管理器选中）、**打开**（系统默认程序）——直接用系统命令（Windows `explorer /select` / `cmd start`，macOS `open -R` / `open`，Linux `xdg-open`），不需要额外 helper；Esc 关闭预览 / 网页栏。
+- **网页栏（Web）**：URL 输入 + 访问（仅 `localhost` / `127.0.0.1`）、刷新、↗ 浏览器新标签打开、工作区 HTML 的「看源码 / 看网页」切换（源码最多 30k 字符）、「插网址」到对话。
+- **底部面板**：拖动分隔条调高（高度记忆）、⌄ 折叠；**工具** 行点击展开完整参数 / 返回；**运行中** 行点击实时看日志尾（1.5 秒刷新）+ 终止；最近后台任务显示完成 / 失败标签（悬停看输出尾）；**变更** —— Diff 打开带行号的对比视图，撤回后该行标记「已撤回」，实时文件监听行点击即可预览；**交付** 行点击预览；**目标** 卡片有「完成」按钮。
+- **顶栏**：MCP 在线 / 离线状态灯、中 / EN 切换、浅 / 深主题（首次跟随系统，之后记住选择）、额度更新时间与 ↻ 刷新。
+- **路径点击**：悬停有提示（点击 = 侧栏预览，Ctrl = 定位，Alt = 打开）；侧栏没开时点击路径会自动打开侧栏再定位到该文件。
+- **保存新图**：3×3 的「保存新图」通过浏览器下载最新生成图（进浏览器下载目录）；MCP 工具 `harvest_gemini_images` 则是把图存进工作区。
+- **工具注意**：`capture_screenshot` 的 desktop 模式仅 Windows（PowerShell，DPI 感知主屏全屏）；`mode="tab"` 需要侧栏打开。`open_file` / 定位 / 打开直接调系统命令，不需要额外 helper。
 
 ### 6. 目标、提醒与自动唤醒
 
