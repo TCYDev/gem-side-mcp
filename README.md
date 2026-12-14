@@ -98,6 +98,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 > **Security notes**
 > - OAuth consent requires the local Approval PIN; dynamic clients get their own secret, and `/token` verifies client credentials + PKCE. Keep `data/` private (it is gitignored).
+> - OAuth redirect URIs are restricted to Gemini/Google HTTPS hosts and loopback (`http://127.0.0.1` / `http://localhost`); `/authorize` and `/approve` re-check the redirect against the client's registered allowlist.
 > - Fresh installs start in **Read-only** mode. **Workspace (`write`)** allows file edits and `run_cmd`; **Full** additionally allows paths outside the workspace. `run_cmd` executes with your OS user privileges and is **not OS-sandboxed** — the high-risk approval card is a best-effort guard, not a sandbox. Only raise permissions when you trust the client.
 > - Your bridge is exposed through your own HTTPS tunnel; anyone who can reach it can call `/mcp` only with a valid OAuth token.
 > - The Sidecar Token is sent in an `x-gsc-token` request header; SSE and inline preview iframes use short-lived (10 min) tickets, so the long-lived token never appears in URLs.
@@ -149,7 +150,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
    - 名称填 `GemSideMCP`，服务器地址填 `<公网HTTPS地址>/mcp`，认证选 **OAuth**（如要求填写 Client ID / Secret 直接粘贴 `setup.mjs` 生成的值）；
    - 保存后在跳转的本机授权页输入 **本机授权码**（`setup.mjs` 输出的 `oauth_approval_pin`，也存于 `data/auth_pin.txt`）再点 **允许**，回到对话输入 `@GemSideMCP 列出当前工作区文件` 验证连通即可。
 
-   > **安全说明**：OAuth 授权页必须输入本机授权码，别人即使知道你的公网地址也无法自助授权；动态注册客户端各自持有独立密钥，`/token` 会校验客户端凭据 + PKCE。全新安装默认 **只读** 权限；`run_cmd` 以当前系统用户身份执行、**没有 OS 沙箱**，高危审批只是模式匹配兜底，请在信任客户端时才调高权限。`data/` 已被 gitignore，请勿手动提交。
+   > **安全说明**：OAuth 授权页必须输入本机授权码，别人即使知道你的公网地址也无法自助授权；动态注册客户端各自持有独立密钥，`/token` 会校验客户端凭据 + PKCE；回调地址只允许 Gemini/Google HTTPS 或本机回环（127.0.0.1 / localhost），`/authorize` 与 `/approve` 会再次核对。全新安装默认 **只读** 权限；`run_cmd` 以当前系统用户身份执行、**没有 OS 沙箱**，高危审批只是模式匹配兜底，请在信任客户端时才调高权限。`data/` 已被 gitignore，请勿手动提交。
 
 ## License & Disclaimer
 

@@ -116,6 +116,23 @@ function clientRedirectsOf(cid) {
   const c = clients.get(cid);
   return c ? (c.redirectUris || []) : null;
 }
+function isAllowedRedirectUri(uri) {
+  let u;
+  try { u = new URL(String(uri || '')); } catch { return false; }
+  if (u.username || u.password) return false;
+  const host = u.hostname.toLowerCase();
+  if (u.protocol === 'https:' && (host === 'gemini.google.com' || host.endsWith('.google.com'))) return true;
+  if ((u.protocol === 'http:' || u.protocol === 'https:') && (host === '127.0.0.1' || host === 'localhost' || host === '[::1]' || host === '::1')) return true;
+  return false;
+}
+function clientRedirectAllowed(cid, uri) {
+  if (!uri) return false;
+  const allowed = clientRedirectsOf(cid);
+  if (allowed === null) return isAllowedRedirectUri(uri);
+  if (!Array.isArray(allowed) || !allowed.length) return false;
+  return allowed.includes(uri);
+}
+const registerTimes = [];
 function secretEquals(a, b) {
   const ba = Buffer.from(String(a || ''));
   const bb = Buffer.from(String(b || ''));
@@ -1732,10 +1749,26 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && p === '/register') {
     let meta = {};
     try { meta = JSON.parse((await readBody()) || '{}'); } catch {}
+    const ruris = Array.isArray(meta.redirect_uris)
+      ? meta.redirect_uris.filter((x) => typeof x === 'string')
+      : (typeof meta.redirect_uris === 'string' ? [meta.redirect_uris] : []);
+    if (!ruris.length) {
+      return send(res, 400, { error: 'invalid_redirect_uri', error_description: 'redirect_uris is required' });
+    }
+    if (ruris.some((u) => !isAllowedRedirectUri(u))) {
+      return send(res, 400, { error: 'invalid_redirect_uri', error_description: 'redirect_uris must be https://gemini.google.com/... or loopback http://127.0.0.1 / http://localhost' });
+    }
+    const nowReg = Date.now();
+    while (registerTimes.length && nowReg - registerTimes[0] > 10 * 60 * 1000) registerTimes.shift();
+    if (registerTimes.length >= 20) return send(res, 429, { error: 'too_many_requests' });
+    registerTimes.push(nowReg);
     const cid = 'gemini-local-' + randomBytes(8).toString('hex');
     const secret = 'sec_' + randomBytes(20).toString('hex');
-    const ruris = Array.isArray(meta.redirect_uris) ? meta.redirect_uris.filter((x) => typeof x === 'string') : [];
-    clients.set(cid, { secret, redirectUris: ruris, createdAt: Date.now() });
+    clients.set(cid, { secret, redirectUris: ruris, createdAt: nowReg });
+    if (clients.size > 200) {
+      const old = [...clients.entries()].sort((a, b) => (a[1].createdAt || 0) - (b[1].createdAt || 0));
+      for (let i = 0; i < old.length - 200; i++) clients.delete(old[i][0]);
+    }
     saveClients();
     log('DCR', cid, 'redirects=' + ruris.length);
     return send(res, 201, {
@@ -1751,9 +1784,8 @@ const server = http.createServer(async (req, res) => {
     const qRaw = rawQuery(req.url);
     if (!q.client_id || !q.redirect_uri) return send(res, 400, { error: 'invalid_request' });
     if (!clientSecretOf(q.client_id)) return send(res, 400, { error: 'invalid_client', error_description: 'unknown client_id' });
-    const allowed = clientRedirectsOf(q.client_id);
-    if (allowed && allowed.length && !allowed.includes(q.redirect_uri)) {
-      return send(res, 400, { error: 'invalid_request', error_description: 'redirect_uri not registered' });
+    if (!clientRedirectAllowed(q.client_id, q.redirect_uri)) {
+      return send(res, 400, { error: 'invalid_request', error_description: 'redirect_uri not allowed' });
     }
     if (!q.code_challenge || q.code_challenge_method !== 'S256') {
       return send(res, 400, { error: 'invalid_request', error_description: 'PKCE S256 required' });
@@ -1770,9 +1802,8 @@ const server = http.createServer(async (req, res) => {
     const stateRaw = form.state_raw ?? '';
     if (!form.redirect_uri || !form.code_challenge || !form.client_id) return send(res, 400, { error: 'invalid_request' });
     if (!clientSecretOf(form.client_id)) return send(res, 400, { error: 'invalid_client', error_description: 'unknown client_id' });
-    const allowed = clientRedirectsOf(form.client_id);
-    if (allowed && allowed.length && !allowed.includes(form.redirect_uri)) {
-      return send(res, 400, { error: 'invalid_request', error_description: 'redirect_uri not registered' });
+    if (!clientRedirectAllowed(form.client_id, form.redirect_uri)) {
+      return send(res, 400, { error: 'invalid_request', error_description: 'redirect_uri not allowed' });
     }
     if (form.code_challenge_method !== 'S256') return send(res, 400, { error: 'invalid_request' });
     if (pinRateLimited()) {
