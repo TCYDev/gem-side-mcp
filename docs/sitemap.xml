@@ -1,5 +1,19 @@
 ﻿<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://tcydev.github.io/gem-side-mcp/</loc><lastmod>2026-12-15</lastmod></url>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://tcydev.github.io/gem-side-mcp/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tcydev.github.io/gem-side-mcp/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tcydev.github.io/gem-side-mcp/en/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tcydev.github.io/gem-side-mcp/"/>
+    <lastmod>2026-12-15</lastmod>
+  </url>
+  <url>
+    <loc>https://tcydev.github.io/gem-side-mcp/en/</loc>
+    <xhtml:link rel="alternate" hreflang="zh-CN" href="https://tcydev.github.io/gem-side-mcp/"/>
+    <xhtml:link rel="alternate" hreflang="en" href="https://tcydev.github.io/gem-side-mcp/en/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://tcydev.github.io/gem-side-mcp/"/>
+    <lastmod>2026-12-15</lastmod>
+  </url>
   <url><loc>https://tcydev.github.io/gem-side-mcp/llms.txt</loc></url>
+  <url><loc>https://tcydev.github.io/gem-side-mcp/llms-full.txt</loc></url>
 </urlset>

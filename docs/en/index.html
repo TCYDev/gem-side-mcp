@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GemSideMCP — Turn Gemini Web into a local workspace | Chrome Side Panel + Remote MCP (no API key, zero CDP)</title>
+<meta name="description" content="GemSideMCP turns the official Gemini Web (gemini.google.com) into a local coding & workspace agent — a Chrome Manifest V3 Side Panel extension plus a zero-dependency Node.js Remote MCP server. Edit local files with diff/undo, run commands with approval gates, and push or harvest images, videos and PDFs. No API key, no reverse proxy, no CDP/9222.">
+<meta name="keywords" content="Gemini MCP server, Gemini Web MCP, Gemini local files, Chrome side panel extension, Remote MCP, OAuth 2.1 PKCE, zero CDP, no API key, AI coding agent, Claude Code, Cursor">
+<link rel="icon" type="image/png" href="../icon.png">
+<link rel="canonical" href="https://tcydev.github.io/gem-side-mcp/en/">
+<link rel="alternate" hreflang="zh-CN" href="https://tcydev.github.io/gem-side-mcp/">
+<link rel="alternate" hreflang="en" href="https://tcydev.github.io/gem-side-mcp/en/">
+<link rel="alternate" hreflang="x-default" href="https://tcydev.github.io/gem-side-mcp/">
+<link rel="sitemap" type="application/xml" href="../sitemap.xml">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="zh_CN">
+<meta property="og:title" content="GemSideMCP — Turn Gemini Web into a local workspace">
+<meta property="og:description" content="Chrome Side Panel + Remote MCP. No API key, no reverse proxy, no CDP/9222.">
+<meta property="og:image" content="https://raw.githubusercontent.com/TCYDev/gem-side-mcp/main/assets/preview-themes.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root{--bg:#fafafa;--fg:#17181c;--muted:#5c6270;--card:#fff;--border:#e6e8ee;--accent:#1a73e8}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;color:var(--fg);background:var(--bg)}
+.wrap{max-width:960px;margin:0 auto;padding:28px 22px 60px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:34px}
+.brand{font-weight:800;font-size:19px;letter-spacing:.2px}
+.brand span{color:var(--accent)}
+nav a{color:var(--muted);text-decoration:none;margin-left:16px;font-size:14px}
+nav a:hover{color:var(--fg)}
+h1{font-size:40px;line-height:1.2;margin:0 0 12px;letter-spacing:-.5px}
+.tag{font-size:19px;color:var(--muted);max-width:760px;margin:0 0 22px}
+.badges{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 22px}
+.badges img{height:20px}
+.btns{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:34px}
+.btn{display:inline-block;padding:10px 18px;border-radius:9px;text-decoration:none;font-weight:600;font-size:15px;border:1px solid var(--border);color:var(--fg);background:#fff}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.shot{border:1px solid var(--border);border-radius:12px;overflow:hidden;background:#fff;margin:26px 0}
+.shot img{display:block;width:100%;height:auto}
+h2{font-size:24px;margin:44px 0 14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px 18px}
+.card h3{margin:0 0 6px;font-size:15px}
+.card p{margin:0;color:var(--muted);font-size:14px}
+pre{background:#111318;color:#e6e8ee;padding:14px 16px;border-radius:10px;overflow:auto;font-size:13.5px;line-height:1.6}
+code{font-family:ui-monospace,Consolas,monospace}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border:1px solid var(--border);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:#f1f3f7}
+details{border-bottom:1px solid var(--border);padding:12px 2px}
+summary{cursor:pointer;font-weight:600}
+details p{color:var(--muted);margin:8px 0 0}
+footer{margin-top:44px;padding-top:18px;border-top:1px solid var(--border);color:var(--muted);font-size:13.5px}
+a{color:var(--accent)}
+@media (max-width:600px){h1{font-size:30px}nav a{margin-left:10px}}
+</style>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareSourceCode",
+      "name": "GemSideMCP",
+      "description": "Turn official Gemini Web (gemini.google.com) into a local coding, frontend dev & workspace agent via Chrome Side Panel + Remote MCP — zero npm deps, zero reverse proxy, zero CDP/9222.",
+      "codeRepository": "https://github.com/TCYDev/gem-side-mcp",
+      "license": "https://github.com/TCYDev/gem-side-mcp/blob/main/LICENSE",
+      "programmingLanguage": "JavaScript",
+      "runtimePlatform": "Node.js >= 20, Chrome Manifest V3"
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {"@type": "Question", "name": "Do I need a Gemini API key?", "acceptedAnswer": {"@type": "Answer", "text": "No. GemSideMCP uses Gemini's official Remote MCP connector and your existing gemini.google.com session — no API key, no reverse proxy, no cookie scraping."}},
+        {"@type": "Question", "name": "Does it require CDP or a 9222 debugging port?", "acceptedAnswer": {"@type": "Answer", "text": "No. All browser interactions run through the Chrome Side Panel extension — no debugging port and no dedicated Chrome profile."}},
+        {"@type": "Question", "name": "Is it safe to expose through a tunnel?", "acceptedAnswer": {"@type": "Answer", "text": "Defaults to read-only; OAuth consent requires a local Approval PIN; dynamic clients get per-client secrets; redirect URIs are allowlisted; high-risk commands require side-panel approval with the full command shown. run_cmd runs with your OS privileges and is not an OS sandbox."}}
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="brand">Gem<span>Side</span>MCP</div>
+  <nav>
+    <a href="#features">Features</a>
+    <a href="#start">Quick Start</a>
+    <a href="#tools">Tools</a>
+    <a href="#faq">FAQ</a>
+    <a href="https://github.com/TCYDev/gem-side-mcp">GitHub</a>
+    <a href="../">中文</a>
+  </nav>
+</header>
+
+<h1>Turn Gemini Web into your local workspace</h1>
+<p class="tag">GemSideMCP turns the official Gemini Web (<code>gemini.google.com</code>) into an AI assistant that can read and edit local files, run commands and handle images, videos and PDFs. Chrome Side Panel extension + zero-dependency Node.js Remote MCP server — <b>zero API key, zero reverse proxy, zero CDP/9222</b>.</p>
+<div class="badges">
+  <img alt="CI" src="https://github.com/TCYDev/gem-side-mcp/actions/workflows/ci.yml/badge.svg">
+  <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-blue.svg">
+  <img alt="Node.js >= 20" src="https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=node.js&logoColor=white">
+  <img alt="Chrome Manifest V3" src="https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white">
+</div>
+<div class="btns">
+  <a class="btn primary" href="https://github.com/TCYDev/gem-side-mcp">GitHub repository</a>
+  <a class="btn" href="https://github.com/TCYDev/gem-side-mcp/blob/main/INSTALL_BY_AI.md">Let your AI install it</a>
+  <a class="btn" href="https://github.com/TCYDev/gem-side-mcp/blob/main/llms.txt">llms.txt</a>
+</div>
+
+<div class="shot"><img src="https://raw.githubusercontent.com/TCYDev/gem-side-mcp/main/assets/preview-themes.png" alt="GemSideMCP side panel — light and dark theme preview"></div>
+
+<h2 id="features">What it can do</h2>
+<div class="grid">
+  <div class="card"><h3>Local files + one-click undo</h3><p><code>fs_read_batch</code> / <code>fs_write_batch</code> / <code>fs_edit_file</code> / <code>fs_manage</code> / <code>search_files</code>. Every write saves a Checkpoint; inspect red/green diffs and revert in one click from the Side Panel.</p></div>
+  <div class="card"><h3>Command runner + approval gate</h3><p><code>run_cmd</code> supports background jobs, inline Python/Node, and completion wake-up. High-risk commands open a Side Panel approval card showing the full command and require confirmation for long commands.</p></div>
+  <div class="card"><h3>Multimodal bridge</h3><p>Send local images, videos, PDFs and audio straight into Gemini's composer; harvest generated images back to disk. <code>capture_screenshot</code> and <code>preview_grid</code> contact sheets included.</p></div>
+  <div class="card"><h3>Official protocol only</h3><p>Streamable HTTP + OAuth 2.1 PKCE. Connect through your own HTTPS tunnel (Tailscale Funnel / Cloudflare Tunnel) to Gemini Web's custom Remote MCP connector.</p></div>
+  <div class="card"><h3>Side panel control deck</h3><p>5-hour &amp; weekly quota, 3×3 quick actions, tool log, active jobs, outputs, changes, goals; light/dark theme and live English/Chinese switching.</p></div>
+  <div class="card"><h3>Inline local web preview</h3><p>Preview workspace <code>.html</code> files and <code>localhost</code> dev servers inside the Side Panel, with a Source/Page toggle.</p></div>
+</div>
+
+<h2 id="start">Quick start</h2>
+<pre><code># 1. Generate config (Sidecar Token / OAuth Client ID &amp; Secret / Approval PIN)
+node setup.mjs
+
+# 2. Expose port 8768 (pick one HTTPS tunnel)
+tailscale funnel 8768
+# or: cloudflared tunnel --url http://127.0.0.1:8768
+
+# 3. Start the bridge
+node server/server.mjs
+
+# 4. Load the extension/ folder in Chrome (Developer mode → Load unpacked)
+#    Open the Side Panel on gemini.google.com and paste the Sidecar Token
+
+# 5. In Gemini Web add custom Remote MCP: https://&lt;your-tunnel-url&gt;/mcp (OAuth)
+#    Enter the Approval PIN from setup on the consent page</code></pre>
+
+<div class="shot"><img src="https://raw.githubusercontent.com/TCYDev/gem-side-mcp/main/assets/preview-diffs.png" alt="Checkpoints diff panel and live file watcher"></div>
+
+<h2 id="tools">MCP tools (19)</h2>
+<table>
+  <tr><th>Category</th><th>Tools</th></tr>
+  <tr><td>Files &amp; search</td><td><code>fs_read_batch</code>, <code>fs_write_batch</code>, <code>fs_edit_file</code>, <code>fs_manage</code>, <code>search_files</code></td></tr>
+  <tr><td>Execution</td><td><code>run_cmd</code> (sync / background / inline Python·Node)</td></tr>
+  <tr><td>Multimodal &amp; UI</td><td><code>push_image_to_gemini</code>, <code>harvest_gemini_images</code>, <code>capture_screenshot</code>, <code>preview_grid</code>, <code>show_in_panel</code>, <code>get_panel_state</code>, <code>open_file</code>, <code>sidecar_guide</code></td></tr>
+  <tr><td>Goals &amp; wake</td><td><code>add_goal</code>, <code>update_goal</code>, <code>complete_goal</code>, <code>list_goals</code>, <code>wake_gemini</code></td></tr>
+</table>
+
+<h2 id="faq">FAQ</h2>
+<details open><summary>Do I need a Gemini API key?</summary><p>No. GemSideMCP works through Gemini's official Remote MCP connector and your own <code>gemini.google.com</code> session — no API key, no reverse proxy, no cookie scraping.</p></details>
+<details><summary>Does it require CDP or a 9222 debugging port?</summary><p>No. All browser interactions are performed by the Chrome Side Panel extension; no debug port or dedicated Chrome profile is needed.</p></details>
+<details><summary>Is it safe to expose through a tunnel?</summary><p>Defaults to Read-only; OAuth consent requires a local Approval PIN; dynamic clients get per-client secrets; redirect URIs are allowlisted; high-risk commands require Side Panel approval showing the full command. Note that <code>run_cmd</code> executes with your OS privileges and is not an OS sandbox — only raise permissions for clients you trust.</p></details>
+<details><summary>Which MCP clients does it work with?</summary><p>Any client supporting Streamable HTTP + OAuth 2.1 (Gemini Web custom MCP connectors, Claude Code, Cursor, …). The Side Panel UI is tailored for Gemini Web.</p></details>
+<details><summary>What are the requirements?</summary><p>Node.js ≥ 20, Chrome (Manifest V3), an HTTPS tunnel, and optionally Python + <code>requirements-optional.txt</code> for PDF contact sheets via <code>preview_grid</code>.</p></details>
+
+<footer>
+  GemSideMCP · <a href="https://github.com/TCYDev/gem-side-mcp">github.com/TCYDev/gem-side-mcp</a> · MIT License · independent open-source project, not affiliated with Google.
+</footer>
+</div>
+</body>
+</html>

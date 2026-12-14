@@ -1,0 +1,142 @@
+# GemSideMCP — Full Reference for AI Agents
+
+> Turn official Gemini Web (gemini.google.com) into a local coding, frontend dev & workspace agent via Chrome Side Panel + Remote MCP — zero npm deps, zero reverse proxy, zero CDP/9222.
+
+Repository: https://github.com/TCYDev/gem-side-mcp
+Landing page: https://tcydev.github.io/gem-side-mcp/
+License: MIT (not affiliated with Google)
+
+## What it is
+
+GemSideMCP lets the official Gemini Web app (gemini.google.com) operate on the user's local machine. It consists of:
+
+- A zero-dependency **Node.js Remote MCP server** (Streamable HTTP + OAuth 2.1 PKCE, dynamic client registration) exposing 19 tools.
+- A **Chrome Manifest V3 Side Panel extension** that displays the workspace, tool log, checkpoints/diffs, goals, quota, and performs browser-side actions (file attach into Gemini's composer, image harvest, screenshot, wake-up).
+- A **setup script** (`setup.mjs`) that generates all credentials and writes `.env` + `data/`.
+
+Gemini Web connects to the server through its native custom Remote MCP connector over the user's own HTTPS tunnel (Tailscale Funnel, Cloudflare Tunnel, Caddy/Nginx, …). The extension talks to the local bridge only.
+
+## Requirements
+
+- Node.js >= 20
+- Chrome (Manifest V3, side panel)
+- A public HTTPS tunnel forwarding to the local port (default 8768)
+- Optional: Python 3 with `pillow` and `pypdfium2` (`requirements-optional.txt`) for PDF contact sheets via `preview_grid`
+
+## Installation
+
+```bash
+node setup.mjs            # interactive; or flags below
+node setup.mjs --workspace "<abs path>" --port 8768 --public-url "https://your-host.example" --non-interactive --json
+tailscale funnel 8768     # or: cloudflared tunnel --url http://127.0.0.1:8768
+node server/server.mjs
+```
+
+Then:
+1. Open `chrome://extensions` → Developer mode → Load unpacked → select `extension/`.
+2. Open `https://gemini.google.com`, open the GemSideMCP Side Panel, paste the Sidecar Token.
+3. In Gemini Web: add custom Remote MCP server `<PUBLIC_URL>/mcp` with OAuth; on the consent page enter the OAuth Approval PIN.
+
+### Setup outputs (JSON mode)
+
+- `token` — Sidecar Token (also `data/sidecar_token.txt`)
+- `oauth_client_id`, `oauth_client_secret`
+- `oauth_approval_pin` — required on the OAuth consent page (`data/auth_pin.txt`)
+- `mcp_url`, `health_url`, `extension_dir`, `workspace`, `port`, `mention`
+
+### Environment variables
+
+- `MCP_HOST` (default 127.0.0.1), `MCP_PORT` (default 8768)
+- `MCP_PUBLIC_URL` (https URL used in OAuth metadata)
+- `MCP_WORKSPACE` (workspace root; also `data/workspace.txt`)
+- `MCP_DATA_DIR` (default `<repo>/data`)
+- `MCP_PYTHON` (python interpreter; default python/python3)
+- `MCP_CLIENT_ID`, `MCP_CLIENT_SECRET`, `MCP_AUTH_PIN`
+- `MCP_MENTION` (default `@GemSideMCP`)
+
+## OAuth / security model
+
+- Authorization code + PKCE (S256 required).
+- `/register` (dynamic client registration): per-client secret; `redirect_uris` required and restricted to `https://gemini.google.com` / `*.google.com` or loopback (`http://127.0.0.1`, `http://localhost`, `[::1]`); 20 registrations / 10 min; up to 200 clients stored.
+- `/authorize` and `/approve`: validate client id, redirect URI (registered for DCR clients / allowlist for the pre-registered client), PKCE method.
+- `/approve` requires the **local OAuth Approval PIN** (`data/auth_pin.txt`); 10 failures / 10 min → 429.
+- `/token`: requires client authentication for both authorization_code and refresh_token grants; codes are single-use, bound to client + redirect, 10-minute lifetime.
+- Sidecar API auth: `x-gsc-token` header or `Authorization: Bearer <Sidecar Token>`. Long-lived token is not accepted in URL query. SSE (`/api/events`) and inline preview iframes use short-lived (10 min) tickets issued by `/api/ticket`.
+- Debug dumps were removed; `data/` is gitignored.
+
+### Permission modes (Side Panel)
+
+- `read` (default for fresh installs): read/search/preview/push images/goals; no file writes, no commands.
+- `write`: workspace file writes/edits/deletes, `run_cmd`, image harvest/push, wake.
+- `full`: additionally allows paths outside the workspace.
+
+Note: `run_cmd` runs with the user's OS privileges — it is **not an OS sandbox**. The high-risk approval gate is a best-effort pattern check, not a sandbox.
+
+### High-risk approval gate
+
+- Triggered by patterns: recursive deletes (`rm -rf`, `rmdir /s`, `Remove-Item -Recurse/-Force`, `del /s|/q|/f`, `git clean -f`, `fs.rmSync`, `fs.unlinkSync`, `shutil.rmtree`, `os.remove`, `os.unlink`), `git reset --hard`, `git push --force`, destructive system commands, out-of-workspace cwd/delete/write.
+- The approval card shows the **full command**; long commands (>2000 chars) collapse and require expanding + checking a confirmation box; the server rejects allow without `confirmReviewed`; commands >20000 chars are rejected outright.
+- One-time grants (5 minutes) are fingerprinted from the full tool args (`sha256(tool + "\0" + JSON.stringify(args))`), not the truncated summary.
+- 18-second fast path: if the user has not decided, the tool call returns `pending_approval` and the approval card stays for 10 minutes; approving later issues a one-time grant and wakes the chat.
+
+## Tools (19)
+
+### Files & search
+
+- `fs_read_batch` — batch-read files or list directory trees (ignores .git, node_modules, __pycache__); optional line range per file.
+- `fs_write_batch` — batch write/append files, creates parent dirs, returns path + byte count.
+- `fs_edit_file` — surgical replace/patch within a workspace file, preserves line endings (CRLF/LF), creates a Checkpoint snapshot before editing (diff/undo from the Side Panel).
+- `fs_manage` — mkdir / move / copy / safe single-file delete (`action`); recursive delete requires `recursive: true` and is gated.
+- `search_files` — full-workspace text search (text, .docx, .xlsx); returns matching paths, locations and context snippets.
+
+### Execution
+
+- `run_cmd` — run a shell command in the workspace hidden (no window); also supports inline `python_code` or `node_code` (node_code runs as CommonJS unless top-level import/export is present); supports `background`, `timeout`, `cwd`, `wake_on_done` + `wake_text`; streams logs, can be killed from the Side Panel.
+
+### Multimodal & UI
+
+- `push_image_to_gemini` — inject local images, short videos (MP4/WebM, chunked up to 100MB), PDFs, or audio into the current Gemini composer via the extension (auto-send supported). Requires the Side Panel + Gemini tab open.
+- `harvest_gemini_images` — download the last N generated images from the current Gemini page to the workspace (no quota/tokens). Requires the Side Panel + Gemini tab open.
+- `capture_screenshot` — capture the full desktop (Windows) or the current Gemini tab (via extension); can push into the chat.
+- `preview_grid` — stitch multiple images or PDF pages into a numbered contact sheet (2400px, configurable columns/pages); optionally push to Gemini.
+- `show_in_panel` — show a workspace file/directory in the user's Side Panel (image/PDF/video/text preview; Office shows locate/open buttons) or a localhost URL.
+- `get_panel_state` — read the panel's current directory, previewing file, permission mode, running jobs and pending approvals.
+- `open_file` — open a workspace file with the OS default app (requires the open-watcher).
+- `sidecar_guide` — read the Side Panel usage guide.
+
+### Goals & wake
+
+- `add_goal` — create a goal with a periodic reminder (`every`, e.g. "30m"/"1h") and optional `wake_text` (auto-send to the chat at each reminder).
+- `update_goal` — change `every` / `wake_text` (by id or title keyword).
+- `complete_goal` — mark a goal done (stops reminders).
+- `list_goals` — list goals with status and next reminder.
+- `wake_gemini` — send a message to the current Gemini conversation immediately (requires the Side Panel open; no debugging port).
+
+## Extension features
+
+- Light/dark theme, live English/Chinese switching.
+- Side Panel file tree + previews (images, PDF, video, text, Office).
+- Quota widget: 5-hour & weekly Gemini usage fetched same-origin from the page content script; 15-minute polling + manual refresh button.
+- Quick actions: Pack & New, Handoff, New Chat, Copy Reply, Save Img, Copy Code, Call MCP, Retry @, Open Dir.
+- Bottom dock: Tools (expandable args/output), Active Jobs, Outputs, Changes (checkpoint diff/undo), Goals.
+- Inline local web preview for workspace .html and localhost dev servers.
+- SSE connection reconnects with fresh tickets; content scripts are re-injected after extension reload.
+
+## Data files (`data/`)
+
+`client_id.txt`, `client_secret.txt`, `auth_pin.txt`, `sidecar_token.txt`, `workspace.txt`, `tokens.json`, `clients.json`, `permission.json`, `goals.json`, `checkpoints/`, `approval_gate.json`, `artifacts.jsonl`, `plan.json`.
+
+## FAQ
+
+- **API key needed?** No. Uses Gemini's official Remote MCP connector + the user's browser session.
+- **CDP/9222 needed?** No. Browser actions use the extension's RPC bridge.
+- **Is my machine exposed?** Only via `/mcp` (OAuth-protected) on the tunnel. OAuth consent requires the local Approval PIN. Sidecar APIs are local and require the Sidecar Token. Default permission is read-only.
+- **Is run_cmd sandboxed?** No — it runs with the user's privileges. Use read-only mode or run the bridge under a separate OS account/VM for real isolation.
+- **Other MCP clients?** Any Streamable HTTP + OAuth 2.1 client works.
+
+## How to cite / discover
+
+- GitHub: https://github.com/TCYDev/gem-side-mcp
+- Glama: https://glama.ai/mcp/servers/TCYDev/gem-side-mcp
+- Site: https://tcydev.github.io/gem-side-mcp/
+- Keywords: Gemini MCP server, Gemini Web MCP, Gemini desktop alternative, Chrome side panel extension, Remote MCP, OAuth 2.1 PKCE, local workspace agent, zero CDP, no API key

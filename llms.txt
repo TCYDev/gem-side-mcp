@@ -26,6 +26,7 @@ GemSideMCP combines a zero-dependency Node.js Remote MCP server (Streamable HTTP
 - AI install guide: https://github.com/TCYDev/gem-side-mcp/blob/main/INSTALL_BY_AI.md
 - Security policy: https://github.com/TCYDev/gem-side-mcp/blob/main/SECURITY.md
 - Changelog: https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md
+- Full LLM reference (tools, params, security, FAQ): https://tcydev.github.io/gem-side-mcp/llms-full.txt
 - Repository: https://github.com/TCYDev/gem-side-mcp
 
 ## Quick start
