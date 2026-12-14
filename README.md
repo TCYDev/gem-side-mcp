@@ -24,6 +24,8 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 > Clone this repo, read INSTALL_BY_AI.md, detect my Node.js and Tailscale/Cloudflare tunnel environment, run setup.mjs in non-interactive mode, start and verify /api/health, then give me the final 3 manual clicks.
 > ```
 
+> 🤖 **For AI agents**: machine-readable summary at [llms.txt](llms.txt) · non-interactive install steps at [INSTALL_BY_AI.md](INSTALL_BY_AI.md).
+
 ## Architecture & Security Boundary
 
 - **Official Protocol Only**: Connects to `gemini.google.com` via Gemini's native Remote MCP (OAuth 2.1 + PKCE) over your own HTTPS tunnel (Tailscale Funnel, Cloudflare Tunnel, or custom reverse proxy).
@@ -103,6 +105,20 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 > - Your bridge is exposed through your own HTTPS tunnel; anyone who can reach it can call `/mcp` only with a valid OAuth token.
 > - The Sidecar Token is sent in an `x-gsc-token` request header; SSE and inline preview iframes use short-lived (10 min) tickets, so the long-lived token never appears in URLs.
 
+## FAQ
+
+**Do I need a Gemini API key?** No. GemSideMCP uses Gemini's official Remote MCP connector and your existing `gemini.google.com` session — no API key, no reverse proxy, no cookie scraping.
+
+**Is this affiliated with Google?** No. It is an independent open-source project.
+
+**Does it require CDP / a `9222` debugging port?** No. All browser interactions (file attach, image harvest, wake-up, quota) run through the Chrome Side Panel extension. No `--remote-debugging-port`, no dedicated Chrome profile.
+
+**Which MCP clients work?** Any client that supports Streamable HTTP + OAuth 2.1 (Gemini Web custom MCP connectors, Claude Code, Cursor, …). The Side Panel UI is tailored for Gemini Web.
+
+**Is it safe to expose through a tunnel?** Defaults to Read-only; OAuth consent requires a local Approval PIN; dynamic clients get per-client secrets; redirect URIs are allowlisted; high-risk commands require side-panel approval with the full command shown. `run_cmd` runs with your OS privileges and is **not** an OS sandbox — only raise permissions for clients you trust.
+
+**What are the requirements?** Node.js >= 20, Chrome (Manifest V3), an HTTPS tunnel (Tailscale Funnel, Cloudflare Tunnel, Caddy/Nginx, …), and optionally Python + `requirements-optional.txt` for `preview_grid` PDF contact sheets.
+
 ---
 
 ## 中文完整介绍与使用指南
@@ -151,6 +167,15 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
    - 保存后在跳转的本机授权页输入 **本机授权码**（`setup.mjs` 输出的 `oauth_approval_pin`，也存于 `data/auth_pin.txt`）再点 **允许**，回到对话输入 `@GemSideMCP 列出当前工作区文件` 验证连通即可。
 
    > **安全说明**：OAuth 授权页必须输入本机授权码，别人即使知道你的公网地址也无法自助授权；动态注册客户端各自持有独立密钥，`/token` 会校验客户端凭据 + PKCE；回调地址只允许 Gemini/Google HTTPS 或本机回环（127.0.0.1 / localhost），`/authorize` 与 `/approve` 会再次核对。全新安装默认 **只读** 权限；`run_cmd` 以当前系统用户身份执行、**没有 OS 沙箱**，高危审批只是模式匹配兜底，请在信任客户端时才调高权限。`data/` 已被 gitignore，请勿手动提交。
+
+### 常见问题（FAQ）
+
+- **需要 Gemini API Key 吗？** 不需要。走官方 Remote MCP + 你自己的 `gemini.google.com` 会话，不用 API Key、不用反代、不抠 Cookie。
+- **和 Google 官方有关系吗？** 没有，独立开源项目。
+- **必须开 9222 / CDP 吗？** 不用，浏览器操作全部由 Chrome 侧栏扩展完成，不需要调试端口和独立 Chrome Profile。
+- **安全吗？** 默认只读；OAuth 授权要填本机授权码；动态注册客户端独立密钥；回调地址白名单；高危命令需在侧栏确认并展示完整命令。`run_cmd` 以当前系统用户身份运行、**没有 OS 沙箱**，请只对你信任的客户端提高权限。
+- **支持哪些 MCP 客户端？** 任何支持 Streamable HTTP + OAuth 2.1 的客户端（Gemini Web 自定义连接器、Claude Code、Cursor 等），侧栏 UI 主要面向 Gemini Web。
+- **环境要求？** Node.js ≥ 20、Chrome（Manifest V3）、一个 HTTPS 隧道（Tailscale Funnel / Cloudflare Tunnel / 自建反代）；PDF 拼图可选装 Python 依赖。
 
 ## License & Disclaimer
 

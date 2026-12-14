@@ -1,0 +1,41 @@
+# GemSideMCP
+
+> Turn official Gemini Web (gemini.google.com) into a local coding, frontend dev & workspace agent via Chrome Side Panel + Remote MCP — zero npm deps, zero reverse proxy, zero CDP/9222.
+
+GemSideMCP combines a zero-dependency Node.js Remote MCP server (Streamable HTTP + OAuth 2.1 PKCE) with a Chrome Manifest V3 Side Panel extension. Users run the server locally, expose it through their own HTTPS tunnel (Tailscale Funnel / Cloudflare Tunnel / custom proxy), load the extension, and add the URL as a custom Remote MCP server in Gemini Web. No API key and no reverse proxy are required — it uses the official Gemini Web MCP connector and the user's own browser session.
+
+## Quick facts
+
+- Official protocol only: Gemini Web Remote MCP connector (OAuth 2.1 + PKCE). No API key, no cookie scraping, no reverse proxy, no CDP/9222 debugging port.
+- Requirements: Node.js >= 20, Chrome, an HTTPS tunnel. Optional Python packages (`pillow`, `pypdfium2`) for `preview_grid` PDF contact sheets.
+- Permission modes: read / write / full. `run_cmd` executes with the user's OS privileges and is not OS-sandboxed.
+- Security: local OAuth Approval PIN, per-client DCR secrets, redirect-URI allowlist, side-panel approval for high-risk commands with the full command displayed.
+- License: MIT. Independent project, not affiliated with Google.
+- Repository: https://github.com/TCYDev/gem-side-mcp
+
+## Tools (19)
+
+- Files & search: fs_read_batch, fs_write_batch, fs_edit_file, fs_manage, search_files
+- Execution: run_cmd (sync, background, inline Python/Node)
+- Multimodal & UI: push_image_to_gemini, harvest_gemini_images, capture_screenshot, preview_grid, show_in_panel, get_panel_state, open_file, sidecar_guide
+- Goals & wake: add_goal, update_goal, complete_goal, list_goals, wake_gemini
+
+## Key docs
+
+- README: https://github.com/TCYDev/gem-side-mcp#readme
+- AI install guide: https://github.com/TCYDev/gem-side-mcp/blob/main/INSTALL_BY_AI.md
+- Security policy: https://github.com/TCYDev/gem-side-mcp/blob/main/SECURITY.md
+- Changelog: https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md
+- Repository: https://github.com/TCYDev/gem-side-mcp
+
+## Quick start
+
+1. `node setup.mjs` — generates the Sidecar Token, OAuth Client ID / Secret and OAuth Approval PIN in `data/`.
+2. Expose port 8768 over HTTPS (e.g., `tailscale funnel 8768` or `cloudflared tunnel --url http://127.0.0.1:8768`).
+3. `node server/server.mjs`
+4. Load `extension/` as an unpacked Chrome extension; open the GemSideMCP Side Panel on `gemini.google.com` and paste the Sidecar Token.
+5. Add `<YOUR_HTTPS_URL>/mcp` as a custom Remote MCP server in Gemini Web (OAuth); enter the OAuth Approval PIN on the consent page.
+
+## Keywords
+
+Gemini MCP server, Gemini Web MCP, Gemini desktop alternative, Chrome side panel extension, Remote MCP, OAuth 2.1 PKCE, local workspace, AI coding agent, zero CDP, no API key

@@ -4,6 +4,19 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-15
+
+### Security
+- OAuth consent now requires the local **Approval PIN** (`data/auth_pin.txt`, printed by `setup.mjs`); dynamic client registration issues per-client secrets and validates redirect URIs (Gemini/Google HTTPS or loopback only); `/token` enforces client authentication + PKCE; authorization codes are bound to client + redirect; debug dumps removed.
+- Sidecar token moved out of URLs: `/api/*` uses the `x-gsc-token` / `Authorization: Bearer` header; SSE and inline preview iframes use 10-minute tickets; token comparison is constant-time.
+- High-risk approval cards show the **full command** (no 220-character truncation); one-time grants are fingerprinted from the full tool args; commands over 2000 characters require an explicit confirm checkbox; commands over 20000 characters are rejected.
+
+### Fixed
+- Fresh installs default to **Read-only** permission.
+- Inline `node_code` runs as CommonJS unless it uses top-level `import` / `export`.
+- Quota is fetched from the Gemini page context (content script), polls every 15 minutes, supports a manual refresh button, and content scripts are re-injected after extension reload.
+- Legacy refresh tokens remain valid after the OAuth hardening.
+
 ## [1.0.0] - 2026-12-14
 
 ### Added
