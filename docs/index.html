@@ -118,7 +118,10 @@ a{color:var(--accent)}
   <div class="card"><h3>多模态双向传输</h3><p>图片、视频、PDF、音频直接送进 Gemini 输入框；生成图一键回收到本地磁盘。<code>capture_screenshot</code>、<code>preview_grid</code> 拼图。</p></div>
   <div class="card"><h3>官方协议直连</h3><p>Streamable HTTP + OAuth 2.1 PKCE，通过你自己的 HTTPS 隧道（Tailscale Funnel / Cloudflare Tunnel）接入 Gemini Web 的 Remote MCP。</p></div>
   <div class="card"><h3>侧栏控制台</h3><p>5 小时 / 每周额度、3×3 快捷操作、工具日志、运行中、交付物、变更、目标；浅色/深色主题，中/英实时切换。</p></div>
-  <div class="card"><h3>本地网页预览</h3><p>工作区 HTML 与 <code>localhost</code> 开发服务器直接在侧栏内看到页面，支持源码/页面切换。</p></div>
+  <div class="card"><h3>双向推送：对话 ⇄ 侧栏</h3><p><code>show_in_panel</code> 把文件 / 网址推到侧栏；回复里的路径可点击直接预览；生成图零额度回存；侧栏把原图、完整 PDF、整段视频、音频、视频帧直传进 Gemini 输入框，或插路径 / 插网址 / 发消息；侧栏焦点可被模型读取。</p></div>
+  <div class="card"><h3>侧栏直接看文件</h3><p>图片、内置 PDF 阅读、视频 / 音频内嵌播放、Markdown / 源码文本预览、HTML 网页 / 源码切换、Office 文件一键定位 / 打开。</p></div>
+  <div class="card"><h3>目标与自动唤醒</h3><p>目标周期提醒 + <code>wake_text</code> 到点自动发消息；后台 <code>run_cmd</code> 跑完 <code>wake_on_done</code> 唤醒；延迟审批放行后自动唤醒重跑；侧栏关着由扩展后台每分钟轮询提醒。</p></div>
+  <div class="card"><h3>本地前端边写边看</h3><p>让 Gemini 在工作区写 HTML / CSS / JS，侧栏直接预览（网页 / 源码切换、刷新），或把 Web 栏指向 <code>localhost</code> 开发服务器，改完即看。</p></div>
 </div>
 
 <h2 id="why">为什么是 GemSideMCP</h2>

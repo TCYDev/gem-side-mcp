@@ -58,6 +58,43 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
   - **MCP**: `Call MCP` (insert `@GemSideMCP`), `Retry @` (auto-prepend `@` and resend last prompt if MCP drops), `Open Dir`
 - **Resizable, Collapsible Bottom Dock**: 5 live-badged tabs — **Tools** (click to expand full args/output), **Active Jobs**, **Outputs**, **Diffs**, and **Goals** — plus automatic dropped-MCP detection.
 
+### 5. Two-Way Interaction, Live Previews & Workbench
+
+**Chat → Side Panel**
+- **Push deliverables to the panel**: `show_in_panel` sends files, folders or a localhost URL straight into the Side Panel (images / PDF / video / text open immediately; Office shows Locate/Open). Rapid pushes become numbered chips you can switch between; reopening the panel replays the last push (within 3 minutes).
+- **Clickable path tokens**: paths in Gemini's reply are clickable — click opens the item in the panel, Ctrl+click reveals it in the file manager, Alt+click opens it with the OS default app.
+- **Panel state for the model**: the panel reports what you're viewing (directory / file / kind) to the bridge; `get_panel_state` lets Gemini read the current view, permission mode, active jobs and pending approvals.
+- **Zero-token harvest**: save generated images from the chat straight to the workspace (`harvest_gemini_images` / "Save Img"), listed under **Outputs**.
+- **Live file watcher**: every write / edit / delete creates a Checkpoint in the **Changes** tab with red/green diff and one-click Undo.
+
+**Side Panel → Chat**
+- **Push anything into Gemini's composer**: from the file list's row send button or the preview toolbar — images, full PDFs, **full videos (≤100MB, 3MB chunks)**, audio, or the **current video frame** (with timestamp). Large files also offer "Path Only" to insert a relative path instead.
+- **Insert path / URL / @GemSideMCP** into the composer (`insertPathToChat`, "Insert Path" / "Insert URL"), or send a message directly (`send-text`).
+- **3×3 control deck**: Pack & New (project handoff + open a new chat + send), Handoff, New Chat, Copy Reply, Save Img, Copy Code, Call MCP, Retry @, Open Dir.
+- **Goals & wake**: goal reminders can auto-send `wake_text` (panel open via SSE, panel closed via background alarm); background job completion can wake the chat too.
+
+**Built-in side panel viewers**
+- **Images**: inline; **PDF**: built-in PDF viewer (iframe); **Video**: inline player (≤200MB, bigger files use "Open"); **Audio**: play in panel + send to chat.
+- **Text / Markdown / source code**: fast preview (up to 20k chars, 5MB cap) with Locate / Open.
+- **HTML**: Page ↔ Source toggle, refresh, open in new tab.
+- **Office (docx / xlsx / pptx)**: Locate / Open (and `search_files` extracts .docx / .xlsx text).
+- **Local frontend dev loop**: build/edit an `.html` / CSS / JS frontend with Gemini in the workspace, preview it in the panel (Page/Source), or point the **Web** bar at a `localhost` dev server (refresh + insert URL). Edit → preview → fix, all inside the panel.
+
+**Workbench & session helpers**
+- Resizable, collapsible bottom dock with live badges: **Tools** (expandable args/result), **Active Jobs** (tail + kill), **Outputs** (click to preview), **Changes** (diff + Undo), **Goals**.
+- **Dropped-MCP detection**: detects when the connector is forgotten and offers "Retry @" (auto-prepends `@GemSideMCP` and resends the last prompt) or inserts `@GemSideMCP`.
+- **Conversation health**: per-conversation turns/characters ledger (calibratable) plus quota burn-rate ETA; **Quota**: 5-hour & weekly usage from same-origin `/usage` (15-min polling + manual refresh).
+- **Permissions & approvals**: read / write / full switch, high-risk approval banner, approval gate toggle; light/dark theme and EN/ZH live switch.
+
+### 6. Goals, Reminders & Auto-Wake
+
+- **Goals instead of a to-do list**: `add_goal` creates a goal with `every` (e.g. "30m", "1h"), optional `wake_text` and periodic reminders until `complete_goal`; `update_goal` / `list_goals` manage them. The panel's **Goals** tab shows elapsed time, interval, next reminder and wake text/status.
+- **Wake on reminder**: when a goal fires with `wake_text`, the message is sent to the current Gemini conversation — panel open via SSE (content script), panel closed via the extension's background alarm polling `/api/reminders` every minute (system notification + send). Wakes trigger a reply and consume quota.
+- **Wake on job completion**: background `run_cmd` supports `wake_on_done` + `wake_text`; when the job finishes, the chat is woken automatically so Gemini can continue without you polling.
+- **Wake after delayed approval**: if you click "Allow" after the 18s fast path already returned `pending_approval`, the server issues a 5-minute one-time grant and wakes the chat to re-run the blocked command.
+- **`wake_gemini` / direct send**: sends an immediate message to the current Gemini tab (no debug port) — used for manual nudges and the automation above.
+- **Handoff / Pack & New**: builds a project handoff (workspace, permission, panel focus, goals, artifacts, checkpoints, recent jobs, conversation summary) and injects it as the first message of a new chat.
+
 ### Complete MCP Toolset
 | Category | Tools |
 | :--- | :--- |
@@ -71,7 +108,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 - **Official protocol, not browser automation**: uses Gemini Web's native Remote MCP connector (Streamable HTTP + OAuth 2.1 PKCE) over your own HTTPS tunnel — no API key, no reverse-proxy/cookie scraping, no CDP/9222.
 - **Change safety, not just writes**: every file write/edit/delete creates a Checkpoint; inspect red/green diffs and revert any change in one click.
 - **Security by design**: local OAuth Approval PIN, per-client secrets for dynamic registration, redirect-URI allowlist, Sidecar Token only in request headers (short-lived tickets for SSE/preview), and a high-risk approval card that shows the **full** command (explicit confirm over 2000 chars, hard reject over 20000).
-- **A real workbench, not a chat wrapper**: Side Panel with file tree & previews, tool log, active jobs, outputs, diffs, goals, quota widget, light/dark themes, EN/ZH i18n and inline localhost preview.
+- **Two-way, not one-way**: Gemini pushes deliverables into the panel (`show_in_panel`, clickable paths, focus reporting), and the panel pushes images / PDFs / full videos / audio / frames into Gemini's composer — plus built-in viewers for images, PDF, video, audio, text, HTML and Office files, and an edit→preview loop for local frontends.
 
 ## Quick Start (Step-by-Step)
 
@@ -167,6 +204,43 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
      - **内容**：`复制回复`、`保存新图`（零额度）、`复制代码`
      - **协作**：`调用 MCP`、`补 @ 重发`（掉工具一键救场）、`打开目录`
    - 底部可拖拽调高、可一键折叠的 5 面板（`工具` 可展开完整参数与返回、`运行中`、`交付`、`变更`、`目标`）+ 掉 MCP 自动检测提醒。
+
+### 5. 双向互动、侧栏预览与工作台
+
+**对话 → 侧栏**
+- `show_in_panel` 把文件、目录或 localhost 网址直接推到侧栏：图片 / PDF / 视频 / 文本立即预览，Office 显示定位 / 打开；连续推送会变成可切换的编号标签；重新打开侧栏会回放最近一次推送（3 分钟内）。
+- 对话回复里的路径**可点击**：点击 → 侧栏预览；Ctrl+点击 → 在资源管理器定位；Alt+点击 → 用系统默认程序打开。
+- 侧栏把当前浏览的目录 / 文件 / 类型上报给桥，`get_panel_state` 让 Gemini 能读到你正在看什么、当前权限、运行中的任务和待审批项。
+- `harvest_gemini_images` / 「保存新图」把生成图零额度存回工作区，进入「交付」列表。
+- 文件一有写入，「变更」实时刷新；每次写入 / 改写 / 删除都有 Checkpoint，可看红绿 Diff 一键撤回。
+
+**侧栏 → 对话**
+- 文件列表行内发送按钮或预览工具栏一键把**原图**、**完整 PDF**、**整段视频（≤100MB，3MB 分片）**、**音频**、**视频当前帧（带时间戳）**直传进 Gemini 输入框；大文件还可选「仅插路径」。
+- 「插路径」「插网址」「调用 MCP」把相对路径 / URL / `@GemSideMCP` 插入输入框；也可以用 `send-text` 直接替你发消息。
+- 3×3 控制台：`交接新开`（打包上下文 + 新对话 + 发送）、`生成交接`、`新建对话`、`复制回复`、`保存新图`、`复制代码`、`调用 MCP`、`补 @ 重发`、`打开目录`。
+- 目标提醒可自动发 `wake_text`（侧栏开着走 SSE，关着走后台定时）；后台任务结束也能自动唤醒对话。
+
+**侧栏内置查看器**
+- **图片**内嵌；**PDF** 内置阅读器（iframe）；**视频**内嵌播放（≤200MB，超大用「打开」）；**音频**可播放并发送到对话。
+- **文本 / Markdown / 源码**快速预览（最多 20k 字符、5MB），带定位 / 打开。
+- **HTML**：网页 / 源码一键切换、刷新、新标签页打开。
+- **Office（docx / xlsx / pptx）**：定位 / 打开；`search_files` 还能抽取 .docx / .xlsx 文本。
+- **本地前端边写边看**：让 Gemini 在工作区创建 / 修改 `.html` + CSS / JS，侧栏直接预览（可看源码、可刷新）；也可以把 **Web** 栏指向 `localhost` 开发服务器。改 → 看 → 再改，全程不用切窗口。
+
+**工作台与会话辅助**
+- 底部可拖拽 / 可折叠 5 面板：**工具**（展开参数与返回）、**运行中**（日志尾 + 终止）、**交付**（点击预览）、**变更**（Diff + 撤回）、**目标**。
+- **掉 MCP 检测**：识别「连接器被忘掉」并给出「补 @ 重发上一句」或插入 `@GemSideMCP`。
+- **对话健康度**：按对话累计轮数 / 字数（可校准）+ 5h 额度消耗速率预计用尽时间；**额度**由内容脚本同源读取 `/usage`（15 分钟轮询 + 手动刷新）。
+- 权限三档切换、高危审批横幅、审批门开关；浅色 / 深色主题、中 / 英实时切换。
+
+### 6. 目标、提醒与自动唤醒
+
+- **用「目标」代替待办清单**：`add_goal` 可设周期 `every`（如 30m / 1h）和可选 `wake_text`，到点周期性提醒直到 `complete_goal`；`update_goal` / `list_goals` 管理。侧栏「目标」面板显示已进行时长、周期、下次提醒、唤醒内容/状态。
+- **到点自动唤醒**：带 `wake_text` 的目标触发时自动给当前 Gemini 对话发消息——侧栏开着走 SSE（内容脚本发送）；侧栏关着由扩展后台每分钟轮询 `/api/reminders`（系统通知 + 内容脚本发送）。唤醒会带动一轮回复、消耗额度。
+- **运行结束唤醒**：后台 `run_cmd` 支持 `wake_on_done` + `wake_text`，命令跑完自动唤醒对话让 Gemini 继续处理。
+- **延迟审批后唤醒**：若在 18 秒快速通道返回 `pending_approval` 之后才点「允许执行」，服务端颁发 5 分钟一次性放行凭证并自动唤醒对话重跑被拦截的命令。
+- **`wake_gemini` / 直接发送**：无需调试端口，立即向当前 Gemini 标签页发送一条消息；手动催办和上面的自动唤醒都走它。
+- **交接（Handoff / Pack & New）**：把工作区、权限、侧栏焦点、目标、交付物、检查点、最近后台任务、最近对话打包成新对话的第一段消息。
 
 ### 差异化亮点
 

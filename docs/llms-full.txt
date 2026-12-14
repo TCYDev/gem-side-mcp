@@ -116,10 +116,31 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 - `list_goals` — list goals with status and next reminder.
 - `wake_gemini` — send a message to the current Gemini conversation immediately (requires the Side Panel open; no debugging port).
 
+## Two-way interaction (chat ⇄ side panel)
+
+- Chat → panel: `show_in_panel(path|dir|url)` opens files/folders/localhost in the panel (images/PDF/video/text inline; Office Locate/Open); rapid pushes become numbered chips; last 3 minutes of pushes replay on panel open.
+- Clickable path tokens: paths in Gemini's reply open in the panel on click, Ctrl+click reveals in the file manager, Alt+click opens with the OS app.
+- Focus reporting: the panel posts its current directory/file/kind to `/api/panel/focus`; `get_panel_state` returns focus, permission mode, active jobs and pending approvals to the model.
+- Panel → chat: push original images, full PDFs, full videos (≤100MB, 3MB chunks), audio, or the current video frame; "Path Only"; insert relative path / URL / @GemSideMCP; send a message; Copy Reply / Copy Code.
+- Generated images: `harvest_gemini_images` / "Save Img" saves the latest generated image(s) to the workspace with zero tokens; listed under Outputs.
+- Local web preview: workspace `.html` with Page/Source toggle + refresh + open in new tab; localhost/127.0.0.1 dev server inline preview.
+- Built-in viewers: image, PDF, video (≤200MB inline), audio, text/Markdown/source (≤20k chars/5MB), HTML, Office (Locate/Open); `search_files` extracts .docx/.xlsx text.
+- Workbench: resizable collapsible dock (Tools, Active Jobs, Outputs, Changes, Goals); dropped-MCP detection + "Retry @" (auto-prepend @GemSideMCP and resend last prompt); conversation health ledger; quota & burn-rate ETA; permission switch; approval banner.
+
+## Goals, reminders & auto-wake
+
+- `add_goal(title, note, every, wake_text)`, `update_goal`, `complete_goal`, `list_goals`; the panel Goals tab shows elapsed time, interval, next reminder, wake text/status.
+- Goal reminder with `wake_text` → message sent to the current Gemini tab: panel open via SSE (content script), panel closed via the extension background alarm polling `/api/reminders` (1-minute) plus a system notification.
+- Background `run_cmd` completion: `wake_on_done` + `wake_text` wakes the chat when the job finishes.
+- Delayed high-risk approval: allowing after the 18s fast path returned `pending_approval` issues a 5-minute one-time grant and wakes the chat to re-run the command.
+- `wake_gemini` sends an immediate message via the extension (no CDP).
+- Handoff / "Pack & New": workspace, permission, focus, goals, artifacts, checkpoints, recent jobs, conversation summary injected into a new chat.
+
 ## Extension features
 
 - Light/dark theme, live English/Chinese switching.
-- Side Panel file tree + previews (images, PDF, video, text, Office).
+- Side Panel file tree + previews (images, PDF, video, audio, text/Markdown/source, HTML page/source, Office locate/open).
+- Push/pull between panel and chat: push images/PDF/video/audio/frames to the composer, insert path/URL/@GemSideMCP, push deliverables from chat via show_in_panel; clickable path tokens; focus reporting.
 - Quota widget: 5-hour & weekly Gemini usage fetched same-origin from the page content script; 15-minute polling + manual refresh button.
 - Quick actions: Pack & New, Handoff, New Chat, Copy Reply, Save Img, Copy Code, Call MCP, Retry @, Open Dir.
 - Bottom dock: Tools (expandable args/output), Active Jobs, Outputs, Changes (checkpoint diff/undo), Goals.

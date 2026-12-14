@@ -117,7 +117,10 @@ a{color:var(--accent)}
   <div class="card"><h3>Multimodal bridge</h3><p>Send local images, videos, PDFs and audio straight into Gemini's composer; harvest generated images back to disk. <code>capture_screenshot</code> and <code>preview_grid</code> contact sheets included.</p></div>
   <div class="card"><h3>Official protocol only</h3><p>Streamable HTTP + OAuth 2.1 PKCE. Connect through your own HTTPS tunnel (Tailscale Funnel / Cloudflare Tunnel) to Gemini Web's custom Remote MCP connector.</p></div>
   <div class="card"><h3>Side panel control deck</h3><p>5-hour &amp; weekly quota, 3×3 quick actions, tool log, active jobs, outputs, changes, goals; light/dark theme and live English/Chinese switching.</p></div>
-  <div class="card"><h3>Inline local web preview</h3><p>Preview workspace <code>.html</code> files and <code>localhost</code> dev servers inside the Side Panel, with a Source/Page toggle.</p></div>
+  <div class="card"><h3>Two-way: chat ⇄ side panel</h3><p><code>show_in_panel</code> pushes files/URLs into the panel; clickable path tokens open previews; generated images are saved back; the panel pushes original images, full PDFs, full videos, audio and video frames into Gemini's composer, or inserts paths / URLs / messages; the model can read the panel's focus state.</p></div>
+  <div class="card"><h3>Open files in the panel</h3><p>Images, built-in PDF reader, inline video / audio playback, Markdown &amp; source text preview, HTML page/source toggle, Office locate/open.</p></div>
+  <div class="card"><h3>Goals &amp; auto-wake</h3><p>Goal reminders with <code>wake_text</code> auto-send to the chat; background <code>run_cmd</code> wakes on completion (<code>wake_on_done</code>); delayed approvals wake the chat to re-run; panel-closed wake uses the background alarm.</p></div>
+  <div class="card"><h3>Local frontend dev loop</h3><p>Let Gemini write HTML/CSS/JS in the workspace and preview it in the panel (Page/Source toggle, refresh), or point the Web bar at a <code>localhost</code> dev server — edit, see, fix.</p></div>
 </div>
 
 <h2 id="why">Why GemSideMCP</h2>

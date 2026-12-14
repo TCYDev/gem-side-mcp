@@ -6,7 +6,10 @@ GemSideMCP combines a zero-dependency Node.js Remote MCP server (Streamable HTTP
 
 ## Quick facts
 
-- Official protocol only: Gemini Web Remote MCP connector (OAuth 2.1 + PKCE). No API key, no cookie scraping, no reverse proxy, no CDP/9222 debugging port.
+- Official protocol only: Gemini Web Remote MCP connector (OAuth 2.1 + PKCE). No API key, no cookie scraping, no reverse proxy to Gemini's web API, no CDP/9222 debugging port.
+- Two-way workflow: chat -> side panel (show_in_panel, clickable path tokens, focus reporting via get_panel_state) and side panel -> chat (images, full PDFs, full videos <=100MB, audio, video frames, insert path/URL/@GemSideMCP, send text).
+- Built-in side panel viewers: images, PDF reader, video/audio playback, Markdown/source text, HTML page/source toggle, Office locate/open, localhost & workspace HTML preview.
+- Goals & auto-wake: add_goal/update_goal/complete_goal/list_goals with wake_text; reminders auto-send to the chat; background run_cmd wake_on_done; delayed approvals wake the chat; handoff/Pack & New for continuation.
 - Requirements: Node.js >= 20, Chrome, an HTTPS tunnel. Optional Python packages (`pillow`, `pypdfium2`) for `preview_grid` PDF contact sheets.
 - Permission modes: read / write / full. `run_cmd` executes with the user's OS privileges and is not OS-sandboxed.
 - Security: local OAuth Approval PIN, per-client DCR secrets, redirect-URI allowlist, side-panel approval for high-risk commands with the full command displayed.
