@@ -136,6 +136,7 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 - **CDP/9222 needed?** No. Browser actions use the extension's RPC bridge.
 - **Is my machine exposed?** Only via `/mcp` (OAuth-protected) on the tunnel. OAuth consent requires the local Approval PIN. Sidecar APIs are local and require the Sidecar Token. Default permission is read-only.
 - **Is run_cmd sandboxed?** No — it runs with the user's privileges. Use read-only mode or run the bridge under a separate OS account/VM for real isolation.
+- **What does "zero reverse proxy" mean?** No reverse proxy to Gemini's web API and no cookie scraping. A public HTTPS ingress is still required to expose the local bridge (Tailscale Funnel, Cloudflare Tunnel, or Caddy/Nginx).
 - **Other MCP clients?** Any Streamable HTTP + OAuth 2.1 client works.
 
 ## How to cite / discover

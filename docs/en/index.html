@@ -160,10 +160,11 @@ node server/server.mjs
 
 <h2 id="faq">FAQ</h2>
 <details open><summary>Do I need a Gemini API key?</summary><p>No. GemSideMCP works through Gemini's official Remote MCP connector and your own <code>gemini.google.com</code> session — no API key, no reverse proxy, no cookie scraping.</p></details>
+<details><summary>What does "zero reverse proxy" mean?</summary><p>GemSideMCP does not reverse-proxy Gemini's web API or scrape cookies — Gemini reaches the local bridge through its official MCP connector. Exposing the bridge over HTTPS still needs an ingress: Tailscale Funnel, Cloudflare Tunnel, or Caddy / Nginx.</p></details>
 <details><summary>Does it require CDP or a 9222 debugging port?</summary><p>No. All browser interactions are performed by the Chrome Side Panel extension; no debug port or dedicated Chrome profile is needed.</p></details>
 <details><summary>Is it safe to expose through a tunnel?</summary><p>Defaults to Read-only; OAuth consent requires a local Approval PIN; dynamic clients get per-client secrets; redirect URIs are allowlisted; high-risk commands require Side Panel approval showing the full command. Note that <code>run_cmd</code> executes with your OS privileges and is not an OS sandbox — only raise permissions for clients you trust.</p></details>
 <details><summary>Which MCP clients does it work with?</summary><p>Any client supporting Streamable HTTP + OAuth 2.1 (Gemini Web custom MCP connectors, Claude Code, Cursor, …). The Side Panel UI is tailored for Gemini Web.</p></details>
-<details><summary>What are the requirements?</summary><p>Node.js ≥ 20, Chrome (Manifest V3), an HTTPS tunnel, and optionally Python + <code>requirements-optional.txt</code> for PDF contact sheets via <code>preview_grid</code>.</p></details>
+<details><summary>What are the requirements?</summary><p>Node.js ≥ 20, Chrome (Manifest V3), an HTTPS ingress for the local bridge (Tailscale Funnel, Cloudflare Tunnel, or Caddy/Nginx), and optionally Python + <code>requirements-optional.txt</code> for PDF contact sheets via <code>preview_grid</code>.</p></details>
 
 <footer>
   GemSideMCP · <a href="https://github.com/TCYDev/gem-side-mcp">github.com/TCYDev/gem-side-mcp</a> · MIT License · independent open-source project, not affiliated with Google.

@@ -138,7 +138,9 @@ MCP_PUBLIC_URL=https://mcp.example.com
 
 ---
 
-## Option C — 其他反代
+## Option C — 其他 HTTPS 入口（Caddy / Nginx / ngrok / frp）
+
+> 这里的 Caddy / Nginx 只是把**本机桥**暴露成 HTTPS 的入口，和项目宣传的「零反代」不矛盾——「零反代」指不反代 Gemini 网页接口、不抠 Cookie。
 
 Caddy / Nginx / ngrok / frp 都行，要求：
 
