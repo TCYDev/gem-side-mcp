@@ -30,7 +30,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 ## Architecture & Security Boundary
 
-- **Official Protocol Only**: Connects to `gemini.google.com` via Gemini's native Remote MCP (OAuth 2.1 + PKCE) over your own HTTPS tunnel (Tailscale Funnel, Cloudflare Tunnel, or custom reverse proxy).
+- **Official Protocol Only**: Connects to `gemini.google.com` via Gemini's native Remote MCP (OAuth 2.1 + PKCE) over your own HTTPS tunnel (Tailscale Funnel, Cloudflare Tunnel, or a Caddy/Nginx HTTPS ingress).
 - **100% Zero CDP / Zero `9222`**: All browser interactions (file/video uploads, image harvesting, tab screenshots, auto-wake) run through standard Chrome Extension RPC — no debug flags, no dedicated Chrome profile.
 - **Strict Permission Scope**: Extension `host_permissions` are locked strictly to `https://gemini.google.com/*` and `http://127.0.0.1/*`. It never touches third-party websites or external cookies.
 - **Workspace Sandbox & 3-Level Permissions**: File access and command execution are locked to the active workspace directory with live switching between **Read-only**, **Workspace**, and **Full** modes.
@@ -130,7 +130,9 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 **Is it safe to expose through a tunnel?** Defaults to Read-only; OAuth consent requires a local Approval PIN; dynamic clients get per-client secrets; redirect URIs are allowlisted; high-risk commands require side-panel approval with the full command shown. `run_cmd` runs with your OS privileges and is **not** an OS sandbox — only raise permissions for clients you trust.
 
-**What are the requirements?** Node.js >= 20, Chrome (Manifest V3), an HTTPS tunnel (Tailscale Funnel, Cloudflare Tunnel, Caddy/Nginx, …), and optionally Python + `requirements-optional.txt` for `preview_grid` PDF contact sheets.
+**What are the requirements?** Node.js >= 20, Chrome (Manifest V3), an HTTPS ingress for the local bridge (Tailscale Funnel, Cloudflare Tunnel, or your own Caddy/Nginx tunnel), and optionally Python + `requirements-optional.txt` for `preview_grid` PDF contact sheets.
+
+**What does "zero reverse proxy" mean?** It means GemSideMCP does not reverse-proxy Gemini's web API or scrape cookies — Gemini reaches the local bridge through its official MCP connector. Exposing the local bridge over HTTPS still needs a tunnel (Tailscale Funnel, Cloudflare Tunnel, Caddy/Nginx, …).
 
 ---
 
@@ -195,7 +197,8 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 - **必须开 9222 / CDP 吗？** 不用，浏览器操作全部由 Chrome 侧栏扩展完成，不需要调试端口和独立 Chrome Profile。
 - **安全吗？** 默认只读；OAuth 授权要填本机授权码；动态注册客户端独立密钥；回调地址白名单；高危命令需在侧栏确认并展示完整命令。`run_cmd` 以当前系统用户身份运行、**没有 OS 沙箱**，请只对你信任的客户端提高权限。
 - **支持哪些 MCP 客户端？** 任何支持 Streamable HTTP + OAuth 2.1 的客户端（Gemini Web 自定义连接器、Claude Code、Cursor 等），侧栏 UI 主要面向 Gemini Web。
-- **环境要求？** Node.js ≥ 20、Chrome（Manifest V3）、一个 HTTPS 隧道（Tailscale Funnel / Cloudflare Tunnel / 自建反代）；PDF 拼图可选装 Python 依赖。
+- **环境要求？** Node.js ≥ 20、Chrome（Manifest V3）、一个把本机桥暴露成 HTTPS 的公网入口（Tailscale Funnel / Cloudflare Tunnel，或 Caddy、Nginx 等隧道）；PDF 拼图可选装 Python 依赖。
+- **「零反代」是什么意思？** 指不反代 Gemini 网页接口、不抠 Cookie（Gemini 通过官方 MCP 连接器连本机桥）；把本机桥暴露给 Gemini Web 仍然需要一个 HTTPS 入口——Tailscale Funnel、Cloudflare Tunnel 或 Caddy / Nginx 都可以。
 
 ## License & Disclaimer
 
