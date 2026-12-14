@@ -1389,7 +1389,14 @@ async function handleRpc(msg) {
       assertToolAllowed(name);
       const risk = approvalGate.detectHighRisk(name, args, WORKSPACE);
       if (risk) {
-        const apr = await approvalGate.requestApproval({ tool: name, reason: risk.reason, summary: risk.summary });
+        if (risk.reject) throw new Error(risk.reject);
+        const apr = await approvalGate.requestApproval({
+          tool: name,
+          reason: risk.reason,
+          summary: risk.summary,
+          fpSource: JSON.stringify(args || {}),
+          requireConfirm: risk.requireConfirm === true,
+        });
         if (apr.status === 'pending') {
           const pendingRes = ok({
             pending_approval: true,
@@ -2013,9 +2020,9 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/api/approvals/decide' && req.method === 'POST') {
         let obj = {}; try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
-        const r = approvalGate.decide(String(obj.id || ''), String(obj.decision || 'deny'));
+        const r = approvalGate.decide(String(obj.id || ''), String(obj.decision || 'deny'), obj.confirmReviewed === true);
         sidecarCors(res);
-        return send(res, r.ok ? 200 : 404, r);
+        return send(res, r.ok ? 200 : (r.code === 'confirm_required' ? 428 : 404), r);
       }
       if (p === '/api/approvals/config' && req.method === 'POST') {
         let obj = {}; try { obj = JSON.parse((await readBody()) || '{}'); } catch {}

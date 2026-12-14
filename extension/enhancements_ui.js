@@ -735,28 +735,55 @@
     for (const item of approvalsCache) {
       const card = document.createElement('div');
       card.className = 'apr-card';
+      const full = String(item.summary || '');
+      const longText = full.length > 800 || item.requireConfirm;
       card.innerHTML =
         `<div class="apr-title"><span>⚠ 高危拦截：${esc(item.reason)}</span><span>${esc(item.tool)}</span></div>` +
-        `<div class="apr-sum"></div>` +
+        `<div class="apr-meta">共 ${full.length} 字符${item.requireConfirm ? ' · 超过 2000 字符，需展开核对后确认' : ''}</div>` +
+        `<pre class="apr-sum${longText ? ' collapsed' : ''}"></pre>` +
+        (longText ? `<button class="btn apr-expand">展开完整命令</button>` : '') +
+        (item.requireConfirm ? `<label class="apr-confirm"><input type="checkbox" class="apr-ok" disabled> 我已查看完整命令并确认执行</label>` : '') +
         `<div class="apr-btns">` +
           `<button class="btn apr-allow">允许执行</button>` +
           `<button class="btn apr-deny">拒绝</button>` +
         `</div>`;
-      card.querySelector('.apr-sum').textContent = item.summary || '';
-      card.querySelector('.apr-allow').onclick = () => decideApproval(item.id, 'allow');
+      const sumEl = card.querySelector('.apr-sum');
+      sumEl.textContent = full; // 完整命令，不截断
+      const allowBtn = card.querySelector('.apr-allow');
+      const chk = card.querySelector('.apr-ok');
+      const expandBtn = card.querySelector('.apr-expand');
+      let expanded = !longText;
+      if (chk) {
+        allowBtn.disabled = true;
+        chk.onchange = () => { allowBtn.disabled = !chk.checked; };
+      }
+      if (expandBtn) {
+        expandBtn.onclick = () => {
+          expanded = !expanded;
+          sumEl.classList.toggle('collapsed', !expanded);
+          expandBtn.textContent = expanded ? '收起' : '展开完整命令';
+          if (chk && expanded) chk.disabled = false;
+        };
+      }
+      allowBtn.onclick = () => decideApproval(item.id, 'allow', chk ? chk.checked : false);
       card.querySelector('.apr-deny').onclick = () => decideApproval(item.id, 'deny');
       aprBanner.appendChild(card);
     }
   }
 
-  async function decideApproval(id, decision) {
+  async function decideApproval(id, decision, confirmReviewed = false) {
     try {
       const r = await fetch(`${API}/approvals/decide`, {
         method: 'POST',
         headers: authHeaders({ 'content-type': 'application/json' }),
-        body: JSON.stringify({ id, decision }),
+        body: JSON.stringify({ id, decision, confirmReviewed: !!confirmReviewed }),
       });
       const d = await r.json().catch(() => ({}));
+      if (!r.ok || d.ok === false) {
+        msg('审批未生效：' + (d.error || ('HTTP ' + r.status)));
+        loadApprovals();
+        return;
+      }
       if (decision === 'allow' && d?.mode === 'delayed' && d?.wakeText) {
         const wr = await sendToGeminiTab({ type: 'gsc-send-text', text: d.wakeText });
         msg(wr?.ok ? '已允许执行，并已自动唤醒对话继续' : ('已允许执行（自动唤醒失败：' + (wr?.error || '') + '）'));

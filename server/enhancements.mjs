@@ -495,8 +495,11 @@ const HIGH_RISK_PATTERNS = [
   { re: /\b(fs\.rmSync|fsp\.rm|fs\.unlinkSync)\b/i, reason: 'Node.js 删除文件/目录操作' },
 ];
 
-function makeFingerprint(tool, summary) {
-  return createHash('sha256').update(`${tool}\0${String(summary || '').trim()}`).digest('hex').slice(0, 16);
+const CONFIRM_APPROVAL_CODE = 2000;
+const MAX_APPROVAL_CODE = 20000;
+
+function makeFingerprint(tool, source) {
+  return createHash('sha256').update(`${tool}\0${String(source || '').trim()}`).digest('hex').slice(0, 16);
 }
 
 export function createApprovalGate({ baseDir, pushEvent, getPanelClients, onDelayedAllow }) {
@@ -523,7 +526,20 @@ export function createApprovalGate({ baseDir, pushEvent, getPanelClients, onDela
       const code = [args?.cmd, args?.python_code, args?.node_code].filter(Boolean).join('\n');
       for (const p of HIGH_RISK_PATTERNS) {
         if (p.re.test(code)) {
-          return { reason: p.reason, summary: code.trim().slice(0, 220) };
+          const full = code.trim();
+          if (full.length > MAX_APPROVAL_CODE) {
+            return {
+              reason: p.reason,
+              summary: '',
+              reject: `命令过长（${full.length} 字符，审批上限 ${MAX_APPROVAL_CODE}），无法安全展示完整内容，已拒绝执行。请拆分命令，或先把脚本写入工作区文件再执行。`,
+            };
+          }
+          return {
+            reason: p.reason,
+            summary: full,
+            summaryLen: full.length,
+            requireConfirm: full.length > CONFIRM_APPROVAL_CODE,
+          };
         }
       }
       if (args?.cwd && workspace) {
@@ -553,8 +569,8 @@ export function createApprovalGate({ baseDir, pushEvent, getPanelClients, onDela
     return null;
   }
 
-  function consumeGrant(tool, summary) {
-    const fp = makeFingerprint(tool, summary);
+  function consumeGrant(tool, fpSource) {
+    const fp = makeFingerprint(tool, fpSource);
     const g = grants.get(fp);
     if (!g) return false;
     grants.delete(fp);
@@ -571,14 +587,17 @@ export function createApprovalGate({ baseDir, pushEvent, getPanelClients, onDela
       tool: p.tool,
       reason: p.reason,
       summary: p.summary,
+      summaryLen: p.summaryLen ?? String(p.summary || '').length,
+      requireConfirm: !!p.requireConfirm,
       createdAt: p.createdAt,
       expiresAt: p.expiresAt,
     }));
   }
 
-  function requestApproval({ tool, reason, summary, fastWaitMs = 18000, ticketTtlMs = 600000 }) {
+  function requestApproval({ tool, reason, summary, fpSource, requireConfirm = false, fastWaitMs = 18000, ticketTtlMs = 600000 }) {
+    const fpSourceSafe = fpSource ?? summary;
     // 若用户之前已点击过允许并颁发了一次性放行凭证，直接放行
-    if (consumeGrant(tool, summary)) {
+    if (consumeGrant(tool, fpSourceSafe)) {
       return Promise.resolve({ status: 'allowed', via: 'grant' });
     }
     if ((getPanelClients?.() || 0) <= 0) {
@@ -590,7 +609,7 @@ export function createApprovalGate({ baseDir, pushEvent, getPanelClients, onDela
       });
     }
     const id = 'apr_' + randomUUID().slice(0, 8);
-    const fp = makeFingerprint(tool, summary);
+    const fp = makeFingerprint(tool, fpSourceSafe);
     const now = Date.now();
     const item = {
       id,
@@ -598,6 +617,8 @@ export function createApprovalGate({ baseDir, pushEvent, getPanelClients, onDela
       tool,
       reason,
       summary,
+      summaryLen: String(summary || '').length,
+      requireConfirm: !!requireConfirm,
       createdAt: new Date(now).toISOString(),
       expiresAt: new Date(now + ticketTtlMs).toISOString(),
       fastResolved: false,
@@ -613,7 +634,7 @@ export function createApprovalGate({ baseDir, pushEvent, getPanelClients, onDela
     pending.set(id, item);
     pushEvent?.('approval', {
       action: 'request',
-      item: { id, tool, reason, summary, createdAt: item.createdAt, expiresAt: item.expiresAt },
+      item: { id, tool, reason, summary, summaryLen: item.summaryLen, requireConfirm: item.requireConfirm, createdAt: item.createdAt, expiresAt: item.expiresAt },
     });
 
     return new Promise((resolve) => {
@@ -629,12 +650,15 @@ export function createApprovalGate({ baseDir, pushEvent, getPanelClients, onDela
     });
   }
 
-  function decide(id, decision) {
+  function decide(id, decision, confirmReviewed) {
     const item = pending.get(id);
     if (!item) return { ok: false, error: '审批单不存在或已过期' };
+    const allow = decision === 'allow' || decision === true;
+    if (allow && item.requireConfirm && !confirmReviewed) {
+      return { ok: false, code: 'confirm_required', error: '该命令超过 2000 字符，请先展开查看完整命令并勾选确认后再允许' };
+    }
     clearTimeout(item.ttlTimer);
     pending.delete(id);
-    const allow = decision === 'allow' || decision === true;
     pushEvent?.('approval', { action: allow ? 'allowed' : 'denied', id });
 
     if (!item.fastResolved && item.fastResolve) {
