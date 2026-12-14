@@ -28,7 +28,7 @@ node setup.mjs \
   --non-interactive --json
 ```
 
-Capture `token`, `mcp_url`, `health_url`, and `extension_dir` from the JSON output.
+Capture `token`, `oauth_approval_pin`, `mcp_url`, `health_url`, and `extension_dir` from the JSON output.
 
 ## 3. Start Server & Verify Health (Run Automatically)
 
@@ -54,4 +54,5 @@ GemSideMCP is running and verified! Complete these 3 clicks:
 2. Side Panel: open GemSideMCP side panel on gemini.google.com -> paste Sidecar Token: <token> -> Test & Save
 3. Gemini Web: add Remote MCP server URL -> <mcp_url>
    (If prompted for OAuth credentials: Client ID = <oauth_client_id>, Client Secret = <oauth_client_secret>)
+   When the OAuth consent page opens, enter the local OAuth Approval PIN: <oauth_approval_pin>
 ```

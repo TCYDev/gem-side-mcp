@@ -5,7 +5,7 @@
  * - Zero CDP / debugging port: 100% Chrome Side Panel Extension RPC
  */
 import http from 'node:http';
-import { randomUUID, randomBytes, createHash } from 'node:crypto';
+import { randomUUID, randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -84,6 +84,51 @@ function loadOrCreate(file, prefix) {
 const CLIENT_ID = process.env.MCP_CLIENT_ID || loadOrCreate('client_id.txt', 'gemini-local-');
 const CLIENT_SECRET = process.env.MCP_CLIENT_SECRET || loadOrCreate('client_secret.txt', 'secret_');
 
+// 本机授权码：OAuth 同意页必须输入，避免任何公网访问者自助授权
+function loadOrCreatePin() {
+  try {
+    const t = fs.readFileSync(path.join(DATA_DIR, 'auth_pin.txt'), 'utf8').trim();
+    if (t) return t;
+  } catch {}
+  const t = 'p_' + randomBytes(6).toString('hex');
+  fs.writeFileSync(path.join(DATA_DIR, 'auth_pin.txt'), t + '\n');
+  return t;
+}
+const AUTH_PIN = process.env.MCP_AUTH_PIN || loadOrCreatePin();
+
+// DCR 动态注册客户端：一客户端一密钥 + 回调白名单
+const CLIENTS_FILE = path.join(DATA_DIR, 'clients.json');
+const clients = new Map();
+try {
+  for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(CLIENTS_FILE, 'utf8')))) clients.set(k, v);
+} catch {}
+function saveClients() {
+  try { fs.writeFileSync(CLIENTS_FILE, JSON.stringify(Object.fromEntries(clients)), 'utf8'); } catch {}
+}
+function clientSecretOf(cid) {
+  if (!cid) return null;
+  if (cid === CLIENT_ID) return CLIENT_SECRET;
+  const c = clients.get(cid);
+  return c ? c.secret : null;
+}
+function clientRedirectsOf(cid) {
+  if (cid === CLIENT_ID) return null;
+  const c = clients.get(cid);
+  return c ? (c.redirectUris || []) : null;
+}
+function secretEquals(a, b) {
+  const ba = Buffer.from(String(a || ''));
+  const bb = Buffer.from(String(b || ''));
+  if (ba.length !== bb.length) return false;
+  try { return timingSafeEqual(ba, bb); } catch { return false; }
+}
+const pinFailures = [];
+function pinRateLimited() {
+  const now = Date.now();
+  while (pinFailures.length && now - pinFailures[0] > 10 * 60 * 1000) pinFailures.shift();
+  return pinFailures.length >= 10;
+}
+
 // ---------- 令牌持久化（重启不掉线） ----------
 const TOKEN_FILE = path.join(DATA_DIR, 'tokens.json');
 const codes = new Map();
@@ -95,16 +140,21 @@ const tokens = (() => {
     return new Map();
   }
 })();
+// 兼容旧版 refresh token（无 clientId）：归到预注册客户端，避免升级后掉线
+for (const [, rec] of tokens) {
+  if (rec.kind === 'refresh' && !rec.clientId) rec.clientId = CLIENT_ID;
+}
+
 function saveTokens() {
   try {
     fs.writeFileSync(TOKEN_FILE, JSON.stringify(Object.fromEntries(tokens)), 'utf8');
   } catch {}
 }
-function issueToken() {
+function issueToken(clientId) {
   const t = 'at_' + randomBytes(28).toString('hex');
   const r = 'rt_' + randomBytes(28).toString('hex');
-  tokens.set(t, { expires: Date.now() + 24 * 3600 * 1000, refresh: r, kind: 'access' });
-  tokens.set(r, { expires: Date.now() + 90 * 24 * 3600 * 1000, kind: 'refresh' });
+  tokens.set(t, { expires: Date.now() + 24 * 3600 * 1000, refresh: r, kind: 'access', clientId: clientId || null });
+  tokens.set(r, { expires: Date.now() + 90 * 24 * 3600 * 1000, kind: 'refresh', clientId: clientId || null });
   saveTokens();
   return { access: t, refresh: r };
 }
@@ -734,7 +784,7 @@ function finishJob(id) {
 
 // ---------- 权限模式（由侧栏设置，Gemini 自己不能改） ----------
 const PERM_FILE = path.join(DATA_DIR, 'permission.json');
-let PERMISSION = 'write';
+let PERMISSION = 'read';
 try {
   const j = JSON.parse(fs.readFileSync(PERM_FILE, 'utf8'));
   if (['read', 'write', 'full'].includes(j.mode)) PERMISSION = j.mode;
@@ -1407,6 +1457,8 @@ li{margin:4px 0}</style>
   ${Object.entries(params).filter(([k]) => k !== 'state')
     .map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(Array.isArray(v) ? v.join(' ') : v)}">`).join('\n  ')}
   <input type="hidden" name="state_raw" value="${esc(rawState ?? '')}">
+  <p style="color:#555;font-size:13px">本机授权码（防止他人远程授权）：见 <code>data/auth_pin.txt</code> 或 <code>node setup.mjs</code> 输出的 <code>oauth_approval_pin</code></p>
+  <p><input type="password" name="auth_pin" autocomplete="off" required placeholder="p_xxxxxxxxxxxx" style="padding:8px 10px;border:1px solid #ccc;border-radius:8px;width:60%"></p>
   <button type="submit">允许</button>
 </form></html>`;
 }
@@ -1650,11 +1702,15 @@ const server = http.createServer(async (req, res) => {
     let meta = {};
     try { meta = JSON.parse((await readBody()) || '{}'); } catch {}
     const cid = 'gemini-local-' + randomBytes(8).toString('hex');
-    log('DCR', cid);
+    const secret = 'sec_' + randomBytes(20).toString('hex');
+    const ruris = Array.isArray(meta.redirect_uris) ? meta.redirect_uris.filter((x) => typeof x === 'string') : [];
+    clients.set(cid, { secret, redirectUris: ruris, createdAt: Date.now() });
+    saveClients();
+    log('DCR', cid, 'redirects=' + ruris.length);
     return send(res, 201, {
-      client_id: cid, client_secret: CLIENT_SECRET,
+      client_id: cid, client_secret: secret,
       client_id_issued_at: Math.floor(Date.now() / 1000), client_secret_expires_at: 0,
-      redirect_uris: meta.redirect_uris || [], grant_types: ['authorization_code', 'refresh_token'],
+      redirect_uris: ruris, grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'], token_endpoint_auth_method: 'client_secret_post',
     });
   }
@@ -1663,26 +1719,17 @@ const server = http.createServer(async (req, res) => {
     const q = Object.fromEntries(url.searchParams.entries());
     const qRaw = rawQuery(req.url);
     if (!q.client_id || !q.redirect_uri) return send(res, 400, { error: 'invalid_request' });
-    if (q.code_challenge_method && q.code_challenge_method !== 'S256') return send(res, 400, { error: 'invalid_request', error_description: 'only S256' });
+    if (!clientSecretOf(q.client_id)) return send(res, 400, { error: 'invalid_client', error_description: 'unknown client_id' });
+    const allowed = clientRedirectsOf(q.client_id);
+    if (allowed && allowed.length && !allowed.includes(q.redirect_uri)) {
+      return send(res, 400, { error: 'invalid_request', error_description: 'redirect_uri not registered' });
+    }
+    if (!q.code_challenge || q.code_challenge_method !== 'S256') {
+      return send(res, 400, { error: 'invalid_request', error_description: 'PKCE S256 required' });
+    }
     const st = q.state || '';
     const stRaw = qRaw.state || '';
-    const diag = {
-      at: new Date().toISOString(),
-      rawQuery: req.url,
-      stateLen: st.length,
-      stateRawLen: stRaw.length,
-      plusInRaw: (stRaw.match(/\+/g) || []).length,
-      spaceInDecoded: (st.match(/ /g) || []).length,
-      pctInRaw: (stRaw.match(/%/g) || []).length,
-      specialDecoded: [...new Set(st.replace(/[A-Za-z0-9]/g, ''))].join('').slice(0, 40),
-      clientId: q.client_id,
-      redirectUri: q.redirect_uri,
-    };
-    try {
-      await fsp.mkdir(path.join(DATA_DIR, '.tmp'), { recursive: true });
-      await fsp.writeFile(path.join(HERE, '.tmp', 'last-authorize.json'), JSON.stringify(diag, null, 2), 'utf8');
-    } catch {}
-    log('authorize', { client: String(q.client_id).slice(0, 24), redirectHost: (() => { try { return new URL(q.redirect_uri).host; } catch { return 'bad'; } })(), stateLen: st.length, plusInRaw: diag.plusInRaw, spaceInDecoded: diag.spaceInDecoded, keys: Object.keys(q).join(',') });
+    log('authorize', { client: String(q.client_id).slice(0, 24), redirectHost: (() => { try { return new URL(q.redirect_uri).host; } catch { return 'bad'; } })(), stateLen: st.length });
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     return res.end(consentPage(q, stRaw));
   }
@@ -1690,7 +1737,23 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && p === '/approve') {
     const form = Object.fromEntries(new URLSearchParams(await readBody()));
     const stateRaw = form.state_raw ?? '';
-    if (!form.redirect_uri || !form.code_challenge) return send(res, 400, { error: 'invalid_request' });
+    if (!form.redirect_uri || !form.code_challenge || !form.client_id) return send(res, 400, { error: 'invalid_request' });
+    if (!clientSecretOf(form.client_id)) return send(res, 400, { error: 'invalid_client', error_description: 'unknown client_id' });
+    const allowed = clientRedirectsOf(form.client_id);
+    if (allowed && allowed.length && !allowed.includes(form.redirect_uri)) {
+      return send(res, 400, { error: 'invalid_request', error_description: 'redirect_uri not registered' });
+    }
+    if (form.code_challenge_method !== 'S256') return send(res, 400, { error: 'invalid_request' });
+    if (pinRateLimited()) {
+      res.writeHead(429, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end('<h3>尝试过多</h3><p>请 10 分钟后再试。</p>');
+    }
+    if (!secretEquals(form.auth_pin, AUTH_PIN)) {
+      pinFailures.push(Date.now());
+      log('approve reject: bad auth_pin');
+      res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end('<h3>授权码错误</h3><p>请输入本机 <code>data/auth_pin.txt</code> 中的授权码（或 <code>setup.mjs</code> 输出的 <code>oauth_approval_pin</code>）。</p>');
+    }
     const code = 'code_' + randomBytes(20).toString('hex');
     codes.set(code, { challenge: form.code_challenge, redirectUri: form.redirect_uri, clientId: form.client_id, scope: form.scope || 'mcp', expires: Date.now() + 10 * 60 * 1000 });
     const sep = form.redirect_uri.includes('?') ? '&' : '?';
@@ -1698,10 +1761,7 @@ const server = http.createServer(async (req, res) => {
     if (stateRaw) loc += `&state=${stateRaw}`;
     let host = 'bad';
     try { host = new URL(form.redirect_uri).host; } catch {}
-    try {
-      await fsp.writeFile(path.join(HERE, '.tmp', 'last-approve-url.txt'), loc, 'utf8');
-    } catch {}
-    log('approve ->', host, 'stateRawLen=' + stateRaw.length, 'locLen=' + loc.length);
+    log('approve ->', host, 'client=' + String(form.client_id).slice(0, 20));
     res.writeHead(303, { location: loc });
     return res.end();
   }
@@ -1716,25 +1776,34 @@ const server = http.createServer(async (req, res) => {
       clientId = clientId || i;
       clientSecret = clientSecret || s;
     }
+    const verifyClient = (cid, secret) => {
+      const expected = clientSecretOf(cid);
+      return !!expected && secretEquals(secret, expected);
+    };
     if (form.grant_type === 'refresh_token') {
       const rec = tokens.get(form.refresh_token);
       if (!rec || rec.kind !== 'refresh') { log('refresh reject'); return send(res, 400, { error: 'invalid_grant' }); }
-      const t = issueToken();
+      if (!rec.clientId) { log('refresh reject: legacy token'); return send(res, 400, { error: 'invalid_grant' }); }
+      if (!verifyClient(rec.clientId, clientSecret) || (clientId && clientId !== rec.clientId)) {
+        log('refresh reject: bad client');
+        return send(res, 401, { error: 'invalid_client' });
+      }
+      const t = issueToken(rec.clientId);
       log('refresh issued');
       return send(res, 200, { access_token: t.access, token_type: 'Bearer', expires_in: 86400, refresh_token: t.refresh, scope: 'mcp' });
     }
-    log('token request', { client: String(clientId || '(none)').slice(0, 26), hasSecret: !!clientSecret, secretOK: clientSecret === CLIENT_SECRET, hasVerifier: !!form.code_verifier, hasCode: !!form.code });
+    log('token request', { client: String(clientId || '(none)').slice(0, 26), hasSecret: !!clientSecret, hasVerifier: !!form.code_verifier, hasCode: !!form.code });
     const rec = codes.get(form.code);
     if (!rec) { log('token reject: unknown code'); return send(res, 400, { error: 'invalid_grant' }); }
     codes.delete(form.code);
     if (rec.expires < Date.now()) { log('token reject: expired'); return send(res, 400, { error: 'invalid_grant', error_description: 'expired' }); }
     if (rec.redirectUri !== form.redirect_uri) { log('token reject: redirect mismatch'); return send(res, 400, { error: 'invalid_grant', error_description: 'redirect_uri mismatch' }); }
-    if (clientId && rec.clientId && clientId !== rec.clientId) { log('token reject: client mismatch'); return send(res, 400, { error: 'invalid_grant' }); }
-    if (clientSecret && clientSecret !== CLIENT_SECRET) { log('token reject: bad secret'); return send(res, 401, { error: 'invalid_client' }); }
+    if (!clientId || clientId !== rec.clientId) { log('token reject: client mismatch'); return send(res, 400, { error: 'invalid_grant' }); }
+    if (!verifyClient(rec.clientId, clientSecret)) { log('token reject: bad secret'); return send(res, 401, { error: 'invalid_client' }); }
     if (!form.code_verifier) { log('token reject: no verifier'); return send(res, 400, { error: 'invalid_request', error_description: 'code_verifier required' }); }
     const calc = createHash('sha256').update(form.code_verifier).digest('base64url');
     if (calc !== rec.challenge) { log('token reject: PKCE'); return send(res, 400, { error: 'invalid_grant', error_description: 'PKCE failed' }); }
-    const t = issueToken();
+    const t = issueToken(rec.clientId);
     log('token issued');
     return send(res, 200, { access_token: t.access, token_type: 'Bearer', expires_in: 86400, refresh_token: t.refresh, scope: rec.scope || 'mcp' });
   }

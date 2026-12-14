@@ -71,6 +71,7 @@ async function main() {
   const sidecarToken = readOrCreate(path.join(DATA_DIR, 'sidecar_token.txt'), () => 'sc_' + randomBytes(16).toString('hex'));
   const clientId = readOrCreate(path.join(DATA_DIR, 'client_id.txt'), () => 'gem_' + randomBytes(10).toString('hex'));
   const clientSecret = readOrCreate(path.join(DATA_DIR, 'client_secret.txt'), () => 'sec_' + randomBytes(20).toString('hex'));
+  const authPin = readOrCreate(path.join(DATA_DIR, 'auth_pin.txt'), () => 'p_' + randomBytes(6).toString('hex'));
   fs.writeFileSync(path.join(DATA_DIR, 'workspace.txt'), workspace + '\n', 'utf8');
 
   const envContent = [
@@ -91,6 +92,7 @@ async function main() {
     token: sidecarToken,
     oauth_client_id: clientId,
     oauth_client_secret: clientSecret,
+    oauth_approval_pin: authPin,
     extension_dir: EXT_DIR,
     mention,
   };
@@ -106,6 +108,7 @@ async function main() {
   console.log('  Sidecar Token: ', result.token);
   console.log('  OAuth Client ID:     ', result.oauth_client_id);
   console.log('  OAuth Client Secret: ', result.oauth_client_secret);
+  console.log('  OAuth Approval PIN:  ', result.oauth_approval_pin);
   console.log('  Extension Dir: ', result.extension_dir);
   console.log('\nNext 3 steps:');
   console.log('  1. Start server: node server/server.mjs');

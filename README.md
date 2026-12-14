@@ -70,7 +70,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
    - **Tailscale Funnel (Recommended)**: `tailscale funnel 8768`
    - **Cloudflare Tunnel**: `cloudflared tunnel --url http://127.0.0.1:8768`
    - **Custom HTTPS**: Caddy / Nginx / ngrok / Frp forwarding to `127.0.0.1:8768`
-3. Run setup (auto-generates Sidecar Token and OAuth Client ID / Secret in `data/`):
+3. Run setup (auto-generates Sidecar Token, OAuth Client ID / Secret and OAuth Approval PIN in `data/`):
    ```bash
    node setup.mjs
    ```
@@ -93,8 +93,13 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
    - **Name**: `GemSideMCP`
    - **Server URL**: `<YOUR_HTTPS_URL>/mcp` (e.g. `https://your-host.tailxxxx.ts.net/mcp`)
    - **Authentication**: **OAuth** (enter the auto-generated `OAuth Client ID` and `OAuth Client Secret` from `setup.mjs` if prompted; dynamic registration is also supported)
-3. Click **Save / Connect** → approve the local OAuth consent page (`Authorize Gemini to access GemSideMCP`).
+3. Click **Save / Connect** → the local OAuth consent page opens. Enter the **OAuth Approval PIN** (printed by `setup.mjs`, also stored in `data/auth_pin.txt`) and approve. The PIN is required so that nobody who knows your tunnel URL can authorize themselves.
 4. Type `@GemSideMCP list files in my workspace` in Gemini chat to verify.
+
+> **Security notes**
+> - OAuth consent requires the local Approval PIN; dynamic clients get their own secret, and `/token` verifies client credentials + PKCE. Keep `data/` private (it is gitignored).
+> - Fresh installs start in **Read-only** mode. **Workspace (`write`)** allows file edits and `run_cmd`; **Full** additionally allows paths outside the workspace. `run_cmd` executes with your OS user privileges and is **not OS-sandboxed** — the high-risk approval card is a best-effort guard, not a sandbox. Only raise permissions when you trust the client.
+> - Your bridge is exposed through your own HTTPS tunnel; anyone who can reach it can call `/mcp` only with a valid OAuth token.
 
 ---
 
@@ -141,7 +146,9 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 3. **在 Gemini 网页版添加自定义 Remote MCP**
    - 打开 `https://gemini.google.com` → 进入设置/工具里的 **添加自定义 MCP 服务器**；
    - 名称填 `GemSideMCP`，服务器地址填 `<公网HTTPS地址>/mcp`，认证选 **OAuth**（如要求填写 Client ID / Secret 直接粘贴 `setup.mjs` 生成的值）；
-   - 保存后在跳转的本机授权页点击 **允许 / Approve**，回到对话输入 `@GemSideMCP 列出当前工作区文件` 验证连通即可。
+   - 保存后在跳转的本机授权页输入 **本机授权码**（`setup.mjs` 输出的 `oauth_approval_pin`，也存于 `data/auth_pin.txt`）再点 **允许**，回到对话输入 `@GemSideMCP 列出当前工作区文件` 验证连通即可。
+
+   > **安全说明**：OAuth 授权页必须输入本机授权码，别人即使知道你的公网地址也无法自助授权；动态注册客户端各自持有独立密钥，`/token` 会校验客户端凭据 + PKCE。全新安装默认 **只读** 权限；`run_cmd` 以当前系统用户身份执行、**没有 OS 沙箱**，高危审批只是模式匹配兜底，请在信任客户端时才调高权限。`data/` 已被 gitignore，请勿手动提交。
 
 ## License & Disclaimer
 
