@@ -27,7 +27,8 @@
     while (b < text.length && isPathChar(text[b])) b++;
     let tok = text.slice(a, b).replace(/[.。)\]】]+$/, '');
     if (!tok || tok.length > 300) return null;
-    if (!tok.includes('/') && !tok.includes('\\')) return null;
+    const isSingleFile = /^[A-Za-z0-9_\-\u4e00-\u9fa5][A-Za-z0-9._\-\u4e00-\u9fa5]*\.(md|txt|json|jsonl|csv|tsv|js|mjs|cjs|ts|tsx|jsx|css|scss|html|htm|py|sh|bat|ps1|yaml|yml|toml|ini|sql|pdf|png|jpe?g|webp|gif|svg|mp4|webm|mov|mp3|wav|docx|xlsx|pptx|zip)$/i.test(tok);
+    if (!tok.includes('/') && !tok.includes('\\') && !isSingleFile) return null;
     if (/^https?:\/\//i.test(tok)) return null;
     return { path: tok };
   }
