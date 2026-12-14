@@ -1,0 +1,4 @@
+﻿User-agent: *
+Allow: /
+
+Sitemap: https://tcydev.github.io/gem-side-mcp/sitemap.xml
