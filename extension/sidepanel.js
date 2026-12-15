@@ -406,7 +406,9 @@ async function loadPermission() {
 
 async function setPermission(mode) {
   if (mode !== 'read') {
-    const ok = confirm(L('注意：切换到「工作区可写 / 完全权限」后，run_cmd 会以你的系统用户身份运行，可读取本机密钥并绕过权限档位（写权限≈完全控制）。确定继续？', 'Warning: in Write/Full mode, run_cmd runs as your OS user, can read local secrets and change permission modes (write ≈ full control). Continue?'));
+    const ok = confirm(mode === 'full'
+      ? L('注意：切换到「完全」后，文件工具和 run_cmd 也可访问工作区外路径；run_cmd 仍以你的系统用户身份运行。Windows/macOS 上命令无法读取桥的 data 密钥目录；Linux 无此隔离。权限档位不是通用沙箱。确定继续？', 'Warning: in Full mode, file tools and run_cmd can also access paths outside the workspace; run_cmd still runs as your OS user. On Windows/macOS commands cannot read the bridge data/ secret directory; Linux has no such isolation. Permission modes are not a general sandbox. Continue?')
+      : L('注意：切换到「工作区可写」后，文件工具仍限于工作区；run_cmd 以你的系统用户身份运行，可执行命令、访问网络和系统其他用户可读文件。Windows/macOS 上命令无法读取桥的 data 密钥目录；Linux 无此隔离。权限档位不是通用沙箱。确定继续？', 'Warning: in Workspace Write mode, file tools stay inside the workspace; run_cmd runs as your OS user and can execute commands and access the network and other files your user can read. On Windows/macOS commands cannot read the bridge data/ secret directory; Linux has no such isolation. Permission modes are not a general sandbox. Continue?'));
     if (!ok) return;
   }
   try {
@@ -1258,7 +1260,7 @@ window.__gscShowPath = showPath;
       cat_content: '内容', btn_copy_reply: '复制回复', btn_save_img: '保存新图', btn_copy_code: '复制代码',
       cat_tools: '协作', btn_call_mcp: '调用 MCP', btn_retry_at: '补 @ 重发', btn_open_dir: '打开目录',
       tab_tools: '工具', tab_running: '运行中', tab_artifacts: '交付', tab_changes: '变更', tab_goals: '目标',
-      auto_wake: '自动唤醒', ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', cfg_tunnel_auto: '随浏览器启停 Tailscale 隧道（关闭浏览器约 2–3 分钟后自动关闭；仅 Tailscale）', tunnel_toggle: '隧道', cfg_cmd_mode: '命令确认策略', cfg_cmd_auto: '自动（仅高危）', cfg_cmd_every: '逐条确认', cfg_cmd_full: '完全（不审批）', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '取消',
+      auto_wake: '自动唤醒', ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', cfg_tunnel_auto: '随浏览器启停 Tailscale 隧道（关闭浏览器约 2–3 分钟后自动关闭；仅 Tailscale）', tunnel_toggle: '隧道', cfg_cmd_mode: '命令确认策略', cfg_cmd_auto: '自动（仅高危）', cfg_cmd_every: '逐条确认', cfg_cmd_full: '完全（不审批）', cmd_mode_prefix: '命令', cmd_quick_auto: '自动', cmd_quick_every: '逐条', cmd_quick_full: '不审批', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '取消',
     },
     en: {
       ws_switch: 'Switch', ws_ph: 'Workspace path, e.g. D:\\Projects\\my-app',
@@ -1268,7 +1270,7 @@ window.__gscShowPath = showPath;
       cat_content: 'Data', btn_copy_reply: 'Copy Reply', btn_save_img: 'Save Img', btn_copy_code: 'Copy Code',
       cat_tools: 'MCP', btn_call_mcp: 'Call MCP', btn_retry_at: 'Retry @', btn_open_dir: 'Open Dir',
       tab_tools: 'Tools', tab_running: 'Active', tab_artifacts: 'Outputs', tab_changes: 'Diffs', tab_goals: 'Goals',
-      auto_wake: 'Auto-Wake', ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', cfg_tunnel_auto: 'Auto Tailscale tunnel while the browser is open (closes ~2–3 min after the browser closes)', tunnel_toggle: 'Tunnel', cfg_cmd_mode: 'Command confirmation policy', cfg_cmd_auto: 'Auto (high-risk only)', cfg_cmd_every: 'Confirm every command', cfg_cmd_full: 'Full (no approval)', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
+      auto_wake: 'Auto-Wake', ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', cfg_tunnel_auto: 'Auto Tailscale tunnel while the browser is open (closes ~2–3 min after the browser closes)', tunnel_toggle: 'Tunnel', cfg_cmd_mode: 'Command confirmation policy', cfg_cmd_auto: 'Auto (high-risk only)', cfg_cmd_every: 'Confirm every command', cfg_cmd_full: 'Full (no approval)', cmd_mode_prefix: 'Cmd', cmd_quick_auto: 'Auto', cmd_quick_every: 'Every', cmd_quick_full: 'Full', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
     },
   };
 
@@ -1314,33 +1316,54 @@ window.__gscShowPath = showPath;
   const cfgClose = document.getElementById('cfgClose');
   const cfgRevoke = document.getElementById('cfgRevoke');
   const cfgCmdMode = document.getElementById('cfgCmdMode');
+  const cmdPolicyBtns = Array.from(document.querySelectorAll('[data-cmd-mode]'));
+  function renderCommandPolicy(mode) {
+    const m = ['auto', 'every', 'full'].includes(mode) ? mode : 'auto';
+    if (cfgCmdMode) cfgCmdMode.value = m;
+    for (const btn of cmdPolicyBtns) btn.classList.toggle('on', btn.dataset.cmdMode === m);
+  }
   async function loadCommandPolicy() {
     try {
       const r = await fetch(API + '/command-policy', { headers: authHeaders() });
       if (!r.ok) return;
       const jj = await r.json();
-      if (cfgCmdMode) cfgCmdMode.value = jj.mode || 'auto';
-    } catch (e) {}
+      renderCommandPolicy(jj.mode || 'auto');
+    } catch (e) {
+      renderCommandPolicy(cfgCmdMode?.value || 'auto');
+    }
   }
   window.__gscReloadCommandPolicy = loadCommandPolicy;
-  if (cfgCmdMode) {
-    cfgCmdMode.onchange = async () => {
-      const mode = cfgCmdMode.value || 'auto';
-      try {
-        const r = await fetch(API + '/command-policy', {
-          method: 'POST',
-          headers: authHeaders({ 'content-type': 'application/json' }),
-          body: JSON.stringify({ mode }),
-        });
-        const jj = await r.json().catch(() => ({}));
-        if (!r.ok || !jj.ok) throw new Error(jj.error || ('HTTP ' + r.status));
-        msg(mode === 'auto' ? L('命令策略：自动（仅高危）', 'Command policy: auto (high-risk only)') : mode === 'every' ? L('命令策略：逐条确认', 'Command policy: confirm every command') : L('命令策略：完全（不审批）', 'Command policy: full (no approval)'));
-      } catch (e) {
-        msg(L('命令策略保存失败：', 'Command policy save failed: ') + (e.message || e));
-        loadCommandPolicy();
-      }
-    };
+  async function applyCommandPolicy(mode) {
+    try {
+      const r = await fetch(API + '/command-policy', {
+        method: 'POST',
+        headers: authHeaders({ 'content-type': 'application/json' }),
+        body: JSON.stringify({ mode }),
+      });
+      const jj = await r.json().catch(() => ({}));
+      if (!r.ok || !jj.ok) throw new Error(jj.error || ('HTTP ' + r.status));
+      renderCommandPolicy(jj.mode || mode);
+      msg(mode === 'auto' ? L('命令策略：自动（仅高危）', 'Command policy: auto (high-risk only)') : mode === 'every' ? L('命令策略：逐条确认', 'Command policy: confirm every command') : L('命令策略：完全（不审批）', 'Command policy: full (no approval)'));
+    } catch (e) {
+      msg(L('命令策略保存失败：', 'Command policy save failed: ') + (e.message || e));
+      loadCommandPolicy();
+    }
   }
+  if (cfgCmdMode) cfgCmdMode.onchange = () => applyCommandPolicy(cfgCmdMode.value || 'auto');
+  for (const btn of cmdPolicyBtns) btn.onclick = () => applyCommandPolicy(btn.dataset.cmdMode || 'auto');
+
+  function openCfg() {
+    if (!cfgCard) return;
+    if (cfgUrl) cfgUrl.value = API.replace(/\/api$/, '');
+    if (cfgToken) cfgToken.value = TOKEN;
+    if (cfgMention) cfgMention.value = MCP_MENTION;
+    cfgCard.classList.add('on');
+    loadCommandPolicy();
+    loadTunnelState();
+  }
+
+  if (cfgToggle) cfgToggle.onclick = () => cfgCard?.classList.toggle('on') ? openCfg() : null;
+  if (cfgClose) cfgClose.onclick = () => cfgCard?.classList.remove('on');
 
   if (cfgRevoke) {
     cfgRevoke.onclick = async () => {

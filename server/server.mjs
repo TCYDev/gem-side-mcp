@@ -81,7 +81,7 @@ function killTree(pid) {
 const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'gsc-run-'));
 const SERVER_NAME = 'gem-side-mcp';
 const PREVIEW_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; form-action 'self'; frame-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; sandbox allow-scripts allow-same-origin allow-forms allow-modals";
-const SERVER_VERSION = '1.0.9';
+const SERVER_VERSION = '1.0.10';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const keySandbox = createKeySandbox({ dataDir: DATA_DIR, log: (...a) => log('[key-sandbox]', ...a) });
 function cleanChildEnv() {
@@ -1591,7 +1591,9 @@ async function handleRpc(msg) {
     try {
       assertToolAllowed(name);
       let risk = null;
-      if (name === 'run_cmd') {
+      if (CMD_POLICY.mode === 'full') {
+        // 完全：不弹任何审批；权限档位、工作区边界和密钥隔离开关仍由服务端强制执行。
+      } else if (name === 'run_cmd') {
         const commandCode = commandCodeOf(args);
         if (CMD_POLICY.mode === 'every' && commandCode) {
           if (commandCode.length > 20000) throw new Error('命令过长（' + commandCode.length + ' 字符，审批上限 20000），无法安全展示完整内容，已拒绝执行。请拆分命令或把脚本写入工作区文件后执行。');
@@ -1743,6 +1745,9 @@ const approvalGate = createApprovalGate({
     }
   },
 });
+// The old toolbar approval-gate switch is gone. auto/every keep the high-risk
+// gate on; full skips approval prompts entirely. Migrate a stale gate-off state.
+if (CMD_POLICY.mode !== 'full') approvalGate.setEnabled(true);
 const recentBgJobs = [];
 
 const toolLog = [];

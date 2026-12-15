@@ -58,5 +58,5 @@ The OAuth, sidecar, approval and permission flows were hardened in response to a
 ### Known limitations (by design)
 
 - `run_cmd` executes with the OS user's privileges. On Windows/macOS the bridge `data/` directory is protected by an OS-level key-read sandbox in every permission mode (Windows helper is built from `server/win-sandbox/GscSandbox.cs`; macOS uses `sandbox-exec`); it remains a narrow key sandbox, not a general OS sandbox. `write` / `full` modes and the high-risk approval gate are guardrails for other resources, not a general security boundary. Linux has no key-isolation fallback.
-- The high-risk approval gate is a pattern-based guard (best-effort), not a complete policy engine.
+- The high-risk approval gate is a pattern-based guard (best-effort), not a complete policy engine. Command policy `auto`/`every` keep the gate on; `full` skips approval prompts while permission boundaries and OS-level key isolation still apply.
 - Exposing the bridge through a tunnel makes `/register`, `/authorize`, `/approve` and `/token` reachable from the internet; authorization is protected by the Approval PIN and redirect allowlist. Keep the tunnel off when not in use.

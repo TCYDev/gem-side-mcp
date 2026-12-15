@@ -93,7 +93,7 @@
   #wsinput:focus { background: var(--bg); border-color: var(--accent); }
 
   #permbar {
-    display: flex; gap: 6px; align-items: center; padding: 0 14px 8px;
+    display: flex; flex-wrap: wrap; row-gap: 4px; gap: 6px; align-items: center; padding: 0 14px 8px;
     background: var(--bg); flex: 0 0 auto;
   }
   #permbar > .muted { margin-right: 2px; }
@@ -104,6 +104,11 @@
   }
   #permbar .pm:hover { background: var(--hover); }
   #permbar .pm.on { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }
+  .cmd-policy { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+  .cmd-pm-group { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-soft); }
+  .cmd-pm { border: 0; background: transparent; color: var(--muted); font-size: 11px; padding: 3px 8px; border-radius: 6px; cursor: pointer; }
+  .cmd-pm:hover { color: var(--text); }
+  .cmd-pm.on { background: var(--card); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
 
   #pushbar { display: none; gap: 6px; padding: 0 14px 8px; overflow-x: auto; background: var(--bg); flex: 0 0 auto; }
   #pushbar .chip {
@@ -638,7 +643,14 @@
       <button class="pm" data-mode="write" data-i18n="pm_write">工作区</button>
       <button class="pm" data-mode="full" data-i18n="pm_full">完全</button>
     </div>
-    <button id="gateToggle" class="on" title="高危命令/越界写入前弹出审批"><svg class="ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg><span data-i18n="guard_on">高危审批</span><span class="gt-pill"></span></button>
+    <span class="cmd-policy" title="命令确认策略：自动（仅高危）/ 逐条确认 / 完全（不审批）">
+      <span data-i18n="cmd_mode_prefix">命令</span>
+      <span class="cmd-pm-group">
+        <button class="cmd-pm on" data-cmd-mode="auto" data-i18n="cmd_quick_auto" title="自动：仅高危操作需要审批">自动</button>
+        <button class="cmd-pm" data-cmd-mode="every" data-i18n="cmd_quick_every" title="逐条：每条 run_cmd 都需要审批">逐条</button>
+        <button class="cmd-pm" data-cmd-mode="full" data-i18n="cmd_quick_full" title="不审批：不弹审批（密钥隔离和权限档位仍然生效）">不审批</button>
+      </span>
+    </span>
     <button id="autoWakeBtn" class="on" title="自动唤醒总开关（目标提醒 / 后台任务完成）"><span data-i18n="auto_wake">自动唤醒</span></button>
     <button id="tunnelBtn" class="off" title="随浏览器启停 Tailscale 隧道"><svg class="ico" viewBox="0 0 24 24"><path d="M17.5 19H7a5 5 0 0 1-.9-9.9A7 7 0 0 1 19.5 11a4 4 0 0 1-2 8z"/></svg><span data-i18n="tunnel_toggle">隧道</span><span class="gt-pill"></span></button>
     <button id="webBtn" title="预览本地 HTML 或 localhost 开发网站"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span data-i18n="local_web">本地网站</span></button>

@@ -4,6 +4,15 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.10] - 2026-12-15
+
+### Changed
+- Replaced the toolbar high-risk approval-gate switch with a three-way command policy control (**自动 / 逐条 / 不审批**), synced with the select in the connection card. `full` now skips all approval prompts; permission boundaries and OS-level key isolation still apply.
+- Permission-switch confirmation no longer claims `run_cmd` can read local keys; it now describes the Windows/macOS data-directory isolation (and Linux fallback) and remaining permission boundaries.
+
+### Fixed
+- Connection settings (gear) and its Close/Cancel handler were accidentally removed together with the old command-policy allowlist block in 1.0.8; restored `openCfg`, gear toggle, and close handlers.
+
 ## [1.0.9] - 2026-12-15
 
 ### Added

@@ -76,6 +76,7 @@ Note: `run_cmd` runs with the user's OS privileges. On Windows and macOS it is k
 
 ### High-risk approval gate
 
+- Command policy modes: `auto` (default; high-risk triggers below), `every` (every `run_cmd` triggers approval), `full` (no approval prompts; permission boundaries and key isolation still apply). The old separate approval-gate toggle was removed; `auto`/`every` keep the gate on.
 - Triggered by patterns: recursive deletes (`rm -rf`, `rmdir /s`, `Remove-Item -Recurse/-Force`, `del /s|/q|/f`, `git clean -f`, `fs.rmSync`, `fs.unlinkSync`, `shutil.rmtree`, `os.remove`, `os.unlink`), `git reset --hard`, `git push --force`, destructive system commands, out-of-workspace cwd/delete/write.
 - The approval card shows the **full command**; long commands (>2000 chars) collapse and require expanding + checking a confirmation box; the server rejects allow without `confirmReviewed`; commands >20000 chars are rejected outright.
 - One-time grants (5 minutes) are fingerprinted from the full tool args (`sha256(tool + "\0" + JSON.stringify(args))`), not the truncated summary.
@@ -129,7 +130,7 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 
 ## Command policy
 
-- `GET|POST /api/command-policy` (Side Panel auth): modes `auto` (default, high-risk only), `every` (confirm every run_cmd), `full` (no approval for run_cmd). Legacy values `high`/`all`/`whitelist` map to `auto`/`every`/`auto`; no allowlist or always-allow exists. Applies to foreground, background, and inline runs. Separate OS-level key read isolation applies in every mode.
+- `GET|POST /api/command-policy` (Side Panel auth): modes `auto` (default, high-risk only), `every` (confirm every run_cmd), `full` (no approval prompts for run_cmd or high-risk file tools; permission boundaries and key isolation still apply). Legacy values `high`/`all`/`whitelist` map to `auto`/`every`/`auto`; no allowlist or always-allow exists. Applies to foreground, background, and inline runs. Separate OS-level key read isolation applies in every mode.
 
 ## Tunnel lifecycle and runtime hardening
 
