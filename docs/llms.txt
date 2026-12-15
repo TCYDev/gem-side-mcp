@@ -14,7 +14,7 @@ GemSideMCP combines a zero-dependency Node.js Remote MCP server (Streamable HTTP
 - Notes: capture_screenshot desktop mode is Windows-only; tab mode needs the side panel open; Save Img downloads via the browser while harvest_gemini_images writes into the workspace.
 - Goals & auto-wake: add_goal/update_goal/complete_goal/list_goals with wake_text; reminders auto-send to the chat; background run_cmd wake_on_done; delayed approvals wake the chat; handoff/Pack & New for continuation.
 - Requirements: Node.js >= 20, Chrome, an HTTPS tunnel. Optional Python packages (`pillow`, `pypdfium2`) for `preview_grid` PDF contact sheets.
-- Permission modes: read / write / full. `run_cmd` executes with the user's OS privileges and is not OS-sandboxed.
+- Permission modes: read / write / full. `run_cmd` executes with the user's OS privileges and is key-isolated from the bridge data directory on Windows/macOS (OS-level), but is not a general OS sandbox; Linux has no key-isolation fallback.
 - Security: local OAuth Approval PIN, per-client DCR secrets, redirect-URI allowlist, side-panel approval for high-risk commands with the full command displayed.
 - License: MIT. Independent project, not affiliated with Google.
 - Tunnel setup guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md

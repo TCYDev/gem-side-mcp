@@ -72,7 +72,7 @@ Then:
 - `write`: workspace file writes/edits/deletes, `run_cmd`, image harvest/push, wake.
 - `full`: additionally allows paths outside the workspace.
 
-Note: `run_cmd` runs with the user's OS privileges — it is **not an OS sandbox**. The high-risk approval gate is a best-effort pattern check, not a sandbox.
+Note: `run_cmd` runs with the user's OS privileges. On Windows and macOS it is key-isolated from the bridge `data/` directory at the OS level in every permission mode (Windows restricted token + ACL helper; macOS Seatbelt); it is not a general OS sandbox, and Linux has no key-isolation fallback. The high-risk approval gate is a best-effort pattern check.
 
 ### High-risk approval gate
 

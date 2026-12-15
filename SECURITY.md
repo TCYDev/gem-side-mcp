@@ -24,7 +24,7 @@
 GemSideMCP runs a local MCP server on your machine and exposes an OAuth 2.1 (PKCE) endpoint through your own HTTPS tunnel:
 
 - **Authentication**: Access to `/mcp` is protected by OAuth 2.1 + PKCE; local Side Panel control APIs require the generated Sidecar Token stored in `data/`. Sidecar APIs are served on one local-only port and previews on another local-only port (defaults 8769 and 8770) (default 8769); the public port serves only `/mcp` and OAuth endpoints.
-- **Workspace Boundaries**: File-tool operations and `run_cmd` working directories are confined to the workspace via the 3-level permission switch. `run_cmd` itself runs with the user's OS privileges and is not OS-sandboxed; write permission is effectively full control.
+- **Workspace Boundaries**: File-tool operations and `run_cmd` working directories are confined to the workspace via the 3-level permission switch. `run_cmd` runs with the user's OS privileges. On Windows and macOS it is key-isolated from the bridge `data/` directory at the OS level (Windows restricted token + Deny ACE; macOS Seatbelt), in every permission mode; it is not a general OS sandbox. On Linux there is no key-isolation fallback.
 - **High-Risk Approval Gate**: Pattern-matched high-risk commands, recursive directory deletion and out-of-workspace writes pause for Side Panel confirmation. This is a best-effort guard, not a complete policy engine.
 - **Extension Scope**: `extension/manifest.json` restricts `host_permissions` to `https://gemini.google.com/*`, `http://127.0.0.1/*`, and `http://localhost/*`.
 
@@ -57,6 +57,6 @@ The OAuth, sidecar, approval and permission flows were hardened in response to a
 
 ### Known limitations (by design)
 
-- `run_cmd` executes with the OS user's privileges and is **not OS-sandboxed**. `write` / `full` permission modes and the high-risk approval gate are guardrails, not a security boundary.
+- `run_cmd` executes with the OS user's privileges. On Windows/macOS the bridge `data/` directory is protected by an OS-level key-read sandbox in every permission mode (Windows helper is built from `server/win-sandbox/GscSandbox.cs`; macOS uses `sandbox-exec`); it remains a narrow key sandbox, not a general OS sandbox. `write` / `full` modes and the high-risk approval gate are guardrails for other resources, not a general security boundary. Linux has no key-isolation fallback.
 - The high-risk approval gate is a pattern-based guard (best-effort), not a complete policy engine.
 - Exposing the bridge through a tunnel makes `/register`, `/authorize`, `/approve` and `/token` reachable from the internet; authorization is protected by the Approval PIN and redirect allowlist. Keep the tunnel off when not in use.

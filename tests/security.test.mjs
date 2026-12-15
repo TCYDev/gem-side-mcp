@@ -181,6 +181,12 @@ try {
   const pathLine = (JSON.parse(py.text).stdout || '').trim().split(/\r?\n/).pop() || '';
   const firstPath = pathLine.split(path.delimiter)[0];
   check(py.text.includes('"exit_code":0') && firstPath && firstPath !== '.', 'PATH has no leading dot', firstPath);
+  if (process.platform === 'win32' || process.platform === 'darwin') {
+    const secretFile = path.join(data, 'sidecar_token.txt');
+    const leakCode = "try { const fs = require('fs'); const x = fs.readFileSync(" + JSON.stringify(secretFile) + ", 'utf8').trim(); console.log('LEAK:' + x); } catch (e) { console.log('DENIED:' + (e.code || e.message)); }";
+    const sbx = await tool('run_cmd', { node_code: leakCode });
+    check(/DENIED:/.test(sbx.text) && !/LEAK:|sc_[0-9a-f]{20,}/.test(sbx.text), 'run_cmd sandbox cannot read data directory');
+  }
 
   // Simplified command policy: auto (high-risk only) / every / full (no approval)
   const policy0 = await (await fetch(SIDE + '/api/command-policy', { headers: H() })).json();
@@ -199,6 +205,12 @@ try {
   const badMode = await fetch(SIDE + '/api/command-policy', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'whitelist' }) });
   check(badMode.status === 400, 'removed whitelist mode is rejected');
   await fetch(SIDE + '/api/command-policy', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'auto' }) });
+
+  // key data directory is protected even in full permission
+  await fetch(SIDE + '/api/permission', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'full' }) });
+  const fullDataRead = await tool('fs_read_batch', { paths: [path.join(data, 'sidecar_token.txt')] });
+  check(/受保护|密钥/.test(fullDataRead.text), 'full mode file tools cannot read protected data dir');
+  await fetch(SIDE + '/api/permission', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'write' }) });
 
   // M9 symlink/junction boundary
   check(/路径越界/.test((await tool('fs_read_batch', { paths: ['link/secret.txt'] })).text), 'junction read blocked');

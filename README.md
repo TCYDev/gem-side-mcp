@@ -33,7 +33,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 - **Official Protocol Only**: Connects to `gemini.google.com` via Gemini's native Remote MCP (OAuth 2.1 + PKCE) over your own HTTPS tunnel (Tailscale Funnel, Cloudflare Tunnel, or a Caddy/Nginx HTTPS ingress).
 - **100% Zero CDP / Zero `9222`**: All browser interactions (file/video uploads, image harvesting, tab screenshots, auto-wake) run through standard Chrome Extension RPC — no debug flags, no dedicated Chrome profile.
 - **Strict Permission Scope**: Extension `host_permissions` are locked strictly to `https://gemini.google.com/*` and `http://127.0.0.1/*`. It never touches third-party websites or external cookies.
-- **Workspace Boundaries & 3-Level Permissions**: File tools and `run_cmd` working directories are restricted to the active workspace with live switching between **Read-only**, **Workspace**, and **Full** modes. `run_cmd` itself runs with your OS user privileges and is not sandboxed — Write is effectively full control of your account.
+- **Workspace Boundaries & 3-Level Permissions**: File tools and `run_cmd` working directories are restricted to the active workspace with live switching between **Read-only**, **Workspace**, and **Full** modes. `run_cmd` runs with your OS user privileges. On **Windows and macOS** it is key-isolated at the OS level: commands cannot read or write the bridge `data/` directory (secrets) in any permission mode, including Full. This is a narrow key sandbox, not a general OS sandbox: commands can still read/write anything else your user can. Linux has no key-isolation fallback.
 
 ## What It Can Do
 
@@ -127,7 +127,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 ## Quick Start (Step-by-Step)
 
 ### Step 1 — Setup & Start Local Bridge
-1. Require **Node.js >= 20** on Windows, macOS or Linux (optional: `pip install -r requirements-optional.txt` for PDF grids via `preview_grid`; desktop screenshot mode is Windows-only).
+1. Require **Node.js >= 20** on Windows, macOS or Linux (optional: `pip install -r requirements-optional.txt` for PDF grids via `preview_grid`; desktop screenshot mode is Windows-only). On Windows, key isolation compiles a small C# helper with the built-in .NET Framework `csc.exe`; if it cannot be built, `run_cmd` is refused (other tools still work).
 2. Expose port `8768` over HTTPS (default `8768`; customizable via `node setup.mjs --port <PORT>` — the extension permits any local port). The Sidecar API is served on `127.0.0.1:8769` (MCP port + 1) and previews on `127.0.0.1:8770` (sidecar port + 1); neither local port is exposed by the tunnel. **One-click helper** (auto-detects Tailscale / cloudflared, starts the tunnel and writes `MCP_PUBLIC_URL` into `.env`):
    ```bash
    node scripts/tunnel.mjs
@@ -169,7 +169,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 > **Security notes**
 > - OAuth consent requires the local Approval PIN; dynamic clients get their own secret, and `/token` verifies client credentials + PKCE. Keep `data/` private (it is gitignored).
 > - OAuth redirect URIs are restricted to Gemini/Google HTTPS hosts — `gemini.google.com` and Google's OAuth relay `oauth-redirect.googleusercontent.com` — plus loopback (`http://127.0.0.1` / `http://localhost`); `/authorize` and `/approve` re-check the redirect against the client's registered allowlist.
-> - Fresh installs start in **Read-only** mode. **Workspace (`write`)** allows file edits and `run_cmd`; **Full** additionally allows paths outside the workspace. `run_cmd` executes with your OS user privileges and is **not OS-sandboxed** — the high-risk approval card is a best-effort guard, not a sandbox. Only raise permissions when you trust the client.
+> - Fresh installs start in **Read-only** mode. **Workspace (`write`)** allows file edits and `run_cmd`; **Full** additionally allows paths outside the workspace. `run_cmd` executes with your OS user privileges. On Windows/macOS it is key-isolated from the bridge `data/` directory at the OS level in every mode (Windows: restricted token + ACL; macOS: Seatbelt); it is still not a general OS sandbox. Linux has no key-isolation fallback. The high-risk approval card is a best-effort guard, not a sandbox. Only raise permissions when you trust the client.
 > - Your bridge is exposed through your own HTTPS tunnel; anyone who can reach it can call `/mcp` only with a valid OAuth token.
 > - The Sidecar Token is sent in an `x-gsc-token` request header; SSE and inline preview iframes use short-lived (10 min) tickets, so the long-lived token never appears in URLs. Tickets are accepted only by `/api/events` and path-bound `/preview` URLs. Previews are served only from a separate local-only port (default 8770; the sidecar port no longer serves `/preview`). Preview HTML responses carry a CSP (`connect-src 'self'`, self-only images/media/forms) plus a sandbox with scripts + same-origin for that preview origin, so it keeps fetch/localStorage while blocking external exfiltration. Root-level HTML still binds the whole workspace and shows a warning; only preview trusted pages.
 > - Sidecar APIs (`127.0.0.1:8769`) and previews (`127.0.0.1:8770`) are bound to local-only ports; the public tunnel port serves only MCP + OAuth. OAuth refresh tokens rotate on use and can be revoked from the panel.
@@ -203,7 +203,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 ### 架构与安全边界
 - **官方协议直连**：通过 Gemini 网页版原生 Remote MCP（Streamable HTTP + OAuth 2.1 PKCE）配合自建 HTTPS 隧道（Tailscale / Cloudflare 等）接入。
 - **100% 零 9222 / CDP**：传图/传视频、收生成图、标签页截图、自动唤醒全部通过 Chrome 侧栏扩展 RPC 完成，无需启动调试模式浏览器。
-- **工作区边界与三档权限**：文件工具和 `run_cmd` 的工作目录限定在当前工作区；支持 **只读 / 工作区 / 完全** 三档实时切换。`run_cmd` 本身以你的系统用户身份运行、没有 OS 沙箱——**写权限≈完全控制**。
+- **工作区边界与三档权限**：文件工具和 `run_cmd` 的工作目录限定在当前工作区；支持 **只读 / 工作区 / 完全** 三档实时切换。`run_cmd` 以你的系统用户身份运行。**Windows / macOS** 上会对桥的 `data/` 目录做操作系统级密钥隔离：任何权限档位（包括完全）下命令都无法读写密钥目录；这不是通用 OS 沙箱，命令仍可读写当前用户能访问的其他位置。Linux 没有密钥隔离兜底。
 
 ### 核心功能一览
 1. **本地文件、局部改写与一键撤回**
@@ -297,14 +297,14 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
    - 保存后在跳转的本机授权页输入 **本机授权码**（`setup.mjs` 输出的 `oauth_approval_pin`，也存于 `data/auth_pin.txt`）再点 **允许**，回到对话输入 `@GemSideMCP 列出当前工作区文件` 验证连通即可。
    - 注意：Gemini 自定义 MCP 可能不支持工作/学校账号，部分地区或账号也不一定可见；工具返回的本地文件内容可能进入 Gemini 活动记录，请留意隐私。
 
-   > **安全说明**：OAuth 授权页必须输入本机授权码，别人即使知道你的公网地址也无法自助授权；动态注册客户端各自持有独立密钥，`/token` 会校验客户端凭据 + PKCE；回调地址只允许 Gemini/Google HTTPS（`gemini.google.com` 与 Google OAuth 回调 `oauth-redirect.googleusercontent.com`）或本机回环（127.0.0.1 / localhost），`/authorize` 与 `/approve` 会再次核对。全新安装默认 **只读** 权限；`run_cmd` 以当前系统用户身份执行、**没有 OS 沙箱**，高危审批只是模式匹配兜底，请在信任客户端时才调高权限。`data/` 已被 gitignore，请勿手动提交。侧栏接口与 `/preview` 只监听本机独立端口（默认 8769）；隧道端口只提供 MCP + OAuth。预授权 ticket 只用于 `/api/events` 与绑定目录的预览 iframe（iframe 无 same-origin 沙箱）。OAuth refresh token 使用时轮换，可在侧栏「撤销全部授权」。
+   > **安全说明**：OAuth 授权页必须输入本机授权码，别人即使知道你的公网地址也无法自助授权；动态注册客户端各自持有独立密钥，`/token` 会校验客户端凭据 + PKCE；回调地址只允许 Gemini/Google HTTPS（`gemini.google.com` 与 Google OAuth 回调 `oauth-redirect.googleusercontent.com`）或本机回环（127.0.0.1 / localhost），`/authorize` 与 `/approve` 会再次核对。全新安装默认 **只读** 权限；`run_cmd` 以当前系统用户身份执行；Windows/macOS 上有操作系统级密钥目录隔离（命令无法读写 `data/`），但仍不是通用 OS 沙箱，高危审批只是模式匹配兜底，请在信任客户端时才调高权限。`data/` 已被 gitignore，请勿手动提交。侧栏接口与本机预览分别监听独立本机端口（默认 8769 / 8770）；隧道端口只提供 MCP + OAuth。预授权 ticket 只用于 `/api/events` 与绑定目录的预览 iframe（预览含 CSP + sandbox，且预览只在 8770 提供）。OAuth refresh token 使用时轮换，可在侧栏「撤销全部授权」。
 
 ### 常见问题（FAQ）
 
 - **需要 Gemini API Key 吗？** 不需要。走官方 Remote MCP + 你自己的 `gemini.google.com` 会话，不用 API Key、不用反代、不抠 Cookie。
 - **和 Google 官方有关系吗？** 没有，独立开源项目。
 - **必须开 9222 / CDP 吗？** 不用，浏览器操作全部由 Chrome 侧栏扩展完成，不需要调试端口和独立 Chrome Profile。
-- **安全吗？** 默认只读；OAuth 授权要填本机授权码；动态注册客户端独立密钥；回调地址白名单；高危命令需在侧栏确认并展示完整命令，可选「逐条确认」或「完全（不审批）」命令策略。`run_cmd` 以当前系统用户身份运行、**没有 OS 沙箱**，请只对你信任的客户端提高权限。
+- **安全吗？** 默认只读；OAuth 授权要填本机授权码；动态注册客户端独立密钥；回调地址白名单；高危命令需在侧栏确认并展示完整命令，可选「逐条确认」或「完全（不审批）」命令策略。`run_cmd` 以当前系统用户身份运行；Windows/macOS 上命令无法读写桥的 `data/` 密钥目录，但仍不是通用 OS 沙箱，请只对你信任的客户端提高权限。
 - **支持哪些 MCP 客户端？** 任何支持 Streamable HTTP + OAuth 2.1 的客户端（Gemini Web 自定义连接器、Claude Code、Cursor 等），侧栏 UI 主要面向 Gemini Web。
 - **环境要求？** Node.js ≥ 20（Windows / macOS / Linux 均可）、Chrome（Manifest V3）、一个把 MCP 端口暴露成 HTTPS 的公网入口（Tailscale Funnel / Cloudflare Tunnel，或 Caddy、Nginx 等隧道）；PDF 拼图可选装 Python 依赖；桌面截图模式仅支持 Windows。
 - **「零反代」是什么意思？** 指不反代 Gemini 网页接口、不抠 Cookie（Gemini 通过官方 MCP 连接器连本机桥）；把本机桥暴露给 Gemini Web 仍然需要一个 HTTPS 入口——Tailscale Funnel、Cloudflare Tunnel 或 Caddy / Nginx 都可以。

@@ -4,6 +4,16 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.9] - 2026-12-15
+
+### Added
+- **OS-level key isolation for `run_cmd`** (Windows + macOS; Linux has no fallback): commands can no longer read or write the bridge `data/` directory in any permission mode.
+  - Windows: a small C# helper (built automatically with the built-in .NET Framework `csc.exe` into `%LOCALAPPDATA%\GemSideMCP\bin`) runs commands under a restricted token while preserving the caller's enabled groups and integrity level; the data directory gets a Deny ACE for a per-install capability SID. Fail-closed if the helper cannot be built.
+  - macOS: Seatbelt (`sandbox-exec`) profile denies read/metadata/write of the data directory.
+  - All model file tools also refuse the data directory even in Full mode.
+  - Bridge-control environment variables (`MCP_CLIENT_SECRET`, `MCP_AUTH_PIN`, etc.) are stripped from command environments.
+- Tool descriptions updated; tests cover the data-directory read refusal on Windows/macOS.
+
 ## [1.0.8] - 2026-12-15
 
 ### Changed

@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createCheckpointManager, createPanelFocus, buildHandoff, createApprovalGate } from './enhancements.mjs';
 import { createTunnelManager } from './tunnel_manager.mjs';
+import { createKeySandbox } from './key_sandbox.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -80,8 +81,17 @@ function killTree(pid) {
 const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'gsc-run-'));
 const SERVER_NAME = 'gem-side-mcp';
 const PREVIEW_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; form-action 'self'; frame-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; sandbox allow-scripts allow-same-origin allow-forms allow-modals";
-const SERVER_VERSION = '1.0.8';
+const SERVER_VERSION = '1.0.9';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
+const keySandbox = createKeySandbox({ dataDir: DATA_DIR, log: (...a) => log('[key-sandbox]', ...a) });
+function cleanChildEnv() {
+  const out = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (/^MCP_(CLIENT_SECRET|AUTH_PIN|SIDECAR_TOKEN|TOKEN|SECRET)$/i.test(k)) continue;
+    out[k] = v;
+  }
+  return out;
+}
 process.on('uncaughtException', (e) => log('uncaughtException:', e?.stack || e));
 process.on('unhandledRejection', (e) => log('unhandledRejection:', e?.stack || e));
 
@@ -229,8 +239,16 @@ function realpathOrResolve(absPath) {
 function workspaceRealRoot() {
   try { return fs.realpathSync.native(WORKSPACE); } catch { return path.resolve(WORKSPACE); }
 }
+function isProtectedDataPath(abs) {
+  try {
+    const real = realpathOrResolve(abs);
+    const rel = path.relative(keySandbox.dataReal, real);
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  } catch { return false; }
+}
 function insideWorkspace(p) {
   const abs = path.resolve(WORKSPACE, p || '.');
+  if (isProtectedDataPath(abs)) throw new Error('路径受保护：桥的密钥/数据目录不可通过模型工具访问');
   if (PERMISSION === 'full') return abs;
   const rel = path.relative(workspaceRealRoot(), realpathOrResolve(abs));
   if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) return abs;
@@ -576,14 +594,16 @@ async function toolRunCmd({ cmd = '', python_code = '', node_code = '', cwd = '.
   const outFd = fs.openSync(outF, 'w');
   const errFd = fs.openSync(errF, 'w');
   const started = Date.now();
-  const child = spawn(bin, args, {
+  const wrappedCmd = keySandbox.wrap(bin, args, dir);
+  if (!wrappedCmd.ok) throw new Error('密钥沙箱不可用，已拒绝执行命令：' + wrappedCmd.error);
+  const child = spawn(wrappedCmd.bin, wrappedCmd.args, {
     cwd: dir,
     stdio: ['ignore', outFd, errFd],
     windowsHide: true,
     creationflags: CREATE_NO_WINDOW,
     detached: process.platform !== 'win32',
     env: {
-      ...process.env,
+      ...cleanChildEnv(),
       PATH: ((path.isAbsolute(PYTHON) || PYTHON.includes(path.sep)) && path.dirname(PYTHON) !== '.' ? path.dirname(PYTHON) + path.delimiter : '') + (process.env.PATH || ''),
       PYTHONIOENCODING: 'utf-8',
       PYTHONUTF8: '1',
@@ -1368,7 +1388,7 @@ const TOOLS = [
   },
   {
     name: 'run_cmd',
-    description: '在工作区内执行命令（后台隐藏运行，不弹窗，结束后自动退出；命令里的 powershell/pwsh 会自动加 -WindowStyle Hidden -NoProfile）。也支持内联 python_code / node_code（免去先写临时文件，1步完成）。内置 Python 已在 PATH 中。命令策略（自动仅高危 / 逐条确认 / 完全）由侧栏「连接设置」控制。',
+    description: '在工作区内执行命令（后台隐藏运行，不弹窗，结束后自动退出；命令里的 powershell/pwsh 会自动加 -WindowStyle Hidden -NoProfile）。也支持内联 python_code / node_code（免去先写临时文件，1步完成）。内置 Python 已在 PATH 中。命令策略（自动仅高危 / 逐条确认 / 完全）由侧栏「连接设置」控制。Windows/macOS 上命令无法读写桥的 data 密钥目录（所有权限档均生效；Linux 无此兜底）。',
     inputSchema: {
       type: 'object',
       properties: {
