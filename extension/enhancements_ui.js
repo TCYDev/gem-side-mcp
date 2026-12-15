@@ -1005,6 +1005,13 @@
     if (webUrlInput) webUrlInput.value = targetUrl;
     viewBody.textContent = '';
     const frame = document.createElement('iframe');
+    try {
+      const u = new URL(targetUrl, location.href);
+      const bridge = new URL(API.replace(/\/api\/?$/, '/'));
+      if (u.origin === bridge.origin && u.pathname.startsWith('/preview/')) {
+        frame.setAttribute('sandbox', 'allow-scripts');
+      }
+    } catch (e) {}
     frame.src = targetUrl;
     frame.style.width = '100%';
     frame.style.height = '100%';
@@ -1326,9 +1333,15 @@
         loadApprovals();
         if (data?.action === 'request') msg('⚠ 等待审批：' + (data.item?.reason || '高危操作'));
       } else if (type === 'goal-remind' && data?.wakeText) {
-        // 侧栏开着时由这里直接唤醒（后台任务/目标/审批放行共用）
-        const wakePayload = /^@/.test(String(data.wakeText || '').trim()) ? data.wakeText : ((typeof MCP_MENTION !== 'undefined' ? MCP_MENTION : '@GemSideMCP') + ' ' + String(data.wakeText || '').trim());
-        sendToGeminiTab({ type: 'gsc-send-text', text: wakePayload }).then((wr) => {
+        // 侧栏开着时由这里直接唤醒（后台任务/目标/审批放行共用）；只读权限下不自动发送
+        (async () => {
+          try {
+            const pr = await fetch(`${API}/permission`, { headers: authHeaders() });
+            const pj = pr.ok ? await pr.json() : null;
+            if (!pj || pj.mode === 'read') { msg('当前为只读权限，已跳过自动唤醒'); return; }
+          } catch (e) { return; }
+          const wakePayload = /^@/.test(String(data.wakeText || '').trim()) ? data.wakeText : ((typeof MCP_MENTION !== 'undefined' ? MCP_MENTION : '@GemSideMCP') + ' ' + String(data.wakeText || '').trim());
+          const wr = await sendToGeminiTab({ type: 'gsc-send-text', text: wakePayload });
           if (wr?.ok) {
             fetch(`${API}/reminders`, {
               method: 'POST',
@@ -1337,7 +1350,7 @@
             }).catch(() => {});
             msg((data.id || '').startsWith('bg_') ? '后台任务完成，已自动唤醒对话' : '目标提醒，已自动唤醒对话');
           }
-        });
+        })();
       } else if (type === 'approval-config') {
         gateEnabled = !!data?.enabled;
         renderGateToggle();

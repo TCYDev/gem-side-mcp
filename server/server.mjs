@@ -64,7 +64,14 @@ function hidePowerShell(cmd) {
 /** 结束整棵进程树（超时或残留子进程） */
 function killTree(pid) {
   if (!pid) return;
-  try { spawn('taskkill', ['/T', '/F', '/PID', String(pid)], { windowsHide: true, stdio: 'ignore' }); } catch {}
+  try {
+    if (process.platform === 'win32') {
+      const k = spawn('taskkill', ['/T', '/F', '/PID', String(pid)], { windowsHide: true, stdio: 'ignore' });
+      k.on('error', () => {});
+    } else {
+      process.kill(pid, 'SIGTERM');
+    }
+  } catch {}
 }
 
 const SERVER_NAME = 'gem-side-mcp';
@@ -303,9 +310,7 @@ async function toolPreviewGrid({
   if (list.length > 24) throw new Error('一次最多 24 个输入');
   const g = await buildGrid(list, { pdf_pages, cols, max_width });
   if (open_local) {
-    try {
-      spawn('cmd.exe', ['/c', 'start', '', insideWorkspace(g.meta.output)], { stdio: 'ignore', detached: true, windowsHide: true }).unref();
-    } catch {}
+    try { await desktopRequest({ action: 'open', path: insideWorkspace(g.meta.output) }); } catch {}
   }
   const payload = { ok: true, ...g.meta };
   if (push_to_gemini) {
@@ -537,7 +542,10 @@ async function toolRunCmd({ cmd = '', python_code = '', node_code = '', cwd = '.
     let bgTimedOut = false;
     const bgTimer = setTimeout(() => { bgTimedOut = true; killTree(child.pid); try { child.kill(); } catch {} }, bgTimeoutMs);
     const cmdLabel = python_code ? 'python: ' + String(python_code).slice(0, 100) : node_code ? 'node: ' + String(node_code).slice(0, 100) : String(cmd).slice(0, 160);
+    let bgFinalized = false;
     child.on('exit', async (code) => {
+      if (bgFinalized) return;
+      bgFinalized = true;
       clearTimeout(bgTimer);
       finishJob(jobId);
       try { fs.closeSync(outFd); } catch {}
@@ -558,6 +566,20 @@ async function toolRunCmd({ cmd = '', python_code = '', node_code = '', cwd = '.
           if (reminderQueue.length > 50) reminderQueue.splice(0, reminderQueue.length - 50);
         }
       }
+      setTimeout(() => { fsp.rm(outF, { force: true }).catch(() => {}); fsp.rm(errF, { force: true }).catch(() => {}); if (inlineScript) fsp.rm(inlineScript, { force: true }).catch(() => {}); }, 120000);
+    });
+    child.on('error', async (err) => {
+      if (bgFinalized) return;
+      bgFinalized = true;
+      clearTimeout(bgTimer);
+      finishJob(jobId);
+      try { fs.closeSync(outFd); } catch {}
+      try { fs.closeSync(errFd); } catch {}
+      const stdout = truncate(await fsp.readFile(outF, 'utf8').catch(() => ''), 2000);
+      const stderr = truncate(String(err?.message || err), 1200);
+      const rec = { id: jobId, cmd: cmdLabel, cwd: dir, exitCode: -1, timedOut: bgTimedOut, status: 'failed', ms: Date.now() - started, finishedAt: new Date().toISOString(), outTail: stdout.slice(-600), errTail: stderr.slice(-400) };
+      recentBgJobs.unshift(rec); if (recentBgJobs.length > 15) recentBgJobs.pop();
+      pushEvent('run', { action: 'bg-done', ...rec });
       setTimeout(() => { fsp.rm(outF, { force: true }).catch(() => {}); fsp.rm(errF, { force: true }).catch(() => {}); if (inlineScript) fsp.rm(inlineScript, { force: true }).catch(() => {}); }, 120000);
     });
     return ok({ ok: true, background: true, job_id: jobId, pid: child.pid, wake_on_done: !!wake_on_done, note: '已转入后台托管，可在侧栏「运行中」查看实时日志或中止' });
@@ -725,25 +747,59 @@ async function toolPushImageToGemini(args) {
 }
 
 // ---------- 桌面执行器（直接调用系统命令） ----------
-/** 把请求写进 .open-queue，等打开器回执（队列固定在桥目录下，不跟随工作区） */
+const OPEN_ALLOWED_EXT = new Set([
+  '.pdf',
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.tif', '.tiff', '.svg', '.ico',
+  '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.odt', '.ods', '.odp', '.rtf',
+  '.txt', '.md', '.markdown', '.csv', '.tsv', '.json', '.jsonl', '.log', '.yaml', '.yml', '.xml',
+  '.mp3', '.wav', '.m4a', '.ogg', '.flac', '.mp4', '.webm', '.mov', '.mkv',
+]);
+/** 只允许用默认程序打开文档/媒体，拒绝可执行文件与脚本（避免只读模式下被诱导执行） */
+function openTargetAllowed(target) {
+  let st;
+  try { st = fs.statSync(target); } catch { return { ok: false, error: '目标不存在' }; }
+  if (st.isDirectory()) return { ok: true };
+  const ext = path.extname(target).toLowerCase();
+  if (!OPEN_ALLOWED_EXT.has(ext)) {
+    return { ok: false, error: '出于安全限制，打开功能仅支持 PDF、图片、Office、纯文本与常见音视频文件；可执行脚本/程序请改用 run_cmd，或使用「定位」在文件管理器中查看。' };
+  }
+  return { ok: true };
+}
+function launchDetached(cmd, args, opts = {}) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true, ...opts });
+    child.once('error', (e) => {
+      if (settled) return;
+      settled = true;
+      resolve({ ok: false, error: String(e?.message || e) });
+    });
+    child.once('spawn', () => {
+      if (settled) return;
+      settled = true;
+      try { child.unref(); } catch {}
+      resolve({ ok: true });
+    });
+  });
+}
 async function desktopRequest(payload) {
   const target = String(payload?.path || '');
   const action = payload?.action || 'open';
   if (!target) return { ok: false, error: 'missing path' };
+  if (action === 'open') {
+    const chk = openTargetAllowed(target);
+    if (!chk.ok) return chk;
+  }
   try {
     if (process.platform === 'win32') {
-      if (action === 'reveal') {
-        spawn('explorer.exe', ['/select,' + target], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
-      } else {
-        spawn('cmd.exe', ['/c', 'start', '', target], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-      }
+      if (action === 'reveal') return await launchDetached('explorer.exe', ['/select,' + target], { windowsHide: false });
+      return await launchDetached('cmd.exe', ['/c', 'start', '', target]);
     } else if (process.platform === 'darwin') {
-      spawn('open', action === 'reveal' ? ['-R', target] : [target], { detached: true, stdio: 'ignore' }).unref();
+      return await launchDetached('open', action === 'reveal' ? ['-R', target] : [target]);
     } else {
       const dir = action === 'reveal' ? path.dirname(target) : target;
-      spawn('xdg-open', [dir], { detached: true, stdio: 'ignore' }).unref();
+      return await launchDetached('xdg-open', [dir]);
     }
-    return { ok: true, opened: true };
   } catch (e) {
     return { ok: false, error: String(e.message || e) };
   }
@@ -821,7 +877,10 @@ const TOOL_PERM = {
   harvest_gemini_images: 'write',
   push_image_to_gemini: 'write',
   capture_screenshot: 'write',
+  preview_grid: 'write',
+  open_file: 'write',
   wake_gemini: 'write',
+  add_goal: 'write',
   update_goal: 'write',
   update_plan: 'write',
 };
@@ -966,12 +1025,12 @@ setInterval(() => {
         id: g.id,
         title: g.title,
         at: g.lastRemindAt,
-        wakeText: canWake && !panelOpen && g.wakeText ? g.wakeText : '',
+        wakeText: canWake && !panelOpen && g.wakeText ? ensureMcpPrefix(g.wakeText) : '',
         wakeTarget: g.wakeTarget || '@latest',
       });
       if (reminderQueue.length > 50) reminderQueue.splice(0, reminderQueue.length - 50);
       changed = true;
-      pushEvent('goal-remind', g);
+      pushEvent('goal-remind', canWake ? g : { ...g, wakeText: '' });
       if (g.wakeText && !canWake) {
         pushEvent('wake', { goal: g.id, ok: false, skipped: '权限为只读，未自动发送', at: new Date().toISOString() });
       }
@@ -1087,7 +1146,7 @@ const TOOLS = [
       required: ['inputs'],
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   {
     name: 'capture_screenshot',
@@ -1118,7 +1177,7 @@ const TOOLS = [
       required: ['paths'],
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   {
     name: 'fs_read_batch',
@@ -1157,7 +1216,7 @@ const TOOLS = [
       required: ['files'],
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   },
   {
     name: 'fs_edit_file',
@@ -1218,7 +1277,7 @@ const TOOLS = [
       },
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
   {
     name: 'harvest_gemini_images',
@@ -1232,11 +1291,11 @@ const TOOLS = [
       },
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   {
     name: 'open_file',
-    description: '在用户桌面上用默认程序打开工作区内的文件（PDF/图片/Word 等）。Windows 用 cmd start，macOS 用 open，Linux 用 xdg-open。',
+    description: '在用户桌面上用默认程序打开工作区内的文件（PDF、图片、Office、纯文本、常见音视频）。出于安全限制，不允许打开脚本、可执行文件或未知类型；脚本/命令请用 run_cmd。Windows 用 cmd start，macOS 用 open，Linux 用 xdg-open。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1246,7 +1305,7 @@ const TOOLS = [
       required: ['path'],
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   },
   {
     name: 'add_goal',
@@ -1324,7 +1383,7 @@ const TOOLS = [
       required: [],
       additionalProperties: false,
     },
-    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: 'sidecar_guide',
@@ -1657,12 +1716,14 @@ function validTicket(tk) {
   if (exp < Date.now()) { sidecarTickets.delete(tk); return false; }
   return true;
 }
-function sidecarAuth(req, url) {
+function sidecarAuth(req, url, pathname = '') {
   const h = String(req.headers['x-gsc-token'] || '');
   const a = String(req.headers['authorization'] || '');
   const bearer = a.startsWith('Bearer ') ? a.slice(7).trim() : '';
   if (h && secretEquals(h, SIDECAR_TOKEN)) return true;
   if (bearer && secretEquals(bearer, SIDECAR_TOKEN)) return true;
+  // 短时 ticket 只用于 SSE 事件流（EventSource 不能带请求头）；其它 /api/* 一律要求长期 token 请求头。
+  if (pathname !== '/api/events') return false;
   const tk = url.searchParams.get('ticket') || '';
   return !!tk && validTicket(tk);
 }
@@ -1954,7 +2015,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (p.startsWith('/api/')) {
     if (req.method === 'OPTIONS') { sidecarCors(res); res.writeHead(204); return res.end(); }
-    if (!sidecarAuth(req, url)) { sidecarCors(res); return send(res, 401, { error: 'unauthorized' }); }
+    if (!sidecarAuth(req, url, p)) { sidecarCors(res); return send(res, 401, { error: 'unauthorized' }); }
     try {
       if (p === '/api/ticket') {
         sidecarCors(res);

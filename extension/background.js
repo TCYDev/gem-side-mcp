@@ -46,8 +46,13 @@ async function runGoalCheck() {
     const j = await r.json();
     const items = j.items || [];
     if (!items.length) return;
+    let permMode = 'read';
+    try {
+      const pr = await fetch(`${api}/permission`, { headers: { 'x-gsc-token': token } });
+      if (pr.ok) permMode = (await pr.json()).mode || 'read';
+    } catch {}
     for (const g of items) {
-      if (g.wakeText) {
+      if (g.wakeText && permMode !== 'read') {
         try {
           const tabs = await chrome.tabs.query({});
           const gem = (tabs || []).filter((t) => (t.url || '').includes('gemini.google.com'));
