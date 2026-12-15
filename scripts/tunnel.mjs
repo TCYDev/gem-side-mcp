@@ -28,6 +28,7 @@ Options:
   --port <port>                       Local bridge port (default: MCP_PORT in .env or 8768)
   --dry-run                           Only show the command that would be run
   --no-update-env                     Do not write MCP_PUBLIC_URL into .env
+  --foreground                        Tailscale: run Funnel attached to this terminal (Ctrl+C stops); default is --bg
 
 Docs: TUNNEL.md`);
   process.exit(0);
@@ -35,6 +36,7 @@ Docs: TUNNEL.md`);
 
 const dryRun = has('--dry-run');
 const noUpdate = has('--no-update-env');
+const foreground = has('--foreground');
 const envFile = path.join(ROOT, '.env');
 const env = (() => {
   try {
@@ -107,7 +109,32 @@ function tailscaleFlow(provider) {
 function tailscaleFlow2() {
   console.log(`\n[Tailscale Funnel] exposing http://127.0.0.1:${port} …`);
   if (dryRun) {
-    console.log(`  would run: tailscale funnel --bg ${port}`);
+    console.log(`  would run: tailscale funnel ${foreground ? '' : '--bg '}${port}`);
+    return;
+  }
+  if (foreground) {
+    let fgUrl = env.MCP_PUBLIC_URL || '';
+    if (!fgUrl) {
+      const st = spawnSync('tailscale', ['status', '--json'], { encoding: 'utf8' });
+      try {
+        const dns = JSON.parse(st.stdout).Self?.DNSName?.replace(/\.$/, '');
+        if (dns) fgUrl = 'https://' + dns;
+      } catch {}
+    }
+    if (!fgUrl) {
+      console.error('  Could not determine the public URL automatically. Run `tailscale status --json` or set MCP_PUBLIC_URL manually.');
+      process.exit(1);
+    }
+    fgUrl = fgUrl.replace(/\/$/, '');
+    console.log('  Funnel URL: ' + fgUrl);
+    setEnv('MCP_PUBLIC_URL', fgUrl);
+    showNextSteps(fgUrl);
+    console.log('\n  Foreground mode: running `tailscale funnel ' + port + '` (Ctrl+C stops). Use `tailscale funnel reset` if needed.');
+    const fg = spawnSync('tailscale', ['funnel', port], { stdio: 'inherit' });
+    if (fg.status !== 0) {
+      console.error('\n  ! tailscale funnel exited with code ' + (fg.status ?? 'unknown'));
+      process.exit(fg.status || 1);
+    }
     return;
   }
   // Start funnel in the background; Tailscale may print an authorization URL on first use.

@@ -115,16 +115,15 @@
       const results = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
         world: 'MAIN',
-        args: [uploadId, filename, finalMime, caption, preferPaste],
-        func: async (id, fileNameArg, mimeArg, captionArg, preferPasteArg) => {
+        args: [uploadId, filename, finalMime, caption, preferPaste, GEMINI_SELECTORS],
+        func: async (id, fileNameArg, mimeArg, captionArg, preferPasteArg, gscSel) => {
           const chunks = (window.__gscUploadBuf && window.__gscUploadBuf[id]) || [];
           if (window.__gscUploadBuf) delete window.__gscUploadBuf[id];
           if (!chunks.length) return { ok: false, error: '文件分片丢失' };
-
-          const editor =
-            document.querySelector('div.ql-editor[role="textbox"]') ||
-            document.querySelector('rich-textarea [contenteditable="true"]') ||
-            document.querySelector('.ql-editor');
+          const firstSel = (list, root = document) => { for (const s of list || []) { try { const e = root.querySelector(s); if (e) return e; } catch {} } return null; };
+          const allSel = (list, root = document) => { for (const s of list || []) { try { const n = root.querySelectorAll(s); if (n && n.length) return Array.from(n); } catch {} } return []; };
+          const closestSel = (el, list) => { for (const s of list || []) { try { const h = el && el.closest(s); if (h) return h; } catch {} } return null; };
+          const editor = firstSel(gscSel.editor);
           if (!editor) return { ok: false, error: '未找到 Gemini 输入框' };
 
           const byteArrays = chunks.map((b64) => {
@@ -141,9 +140,7 @@
             return dt;
           }
           function countPreviews() {
-            return document.querySelectorAll(
-              'uploader-file-preview, [data-test-id*="file-preview"], .file-preview-wrapper, .file-preview-container, img.gem-attachment-style-img, mat-chip-row, .uploaded-file-chip, file-preview'
-            ).length;
+            return allSel(gscSel.attachments).length;
           }
           async function waitPreview(base, maxMs = 2200) {
             const t0 = Date.now();
@@ -405,13 +402,19 @@
       const res = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
         world: 'MAIN',
-        func: () => {
+        args: [GEMINI_SELECTORS],
+        func: (gscSel) => {
+          const firstSel = (list, root = document) => { for (const s of list || []) { try { const e = root.querySelector(s); if (e) return e; } catch {} } return null; };
+          const allSel = (list, root = document) => { for (const s of list || []) { try { const n = root.querySelectorAll(s); if (n && n.length) return Array.from(n); } catch {} } return []; };
+          const closestSel = (el, list) => { for (const s of list || []) { try { const h = el && el.closest(s); if (h) return h; } catch {} } return null; };
           const turns = [];
-          const nodes = document.querySelectorAll('user-query, .model-response-text');
+          const users = allSel(gscSel.user);
+          const models = allSel(gscSel.modelText).length ? allSel(gscSel.modelText) : allSel(gscSel.model);
+          const nodes = [...new Set([...users, ...models])].sort((a, b) => (a === b ? 0 : (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)));
           let lastKey = '';
           for (const el of nodes) {
-            const isUser = el.tagName?.toLowerCase() === 'user-query';
-            const src = isUser ? (el.querySelector('.query-text, .query-text-line') || el) : el;
+            const isUser = users.includes(el);
+            const src = isUser ? (firstSel(gscSel.queryText, el) || el) : el;
             let txt = (src.innerText || '').replace(/\s+/g, ' ').trim();
             if (isUser) txt = txt.replace(/^你说\s*/, '');
             if (!txt) continue;
@@ -473,8 +476,11 @@
       await waitTabComplete(newTab.id, 15000);
       const execRes = await chrome.scripting.executeScript({
         target: { tabId: newTab.id },
-        args: [text],
-        func: async (handoffText) => {
+        args: [text, GEMINI_SELECTORS],
+        func: async (handoffText, gscSel) => {
+          const firstSel = (list, root = document) => { for (const s of list || []) { try { const e = root.querySelector(s); if (e) return e; } catch {} } return null; };
+          const allSel = (list, root = document) => { for (const s of list || []) { try { const n = root.querySelectorAll(s); if (n && n.length) return Array.from(n); } catch {} } return []; };
+          const closestSel = (el, list) => { for (const s of list || []) { try { const h = el && el.closest(s); if (h) return h; } catch {} } return null; };
           const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
           const isVisible = (el) => {
             if (!el) return false;
@@ -484,7 +490,7 @@
           // 1. Wait for composer
           let editor = null;
           for (let i = 0; i < 40; i++) {
-            editor = document.querySelector('.ql-editor[contenteditable="true"], rich-textarea [contenteditable="true"], [contenteditable="true"][role="textbox"]');
+            editor = firstSel(gscSel.editor);
             if (editor && isVisible(editor)) break;
             await sleep(250);
           }
@@ -527,7 +533,7 @@
           } catch {}
 
           // 3. Re-query editor, insert handoff text
-          editor = document.querySelector('.ql-editor[contenteditable="true"], rich-textarea [contenteditable="true"], [contenteditable="true"][role="textbox"]') || editor;
+          editor = firstSel(gscSel.editor) || editor;
           editor.focus();
           await sleep(120);
           try {
@@ -626,7 +632,7 @@
     try {
       const d = await apiGet('/checkpoints/diff', { id: cp.id });
       currentFile = cp.path;
-      viewTitle.textContent = 'Diff · ' + cp.path + (d.isText ? ` (+${d.add}/-${d.del})` : '');
+      viewTitle.textContent = (d.isDir ? L('目录快照', 'Directory snapshot') : 'Diff') + ' · ' + cp.path + (d.isText ? ` (+${d.add}/-${d.del})` : '');
       viewBody.textContent = '';
       viewEl.classList.add('on');
 
@@ -741,17 +747,20 @@
         (item.requireConfirm ? `<label class="apr-confirm"><input type="checkbox" class="apr-ok" disabled> 我已查看完整命令并确认执行</label>` : '') +
         `<div class="apr-btns">` +
           `<button class="btn apr-allow">允许执行</button>` +
+          (item.rememberable ? `<button class="btn apr-allow-always" title="允许并记住这条完整命令（加入命令白名单）">始终允许该命令</button>` : '') +
           `<button class="btn apr-deny">拒绝</button>` +
         `</div>`;
       const sumEl = card.querySelector('.apr-sum');
       sumEl.textContent = full; // 完整命令，不截断
       const allowBtn = card.querySelector('.apr-allow');
+      const alwaysBtn = card.querySelector('.apr-allow-always');
       const chk = card.querySelector('.apr-ok');
       const expandBtn = card.querySelector('.apr-expand');
       let expanded = !longText;
       if (chk) {
         allowBtn.disabled = true;
-        chk.onchange = () => { allowBtn.disabled = !chk.checked; };
+        if (alwaysBtn) alwaysBtn.disabled = true;
+        chk.onchange = () => { allowBtn.disabled = !chk.checked; if (alwaysBtn) alwaysBtn.disabled = !chk.checked; };
       }
       if (expandBtn) {
         expandBtn.onclick = () => {
@@ -762,17 +771,18 @@
         };
       }
       allowBtn.onclick = () => decideApproval(item.id, 'allow', chk ? chk.checked : false);
+      if (alwaysBtn) alwaysBtn.onclick = () => decideApproval(item.id, 'allow', chk ? chk.checked : false, true);
       card.querySelector('.apr-deny').onclick = () => decideApproval(item.id, 'deny');
       aprBanner.appendChild(card);
     }
   }
 
-  async function decideApproval(id, decision, confirmReviewed = false) {
+  async function decideApproval(id, decision, confirmReviewed = false, rememberCommand = false) {
     try {
       const r = await fetch(`${API}/approvals/decide`, {
         method: 'POST',
         headers: authHeaders({ 'content-type': 'application/json' }),
-        body: JSON.stringify({ id, decision, confirmReviewed: !!confirmReviewed }),
+        body: JSON.stringify({ id, decision, confirmReviewed: !!confirmReviewed, rememberCommand: !!rememberCommand }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.ok === false) {
@@ -782,9 +792,9 @@
       }
       if (decision === 'allow' && d?.mode === 'delayed' && d?.wakeText) {
         const wr = await sendToGeminiTab({ type: 'gsc-send-text', text: d.wakeText });
-        msg(wr?.ok ? '已允许执行，并已自动唤醒对话继续' : ('已允许执行（自动唤醒失败：' + (wr?.error || '') + '）'));
+        msg(wr?.ok ? ('已允许执行' + (d?.remembered ? '，并已加入命令白名单' : '') + '，并已自动唤醒对话继续') : ('已允许执行' + (d?.remembered ? '，并已加入命令白名单' : '') + '（自动唤醒失败：' + (wr?.error || '') + '）'));
       } else {
-        msg(decision === 'allow' ? '已允许执行' : '已拒绝该高危操作');
+        msg(decision === 'allow' ? ('已允许执行' + (d?.remembered ? '，并已加入命令白名单' : '')) : '已拒绝该高危操作');
       }
       loadApprovals();
     } catch (e) {
@@ -840,8 +850,11 @@
       const res = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
         world: 'MAIN',
-        args: [count],
-        func: async (nArg) => {
+        args: [count, GEMINI_SELECTORS],
+        func: async (nArg, gscSel) => {
+          const firstSel = (list, root = document) => { for (const s of list || []) { try { const e = root.querySelector(s); if (e) return e; } catch {} } return null; };
+          const allSel = (list, root = document) => { for (const s of list || []) { try { const n = root.querySelectorAll(s); if (n && n.length) return Array.from(n); } catch {} } return []; };
+          const closestSel = (el, list) => { for (const s of list || []) { try { const h = el && el.closest(s); if (h) return h; } catch {} } return null; };
           const n = Math.max(1, Math.min(10, Number(nArg) || 1));
           const imgs = [];
           const seen = new Set();
@@ -849,7 +862,7 @@
             const w = img.naturalWidth || 0;
             const h = img.naturalHeight || 0;
             if (w < 400 || h < 400) continue;
-            if (img.closest('user-query, .user-query-container, uploader-file-preview')) continue;
+            if (closestSel(img, [...(gscSel.user || []), ...(gscSel.attachments || [])])) continue;
             const src = img.currentSrc || img.src || '';
             if (!src || seen.has(src)) continue;
             seen.add(src);
@@ -922,13 +935,14 @@
           if (tab) {
             const sr = await chrome.scripting.executeScript({
               target: { tabId: tab.id },
-              world: 'MAIN',
-              func: async () => {
+              args: [GEMINI_SELECTORS],
+              func: async (gscSel) => {
                 // 等待当前回复结束（无停止按钮）且发送按钮可用，最多等 15 秒
+                const allSel = (list, root = document) => { for (const s of list || []) { try { const n = root.querySelectorAll(s); if (n && n.length) return Array.from(n); } catch {} } return []; };
                 const t0 = Date.now();
                 while (Date.now() - t0 < 15000) {
-                  const stopBtn = document.querySelector('button[aria-label*="Stop"], button[aria-label*="停止"]');
-                  const sendBtn = document.querySelector('button.send-button:not([disabled]), button[aria-label*="Send"]:not([disabled]), button[aria-label*="发送"]:not([disabled])');
+                  const stopBtn = allSel(gscSel.stopButton)[0] || null;
+                  const sendBtn = allSel(gscSel.sendButton).find((b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true') || null;
                   if (!stopBtn && sendBtn && sendBtn.getAttribute('aria-disabled') !== 'true') {
                     sendBtn.click();
                     return true;
@@ -1008,9 +1022,9 @@
     const frame = document.createElement('iframe');
     try {
       const u = new URL(targetUrl, location.href);
-      const bridge = new URL(API.replace(/\/api\/?$/, '/'));
+      const bridge = new URL(typeof previewBaseUrl === 'function' ? previewBaseUrl() : API.replace(/\/api\/?$/, '/'));
       if (u.origin === bridge.origin && u.pathname.startsWith('/preview/')) {
-        frame.setAttribute('sandbox', 'allow-scripts');
+        frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
       }
     } catch (e) {}
     frame.src = targetUrl;
@@ -1052,7 +1066,7 @@
     try {
       const ticket = await fetchSidecarTicket(it.path);
       activePreviewTicket = ticket;
-      prevUrl = `${API.replace(/\/api\/?$/, '')}/preview/${encPath}?ticket=${encodeURIComponent(ticket)}`;
+      prevUrl = `${typeof previewBaseUrl === 'function' ? previewBaseUrl() : API.replace(/\/api\/?$/, '')}/preview/${encPath}?ticket=${encodeURIComponent(ticket)}`;
     } catch (err) {
       return msg('预览失败：' + err.message);
     }
@@ -1080,7 +1094,7 @@
   if (webTabBtn) {
     webTabBtn.onclick = () => {
       if (activeHtmlItem && activePreviewTicket) {
-        const base = API.replace(/\/api\/?$/, '');
+        const base = typeof previewBaseUrl === 'function' ? previewBaseUrl() : API.replace(/\/api\/?$/, '');
         chrome.tabs.create({ url: `${base}/preview-auth?ticket=${encodeURIComponent(activePreviewTicket)}&file=${encodeURIComponent(activeHtmlItem.path)}` });
         return;
       }
@@ -1185,10 +1199,15 @@
       if (!tab) { msg('未找到 Gemini 标签页'); return; }
       const res = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
-        func: () => {
-          const els = document.querySelectorAll('model-response .model-response-text, model-response');
-          const last = els.length ? els[els.length - 1] : null;
-          return last ? (last.innerText || '').trim() : '';
+        args: [GEMINI_SELECTORS],
+        func: (gscSel) => {
+          const allSel = (list, root = document) => { for (const s of list || []) { try { const n = root.querySelectorAll(s); if (n && n.length) return Array.from(n); } catch {} } return []; };
+          const one = (list, root = document) => { for (const s of list || []) { try { const e = root.querySelector(s); if (e) return e; } catch {} } return null; };
+          const models = allSel(gscSel.model);
+          const last = models.length ? models[models.length - 1] : null;
+          if (!last) return '';
+          const inner = one(gscSel.modelText, last) || last;
+          return (inner.innerText || '').trim();
         },
       });
       const text = res?.[0]?.result || '';
@@ -1238,8 +1257,10 @@
       if (!tab) { msg('未找到 Gemini 标签页'); return; }
       const res = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
-        func: () => {
-          const responses = Array.from(document.querySelectorAll('model-response'));
+        args: [GEMINI_SELECTORS],
+        func: (gscSel) => {
+          const allSel = (list, root = document) => { for (const s of list || []) { try { const n = root.querySelectorAll(s); if (n && n.length) return Array.from(n); } catch {} } return []; };
+          const responses = allSel(gscSel.model);
           const lastResp = responses.length ? responses[responses.length - 1] : null;
           const pickFrom = (root) => {
             if (!root) return '';
@@ -1269,13 +1290,15 @@
       if (!tab) { msg('未找到 Gemini 标签页'); return; }
       const res = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
-        func: () => {
-          const els = document.querySelectorAll('user-query');
+        args: [GEMINI_SELECTORS],
+        func: (gscSel) => {
+          const allSel = (list, root = document) => { for (const s of list || []) { try { const n = root.querySelectorAll(s); if (n && n.length) return Array.from(n); } catch {} } return []; };
+          const els = allSel(gscSel.user);
           const last = els.length ? els[els.length - 1] : null;
           if (!last) return '';
-          const lines = Array.from(last.querySelectorAll('.query-text-line, .query-text'));
+          const lines = allSel(gscSel.queryText, last);
           let txt = lines.length
-            ? (last.querySelector('.query-text')?.innerText || lines.map((n) => n.innerText || '').join('\n'))
+            ? ((lines[0] && lines[0].innerText) || lines.map((n) => n.innerText || '').join('\n'))
             : (last.innerText || '');
           txt = txt.replace(/^(?:你说|You said)[\s\u00a0:：]*/i, '').trim();
           return txt;

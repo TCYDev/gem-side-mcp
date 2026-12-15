@@ -38,6 +38,7 @@ try {
 const HOST = process.env.MCP_HOST || '127.0.0.1';
 const PORT = Number(process.env.MCP_PORT || 8768);
 const SIDECAR_PORT = Number(process.env.MCP_SIDECAR_PORT || PORT + 1);
+const PREVIEW_PORT = Number(process.env.MCP_PREVIEW_PORT || SIDECAR_PORT + 1);
 const PYTHON = process.env.MCP_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 
 const expandHome = (p) => String(p || '').replace(/^~(?=$|[\\/])/, os.homedir());
@@ -77,7 +78,7 @@ function killTree(pid) {
 
 const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'gsc-run-'));
 const SERVER_NAME = 'gem-side-mcp';
-const SERVER_VERSION = '1.0.3';
+const SERVER_VERSION = '1.0.4';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 process.on('uncaughtException', (e) => log('uncaughtException:', e?.stack || e));
 process.on('unhandledRejection', (e) => log('unhandledRejection:', e?.stack || e));
@@ -490,17 +491,26 @@ async function toolFsManage({ action, path: relPath, dest = '', recursive = fals
     const dstAbs = insideWorkspace(dest);
     await fsp.mkdir(path.dirname(dstAbs), { recursive: true });
     const dstSt = await fsp.stat(dstAbs).catch(() => null);
-    const srcCp = (action === 'move' && st.isFile())
+    const srcIsDir = st.isDirectory();
+    const srcCp = (action === 'move' && (st.isFile() || srcIsDir))
       ? await checkpoints.snapshotBefore(abs, path.relative(WORKSPACE, abs) || relPath, 'fs_manage:move').catch(() => null)
       : null;
-    const dstCp = (dstSt && dstSt.isFile())
-      ? await checkpoints.snapshotBefore(dstAbs, path.relative(WORKSPACE, dstAbs) || dest, 'fs_manage:' + action).catch(() => null)
+    const dstCp = (dstSt || (srcIsDir && action === 'copy') || (srcIsDir && action === 'move'))
+      ? await checkpoints.snapshotBefore(dstAbs, path.relative(WORKSPACE, dstAbs) || dest, 'fs_manage:' + action, { expectDir: srcIsDir }).catch(() => null)
       : null;
     if (action === 'move') await fsp.rename(abs, dstAbs);
     else await fsp.cp(abs, dstAbs, { recursive: true });
-    if (srcCp) await checkpoints.commitAfter(srcCp).catch(() => null);
-    if (dstCp) await checkpoints.commitAfter(dstCp).catch(() => null);
-    return ok({ ok: true, action, from: relPath, to: dest });
+    const srcRec = srcCp ? await checkpoints.commitAfter(srcCp).catch(() => null) : null;
+    const dstRec = dstCp ? await checkpoints.commitAfter(dstCp).catch(() => null) : null;
+    const out = { ok: true, action, from: relPath, to: dest };
+    const dirToks = [srcCp, dstCp].filter((t) => t && t.isDir);
+    if (dirToks.length) {
+      out.recoverable_in_checkpoints = dirToks.some((t) => !t.snapshotSkipped && (t.existed ? !!t.beforeDir : true));
+      const skipped = dirToks.filter((t) => t.snapshotSkipped).map((t) => t.relPath + '：' + t.snapshotSkipped);
+      if (skipped.length) out.warning = '目录快照未完成，无法通过检查点完整撤回：' + skipped.join('；');
+    }
+    if (srcRec || dstRec) out.checkpoints = [srcRec, dstRec].filter(Boolean).map((r) => r.id);
+    return ok(out);
   }
 
   // delete
@@ -508,8 +518,13 @@ async function toolFsManage({ action, path: relPath, dest = '', recursive = fals
     if (!recursive) {
       throw new Error('删除目录需显式传入 recursive=true（会触发高危审批保护）');
     }
+    const dirCp = await checkpoints.snapshotBefore(abs, path.relative(WORKSPACE, abs) || relPath, 'fs_manage:delete').catch(() => null);
     await fsp.rm(abs, { recursive: true, force: true });
-    return ok({ ok: true, action, path: relPath, kind: 'dir', recursive: true });
+    const rec = dirCp ? await checkpoints.commitAfter(dirCp).catch(() => null) : null;
+    const out = { ok: true, action, path: relPath, kind: 'dir', recursive: true, recoverable_in_checkpoints: !!(dirCp && !dirCp.snapshotSkipped) };
+    if (rec) out.checkpoints = [rec.id];
+    if (dirCp?.snapshotSkipped) out.warning = '目录快照未完成（' + dirCp.snapshotSkipped + '），本次递归删除无法通过检查点撤回';
+    return ok(out);
   }
   // 单文件安全删除：先存一份 Checkpoint 快照，支持在侧栏「变更」一键撤回恢复
   const cpTok = await checkpoints.snapshotBefore(abs, path.relative(WORKSPACE, abs) || relPath, 'fs_manage:delete').catch(() => null);
@@ -913,6 +928,45 @@ try {
 
 const PERM_RANK = { read: 0, write: 1, full: 2 };
 const PERM_LABEL = { read: '只读', write: '工作区可写', full: '完全权限' };
+const CMD_POLICY_FILE = path.join(DATA_DIR, 'command_policy.json');
+const CMD_POLICY_MODES = ['high', 'all', 'whitelist'];
+let CMD_POLICY = { mode: 'high', allow: [] };
+try {
+  const j = JSON.parse(fs.readFileSync(CMD_POLICY_FILE, 'utf8'));
+  if (CMD_POLICY_MODES.includes(j.mode)) CMD_POLICY.mode = j.mode;
+  if (Array.isArray(j.allow)) CMD_POLICY.allow = [...new Set(j.allow.filter((s) => typeof s === 'string').map((s) => s.trim()).filter(Boolean))].slice(0, 500);
+} catch {}
+function commandCodeOf(args) {
+  return [args?.cmd, args?.python_code, args?.node_code].filter(Boolean).join('\n').trim();
+}
+function isCommandAllowlisted(code) {
+  const c = String(code || '').trim();
+  return !!c && CMD_POLICY.allow.includes(c);
+}
+function saveCommandPolicy() {
+  try { fs.writeFileSync(CMD_POLICY_FILE, JSON.stringify(CMD_POLICY, null, 2), { encoding: 'utf8', mode: 0o600 }); } catch {}
+}
+function setCommandPolicy(next = {}) {
+  const mode = next.mode !== undefined ? String(next.mode) : CMD_POLICY.mode;
+  if (!CMD_POLICY_MODES.includes(mode)) throw new Error('未知命令策略：' + mode);
+  if (next.allow !== undefined) {
+    if (!Array.isArray(next.allow)) throw new Error('allow 必须是字符串数组');
+    CMD_POLICY.allow = [...new Set(next.allow.filter((s) => typeof s === 'string').map((s) => s.trim()).filter(Boolean))].slice(0, 500);
+  }
+  CMD_POLICY.mode = mode;
+  saveCommandPolicy();
+  pushEvent('command-policy', { mode: CMD_POLICY.mode, allowCount: CMD_POLICY.allow.length });
+  return { mode: CMD_POLICY.mode, allow: CMD_POLICY.allow };
+}
+function addCommandAllow(code) {
+  const c = String(code || '').trim();
+  if (!c) return false;
+  if (!CMD_POLICY.allow.includes(c)) CMD_POLICY.allow.push(c);
+  if (CMD_POLICY.allow.length > 500) CMD_POLICY.allow = CMD_POLICY.allow.slice(-500);
+  saveCommandPolicy();
+  pushEvent('command-policy', { mode: CMD_POLICY.mode, allowCount: CMD_POLICY.allow.length });
+  return true;
+}
 
 // 工具所需最低权限（未列出的按 read 处理）
 const TOOL_PERM = {
@@ -1304,7 +1358,7 @@ const TOOLS = [
   },
   {
     name: 'fs_manage',
-    description: '工作区内目录与文件管理（新建目录 mkdir、移动/重命名 move、复制 copy、单文件安全删除 delete）。单文件删除会自动写入 Checkpoint 快照支持侧栏一键撤回；递归删目录需 recursive=true 并受高危审批保护。',
+    description: '工作区内目录与文件管理（新建目录 mkdir、移动/重命名 move、复制 copy、删除 delete）。单文件删除与目录 move/copy/delete 会生成 Checkpoint 快照支持侧栏撤回；目录快照上限 2000 文件 / 50MB，超限会在结果中明确提示且无法完整撤回；递归删目录需 recursive=true 并受高危审批保护。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1320,7 +1374,7 @@ const TOOLS = [
   },
   {
     name: 'run_cmd',
-    description: '在工作区内执行命令（后台隐藏运行，不弹窗，结束后自动退出；命令里的 powershell/pwsh 会自动加 -WindowStyle Hidden -NoProfile）。也支持内联 python_code / node_code（免去先写临时文件，1步完成）。内置 Python 已在 PATH 中。',
+    description: '在工作区内执行命令（后台隐藏运行，不弹窗，结束后自动退出；命令里的 powershell/pwsh 会自动加 -WindowStyle Hidden -NoProfile）。也支持内联 python_code / node_code（免去先写临时文件，1步完成）。内置 Python 已在 PATH 中。命令策略（仅高危 / 逐条确认 / 白名单）由侧栏「连接设置」控制。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1520,7 +1574,23 @@ async function handleRpc(msg) {
     const args = params?.arguments || {};
     try {
       assertToolAllowed(name);
-      const risk = approvalGate.detectHighRisk(name, args, WORKSPACE);
+      let risk = null;
+      let commandAllowlisted = false;
+      const commandCode = name === 'run_cmd' ? commandCodeOf(args) : '';
+      if (name === 'run_cmd' && commandCode) {
+        commandAllowlisted = isCommandAllowlisted(commandCode);
+        if (!commandAllowlisted) {
+          if (CMD_POLICY.mode === 'whitelist') throw new Error('命令不在白名单中（当前策略：白名单）。请让用户在侧栏「连接设置」把完整命令加入命令白名单后再试。');
+          if (CMD_POLICY.mode === 'all') {
+            if (commandCode.length > 20000) throw new Error('命令过长（' + commandCode.length + ' 字符，审批上限 20000），无法安全展示完整内容，已拒绝执行。请拆分命令或把脚本写入工作区文件后执行。');
+            risk = { reason: '命令策略：逐条确认', summary: commandCode, summaryLen: commandCode.length, requireConfirm: commandCode.length > 2000, command: commandCode };
+          }
+        }
+      }
+      if (!(name === 'run_cmd' && commandAllowlisted)) {
+        if (!risk) risk = approvalGate.detectHighRisk(name, args, WORKSPACE);
+        if (risk && name === 'run_cmd' && !risk.command) risk.command = commandCode;
+      }
       if (risk) {
         if (risk.reject) throw new Error(risk.reject);
         const apr = await approvalGate.requestApproval({
@@ -1529,6 +1599,7 @@ async function handleRpc(msg) {
           summary: risk.summary,
           fpSource: JSON.stringify(args || {}),
           requireConfirm: risk.requireConfirm === true,
+          command: risk.command || '',
         });
         if (apr.status === 'pending') {
           const pendingRes = ok({
@@ -1860,8 +1931,10 @@ const baseHandler = async (req, res) => {
   const p = url.pathname;
   const role = req.__gscRole || 'mcp';
   const sidecarOnly = p === '/api' || p.startsWith('/api/') || p === '/preview' || p === '/preview-auth' || p.startsWith('/preview/');
+  const previewOnly = p === '/preview' || p === '/preview-auth' || p.startsWith('/preview/');
   if (role === 'sidecar' && !sidecarOnly) return send(res, 404, { error: 'not found' });
   if (role === 'mcp' && sidecarOnly) return send(res, 404, { error: 'not found' });
+  if (role === 'preview' && !previewOnly) return send(res, 404, { error: 'not found' });
   if (p !== '/health') {
     log('REQ', req.method, p, 'ua=' + String(req.headers['user-agent'] || '').slice(0, 40), 'ip=' + String(req.socket.remoteAddress || ''));
   }
@@ -2265,6 +2338,22 @@ const baseHandler = async (req, res) => {
         sidecarCors(res);
         return send(res, 200, { ok: true, ...data });
       }
+      if (p === '/api/command-policy') {
+        if (req.method === 'POST') {
+          let obj = {};
+          try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
+          try {
+            const out = setCommandPolicy(obj);
+            sidecarCors(res);
+            return send(res, 200, { ok: true, ...out });
+          } catch (e) {
+            sidecarCors(res);
+            return send(res, 400, { ok: false, error: String(e.message || e) });
+          }
+        }
+        sidecarCors(res);
+        return send(res, 200, { ok: true, mode: CMD_POLICY.mode, allow: CMD_POLICY.allow });
+      }
       if (p === '/api/approvals') {
         sidecarCors(res);
         return send(res, 200, { ok: true, enabled: approvalGate.enabled, items: approvalGate.list() });
@@ -2277,9 +2366,12 @@ const baseHandler = async (req, res) => {
       }
       if (p === '/api/approvals/decide' && req.method === 'POST') {
         let obj = {}; try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
+        const pendingItem = approvalGate.peek ? approvalGate.peek(String(obj.id || '')) : null;
         const r = approvalGate.decide(String(obj.id || ''), String(obj.decision || 'deny'), obj.confirmReviewed === true);
+        let remembered = false;
+        if (r.ok && obj.rememberCommand === true && pendingItem?.command) remembered = addCommandAllow(pendingItem.command);
         sidecarCors(res);
-        return send(res, r.ok ? 200 : (r.code === 'confirm_required' ? 428 : 404), r);
+        return send(res, r.ok ? 200 : (r.code === 'confirm_required' ? 428 : 404), { ...r, remembered });
       }
       if (p === '/api/approvals/config' && req.method === 'POST') {
         let obj = {}; try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
@@ -2382,7 +2474,7 @@ const baseHandler = async (req, res) => {
           return send(res, 200, { ok: true, mode, label: PERM_LABEL[mode] });
         }
         sidecarCors(res);
-        return send(res, 200, { ok: true, mode: PERMISSION, label: PERM_LABEL[PERMISSION] });
+        return send(res, 200, { ok: true, mode: PERMISSION, label: PERM_LABEL[PERMISSION], preview_port: PREVIEW_PORT });
       }
       if (p === '/api/events') {
         sidecarCors(res);
@@ -2467,11 +2559,13 @@ function makeServer(role) {
 }
 const server = makeServer('mcp');
 const sidecarServer = makeServer('sidecar');
+const previewServer = makeServer('preview');
 
 server.listen(PORT, HOST, () => {
   console.log('');
   console.log('  MCP 端点   ' + PUBLIC_URL + '/mcp');
   console.log('  侧栏接口   http://127.0.0.1:' + SIDECAR_PORT + '/api');
+  console.log('  预览接口   http://127.0.0.1:' + PREVIEW_PORT + '/preview');
   console.log('  客户端 ID  ' + CLIENT_ID);
   console.log('  工作区     ' + WORKSPACE);
   console.log('  工具       ' + TOOLS.map((t) => t.name).join(', '));
@@ -2480,4 +2574,8 @@ server.listen(PORT, HOST, () => {
 sidecarServer.on('error', (e) => console.error('Sidecar listener error:', e.message));
 sidecarServer.listen(SIDECAR_PORT, '127.0.0.1', () => {
   console.log('  Sidecar (local only) http://127.0.0.1:' + SIDECAR_PORT + '/api');
+});
+previewServer.on('error', (e) => console.error('Preview listener error:', e.message));
+previewServer.listen(PREVIEW_PORT, '127.0.0.1', () => {
+  console.log('  Preview (local only) http://127.0.0.1:' + PREVIEW_PORT + '/preview');
 });

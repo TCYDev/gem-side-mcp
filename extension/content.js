@@ -3,6 +3,7 @@
   'use strict';
   if (window.__gscContentLoaded) return;
   window.__gscContentLoaded = true;
+  const S = globalThis.GEMINI_SELECTORS;
 
   // 光标下的路径片段：含 / 或 \\，不含空白与常见标点
   function tokenAtPoint(x, y) {
@@ -18,8 +19,8 @@
     }
     if (!range || !range.startContainer || range.startContainer.nodeType !== 3) return null;
     const node = range.startContainer;
-    if (node.parentElement && node.parentElement.closest('.ql-editor, input, textarea')) return null;
-    if (node.parentElement && !node.parentElement.closest('model-response')) return null;
+    if (node.parentElement && gscClosest(node.parentElement, [...S.editor, 'input', 'textarea'])) return null;
+    if (node.parentElement && !gscClosest(node.parentElement, S.model)) return null;
     if (node.parentElement && node.parentElement.closest('a')) return null;
     const text = node.nodeValue || '';
     const pos = range.startOffset;
@@ -91,24 +92,24 @@
   }
 
   function domStats() {
-    const userEls = document.querySelectorAll('user-query');
-    const modelEls = document.querySelectorAll('model-response');
+    const userEls = gscAll(S.user);
+    const modelEls = gscAll(S.model);
     let chars = 0;
     userEls.forEach((el) => { chars += (el.innerText || '').length; });
     modelEls.forEach((el) => { chars += (el.innerText || '').length; });
     let images = 0;
-    document.querySelectorAll('user-query img, model-response img').forEach((img) => {
+    document.querySelectorAll(S.user.concat(S.model).map((s) => s + ' img').join(', ')).forEach((img) => {
       const w = img.naturalWidth || img.width || 0;
       const h = img.naturalHeight || img.height || 0;
       if (w >= 48 || h >= 48) images++;
     });
-    const videos = document.querySelectorAll('user-query video, model-response video').length;
-    const files = document.querySelectorAll('user-query [data-test-id*="file"], user-query .file-preview, user-query .attachment-chip, user-query file-chip, user-query uploader-file-preview').length;
+    const videos = document.querySelectorAll(S.user.concat(S.model).map((s) => s + ' video').join(', ')).length;
+    const files = document.querySelectorAll(S.user.flatMap((u) => S.attachments.map((a) => u + ' ' + a)).join(', ')).length;
     const lastUserEl = userEls.length ? userEls[userEls.length - 1] : null;
     const lastModelEl = modelEls.length ? modelEls[modelEls.length - 1] : null;
-    const lastUserInner = lastUserEl ? (lastUserEl.querySelector('.query-text') || lastUserEl) : null;
+    const lastUserInner = lastUserEl ? (gscFirst(S.queryText, lastUserEl) || lastUserEl) : null;
     const lastUserText = lastUserInner ? (lastUserInner.innerText || '').replace(/^(?:你说|You said)[\s\u00a0:：]*/i, '').trim().slice(0, 600) : '';
-    const lastModelInner = lastModelEl ? (lastModelEl.querySelector('.model-response-text') || lastModelEl) : null;
+    const lastModelInner = lastModelEl ? (gscFirst(S.modelText, lastModelEl) || lastModelEl) : null;
     const lastModelText = lastModelInner ? (lastModelInner.innerText || '').trim().slice(0, 600) : '';
     return { turns: Math.max(userEls.length, modelEls.length), chars, images, videos, files, lastUserText, lastModelText };
   }
@@ -139,7 +140,8 @@
       files: led.files || 0,
       lastUserText: cur.lastUserText || '',
       lastModelText: cur.lastModelText || '',
-      domMissing: location.pathname.startsWith('/app/') && !document.querySelectorAll('user-query').length && !document.querySelectorAll('model-response').length,
+      domMissing: location.pathname.startsWith('/app/') && !gscAll(S.user).length && !gscAll(S.model).length,
+      editorMissing: !gscFirst(S.editor),
       title: title.slice(0, 120),
       path,
     };
@@ -173,9 +175,7 @@
 
   // —— 侧栏/后台要求发送一条消息（定时唤醒用）——
   async function sendTextToPage(text) {
-    const editor = document.querySelector('div.ql-editor[role="textbox"]') ||
-      document.querySelector('[contenteditable="true"][role="textbox"]') ||
-      document.querySelector('.ql-editor');
+    const editor = gscFirst(S.editor);
     if (!editor) return { ok: false, error: '未找到输入框' };
     editor.focus();
     const sel = window.getSelection();
@@ -207,9 +207,7 @@
   }
 
   function findEditor() {
-    return document.querySelector('div.ql-editor[role="textbox"]') ||
-      document.querySelector('rich-textarea [contenteditable="true"]') ||
-      document.querySelector('[contenteditable="true"][role="textbox"]');
+    return gscFirst(S.editor);
   }
 
   function insertTextToPage(text) {

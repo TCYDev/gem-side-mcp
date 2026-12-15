@@ -1,5 +1,11 @@
 # Security Policy
 
+## Command policy and snapshots
+
+- The Side Panel connection card offers three command policies: **High-risk only** (default), **Confirm every command**, and **Whitelist only** (unlisted commands are denied). The approval card can add the exact full command/code to `data/command_policy.json` (**Always allow this command**). The policy applies to foreground, background, and inline Python/Node `run_cmd` calls.
+- Directory `move`/`copy`/`delete` snapshots are bounded (2000 files / 50 MB); over-limit results are reported explicitly and are not fully recoverable. `run_cmd` changes are not snapshotted.
+- These controls are approval-layer guardrails, not OS sandboxing. `run_cmd` still runs with the bridge user's privileges.
+
 ## Supported Versions
 
 | Version | Supported |
@@ -10,7 +16,7 @@
 
 GemSideMCP runs a local MCP server on your machine and exposes an OAuth 2.1 (PKCE) endpoint through your own HTTPS tunnel:
 
-- **Authentication**: Access to `/mcp` is protected by OAuth 2.1 + PKCE; local Side Panel control APIs require the generated Sidecar Token stored in `data/`. Sidecar APIs and `/preview` are served on a separate local-only port (default 8769); the public port serves only `/mcp` and OAuth endpoints.
+- **Authentication**: Access to `/mcp` is protected by OAuth 2.1 + PKCE; local Side Panel control APIs require the generated Sidecar Token stored in `data/`. Sidecar APIs are served on one local-only port and previews on another local-only port (defaults 8769 and 8770) (default 8769); the public port serves only `/mcp` and OAuth endpoints.
 - **Workspace Boundaries**: File-tool operations and `run_cmd` working directories are confined to the workspace via the 3-level permission switch. `run_cmd` itself runs with the user's OS privileges and is not OS-sandboxed; write permission is effectively full control.
 - **High-Risk Approval Gate**: Pattern-matched high-risk commands, recursive directory deletion and out-of-workspace writes pause for Side Panel confirmation. This is a best-effort guard, not a complete policy engine.
 - **Extension Scope**: `extension/manifest.json` restricts `host_permissions` to `https://gemini.google.com/*`, `http://127.0.0.1/*`, and `http://localhost/*`.

@@ -20,7 +20,7 @@ Gemini Web connects to the server through its native custom Remote MCP connector
 
 - Node.js >= 20
 - Chrome (Manifest V3, side panel)
-- A public HTTPS tunnel forwarding to the local MCP port (default 8768); the sidecar API listens on a separate local-only port (default 8769)
+- A public HTTPS tunnel forwarding to the local MCP port (default 8768); the sidecar API listens on a separate local-only port (default 8769) and previews on another local-only port (default 8770)
 - Optional: Python 3 with `pillow` and `pypdfium2` (`requirements-optional.txt`) for PDF contact sheets via `preview_grid`
 
 ## Installation
@@ -63,7 +63,7 @@ Then:
 - `/authorize` and `/approve`: validate client id, redirect URI (registered for DCR clients / allowlist for the pre-registered client), PKCE method.
 - `/approve` requires the **local OAuth Approval PIN** (`data/auth_pin.txt`); 10 failures / 10 min → 429.
 - `/token`: requires client authentication for both authorization_code and refresh_token grants; codes are single-use, bound to client + redirect, 10-minute lifetime.
-- Sidecar API auth: `x-gsc-token` header or `Authorization: Bearer <Sidecar Token>`. Long-lived token is not accepted in URL query. SSE (`/api/events`) and inline preview iframes use short-lived (10 min) tickets (preview tickets are path-bound to the previewed file's directory and iframes are sandboxed without same-origin); sidecar APIs are bound to a local-only sidecar port (default 8769), not the tunnel port issued by `/api/ticket`.
+- Sidecar API auth: `x-gsc-token` header or `Authorization: Bearer <Sidecar Token>`. Long-lived token is not accepted in URL query. SSE (`/api/events`) and inline preview iframes use short-lived (10 min) tickets (preview tickets are path-bound to the previewed file's directory; previews are served from a separate local-only preview port (default 8770) and iframes are sandboxed with scripts + same-origin for that preview origin only, isolated from the sidecar control API); sidecar APIs are bound to a local-only sidecar port (default 8769), and neither local port is the tunnel port.
 - Debug dumps were removed; `data/` is gitignored.
 
 ### Permission modes (Side Panel)
@@ -90,7 +90,7 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 - `fs_read_batch` — batch-read files or list directory trees (ignores .git, node_modules, __pycache__); optional line range per file.
 - `fs_write_batch` — batch write/append files, creates parent dirs, returns path + byte count.
 - `fs_edit_file` — surgical replace/patch within a workspace file, preserves line endings (CRLF/LF), creates a Checkpoint snapshot before editing (diff/undo from the Side Panel).
-- `fs_manage` — mkdir / move / copy / safe single-file delete (`action`); recursive delete requires `recursive: true` and is gated.
+- `fs_manage` — mkdir / move / copy / safe single-file delete (`action`); directory move/copy/delete snapshots are capped at 2000 files / 50 MB and report over-limit results; recursive delete requires `recursive: true` and is gated.
 - `search_files` — full-workspace text search (text, .docx, .xlsx); returns matching paths, locations and context snippets.
 
 ### Execution
@@ -126,6 +126,10 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 - Local web preview: workspace `.html` with Page/Source toggle + refresh + open in new tab; localhost/127.0.0.1 dev server inline preview.
 - Built-in viewers: image, PDF, video (≤200MB inline), text/Markdown/source (≤20k chars/5MB), HTML, Office (Locate/Open); `search_files` extracts .docx/.xlsx text. Audio files have no inline player — use "Send Audio" / "Path Only" in the preview toolbar.
 - Workbench: resizable collapsible dock (Tools, Active Jobs, Outputs, Changes, Goals); dropped-MCP detection + "Retry @" (auto-prepend @GemSideMCP and resend last prompt); quota & burn-rate ETA; permission switch; approval banner.
+
+## Command policy
+
+- `GET|POST /api/command-policy` (Side Panel auth): modes `high` (default), `all`, `whitelist`; `allow` is an array of exact full commands/codes (`cmd`, `python_code`, or `node_code` joined by newline). The approval card can persist the current run_cmd to this list via **Always allow this command**. `Whitelist only` denies unlisted commands; `all` confirms every command. Applies to foreground, background, and inline runs.
 
 ## Goals, reminders & auto-wake
 

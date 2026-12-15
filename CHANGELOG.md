@@ -4,6 +4,18 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.4] - 2026-12-15
+
+### Added
+- **Independent preview port** (default 8770, `MCP_PREVIEW_PORT`): serves only `/preview` and `/preview-auth`; the control API stays on the sidecar port. Workspace HTML previews now run with `allow-scripts allow-same-origin allow-forms` on the preview origin, restoring `fetch` / `localStorage` for local front-end work while remaining isolated from `/api`. `setup.mjs` prints `preview_url` / `preview_port`.
+- **Command confirmation policy**: `GET|POST /api/command-policy`; modes `high` (default), `all`, `whitelist`; exact full-command allowlist stored in `data/command_policy.json`. Connection card UI, approval-card **Always allow this command**, and the same rules for foreground, background and inline Python/Node runs.
+- **Directory checkpoints**: `fs_manage` move/copy/delete snapshots directory trees (≤2000 files / 50 MB). Over-limit results are reported explicitly; the Changes panel shows directory entries and blocks undo when no snapshot exists.
+- **Selector registry**: `extension/gemini-selectors.js` centralizes Gemini DOM selectors with fallbacks; content script and page-injected helpers use it. Conversation/editor DOM health is reported to the Panel.
+- `scripts/tunnel.mjs --foreground` (Tailscale), keeping `--bg` as the default; reset hint for background funnels.
+
+### Fixed
+- Test harness cleanup waits for the server process before removing temp data. Preview and sidecar listeners are separately gated; MCP/preview ports reject control API requests.
+
 ## [1.0.3] - 2026-12-15
 
 ### Added

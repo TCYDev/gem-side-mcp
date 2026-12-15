@@ -66,6 +66,7 @@ async function main() {
   }
 
   let sidecarPort = Number(args['sidecar-port'] || 0) || (port + 1);
+let previewPort = Number(args['preview-port'] || 0) || (sidecarPort + 1);
   workspace = path.resolve(String(workspace).replace(/^~(?=$|[\\/])/, os.homedir()));
   fs.mkdirSync(workspace, { recursive: true });
   publicUrl = publicUrl.replace(/\/$/, '');
@@ -79,6 +80,7 @@ async function main() {
   const envContent = [
     `MCP_PORT=${port}`,
     `MCP_SIDECAR_PORT=${sidecarPort}`,
+  `MCP_PREVIEW_PORT=${previewPort}`,
     `MCP_PUBLIC_URL=${publicUrl}`,
     `MCP_WORKSPACE=${workspace}`,
     `MCP_MENTION=${mention}`,
@@ -94,6 +96,8 @@ async function main() {
     sidecar_url: `http://127.0.0.1:${sidecarPort}`,
     sidecar_port: sidecarPort,
     sidecar_health_url: `http://127.0.0.1:${sidecarPort}/api/health`,
+    preview_url: `http://127.0.0.1:${previewPort}/preview`,
+    preview_port: previewPort,
     token: args.redactSecrets ? null : sidecarToken,
     oauth_client_id: clientId,
     oauth_client_secret: args.redactSecrets ? null : clientSecret,
@@ -119,6 +123,7 @@ async function main() {
   console.log('  MCP URL:       ', result.mcp_url);
   console.log('  Health URL:    ', result.health_url);
   console.log('  Sidecar URL:   ', result.sidecar_url);
+  console.log('  Preview URL:   ', result.preview_url);
   console.log('  Sidecar Token: ', result.token);
   console.log('  OAuth Client ID:     ', result.oauth_client_id);
   console.log('  OAuth Client Secret: ', result.oauth_client_secret);

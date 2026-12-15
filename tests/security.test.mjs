@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.resolve(HERE, '..', 'server', 'server.mjs');
-const MCP_PORT = 19080, SIDE_PORT = 19081;
+const MCP_PORT = 19080, SIDE_PORT = 19081, PREVIEW_PORT = 19082;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failures = 0;
 const check = (ok, label, extra = '') => { if (!ok) failures++; console.log((ok ? 'PASS ' : 'FAIL ') + label + (extra ? ' | ' + String(extra).slice(0, 200) : '')); };
@@ -16,6 +16,13 @@ const data = path.join(tmp, 'data'), ws = path.join(tmp, 'ws'), outside = path.j
 fs.mkdirSync(data, { recursive: true });
 fs.mkdirSync(path.join(ws, 'docs'), { recursive: true });
 fs.mkdirSync(path.join(ws, 'other'), { recursive: true });
+fs.mkdirSync(path.join(ws, 'sdir', 'sub'), { recursive: true });
+fs.mkdirSync(path.join(ws, 'ddir'), { recursive: true });
+fs.mkdirSync(path.join(ws, 'deldir'), { recursive: true });
+fs.writeFileSync(path.join(ws, 'sdir', 'a.txt'), 'A');
+fs.writeFileSync(path.join(ws, 'sdir', 'sub', 'b.txt'), 'B');
+fs.writeFileSync(path.join(ws, 'ddir', 'old.txt'), 'OLD-DIR-CONTENT');
+fs.writeFileSync(path.join(ws, 'deldir', 'x.txt'), 'DELETE-ME');
 fs.mkdirSync(outside, { recursive: true });
 fs.writeFileSync(path.join(ws, 'docs', 'a.html'), '<!doctype html><h1>hello</h1>');
 fs.writeFileSync(path.join(ws, 'docs', 'style.css'), 'h1{color:red}');
@@ -37,7 +44,7 @@ const seededClients = { testclient: { secret: 'sec_test', redirectUris: ['https:
 for (let i = 0; i < 198; i++) seededClients['seed' + i] = { secret: 'sec_seed_' + i, redirectUris: ['https://gemini.google.com/cb'], createdAt: now - 1000 - i };
 fs.writeFileSync(path.join(data, 'clients.json'), JSON.stringify(seededClients));
 
-const env = { ...process.env, MCP_HOST: '127.0.0.1', MCP_PORT: String(MCP_PORT), MCP_SIDECAR_PORT: String(SIDE_PORT), MCP_PUBLIC_URL: `http://127.0.0.1:${MCP_PORT}`, MCP_DATA_DIR: data, MCP_WORKSPACE: ws };
+const env = { ...process.env, MCP_HOST: '127.0.0.1', MCP_PORT: String(MCP_PORT), MCP_SIDECAR_PORT: String(SIDE_PORT), MCP_PREVIEW_PORT: String(PREVIEW_PORT), MCP_PUBLIC_URL: `http://127.0.0.1:${MCP_PORT}`, MCP_DATA_DIR: data, MCP_WORKSPACE: ws };
 const child = spawn(process.execPath, [SERVER], { cwd: tmp, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 let serverOut = '';
 child.stdout.on('data', (d) => { serverOut += d; });
@@ -45,6 +52,7 @@ child.stderr.on('data', (d) => { serverOut += d; });
 
 const MCP = `http://127.0.0.1:${MCP_PORT}`;
 const SIDE = `http://127.0.0.1:${SIDE_PORT}`;
+const PREVIEW = `http://127.0.0.1:${PREVIEW_PORT}`;
 let sideToken = '';
 const H = () => ({ 'x-gsc-token': sideToken });
 const mcp = async (method, params) => {
@@ -56,6 +64,13 @@ const tool = async (name, args) => { const j = await mcp('tools/call', { name, a
 try {
   for (let i = 0; i < 60; i++) { try { if ((await fetch(MCP + '/health')).ok) break; } catch {} await sleep(200); }
   check((await fetch(MCP + '/health')).ok, 'server health');
+  const selMod = fs.readFileSync(path.join(HERE, '..', 'extension', 'gemini-selectors.js'), 'utf8');
+  const manifest = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'extension', 'manifest.json'), 'utf8'));
+  const contentJs = manifest.content_scripts?.[0]?.js || [];
+  check(/GEMINI_SELECTORS/.test(selMod) && contentJs.indexOf('gemini-selectors.js') >= 0 && contentJs.indexOf('gemini-selectors.js') < contentJs.indexOf('content.js'), 'selector module loaded before content.js');
+  const panelHtml = fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.html'), 'utf8');
+  check(panelHtml.indexOf('gemini-selectors.js') >= 0 && panelHtml.indexOf('gemini-selectors.js') < panelHtml.indexOf('enhancements_ui.js'), 'selector module loaded in side panel');
+  check(/editorMissing/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')), 'DOM health includes editor detection');
   sideToken = fs.readFileSync(path.join(data, 'sidecar_token.txt'), 'utf8').trim();
   check(/^sc_/.test(sideToken), 'sidecar token generated');
 
@@ -65,6 +80,8 @@ try {
   check(r.ok && hj.ok === true && !('workspace' in hj), 'sidecar /api/health minimal');
   check((await fetch(MCP + '/api/health')).status === 404, 'MCP port blocks /api/*');
   check((await fetch(MCP + '/preview/docs/a.html')).status === 404, 'MCP port blocks /preview');
+  check((await fetch(PREVIEW + '/api/permission', { headers: H() })).status === 404, 'preview port blocks /api');
+  check((await fetch(PREVIEW + '/mcp', { method: 'POST' })).status === 404, 'preview port blocks /mcp');
   check((await fetch(MCP + '/sidecar.user.js')).status === 404, 'legacy /sidecar.user.js removed');
   check((await fetch(SIDE + '/sidecar.user.js')).status === 404, 'legacy /sidecar.user.js removed on sidecar');
   check((await fetch(SIDE + '/mcp', { method: 'POST' })).status === 404, 'sidecar port blocks /mcp');
@@ -138,6 +155,44 @@ try {
   const firstPath = pathLine.split(path.delimiter)[0];
   check(py.text.includes('"exit_code":0') && firstPath && firstPath !== '.', 'PATH has no leading dot', firstPath);
 
+  // Batch 5 command policy + allow-always
+  const policy0 = await (await fetch(SIDE + '/api/command-policy', { headers: H() })).json();
+  check(policy0.mode === 'high', 'command policy defaults to high-risk');
+  const allowedCmd = 'echo GSC_ALLOWED';
+  const pr1 = await fetch(SIDE + '/api/command-policy', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'high', allow: [allowedCmd] }) });
+  check(pr1.status === 200 && (await pr1.json()).allow.includes(allowedCmd), 'command allowlist persists');
+  await fetch(SIDE + '/api/command-policy', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'whitelist', allow: [allowedCmd] }) });
+  const deniedCmd = await tool('run_cmd', { cmd: 'echo GSC_NOT_ALLOWED' });
+  check(/不在白名单/.test(deniedCmd.text), 'whitelist mode denies unlisted command');
+  const allowedRes = await tool('run_cmd', { cmd: allowedCmd });
+  check(/"exit_code":0/.test(allowedRes.text) && /GSC_ALLOWED/.test(allowedRes.text), 'allowlisted command runs in whitelist mode');
+  await fetch(SIDE + '/api/command-policy', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'all', allow: [] }) });
+  const blockedCmd = await tool('run_cmd', { cmd: 'echo GSC_BLOCKED > policy-blocked.txt' });
+  check(/(pending_approval|请先打开右侧)/.test(blockedCmd.text) && !fs.existsSync(path.join(ws, 'policy-blocked.txt')), 'confirm-all mode blocks without execution');
+  const tPanel = (await (await fetch(SIDE + '/api/ticket', { headers: H() })).json()).ticket;
+  const acP = new AbortController();
+  fetch(SIDE + '/api/events?ticket=' + encodeURIComponent(tPanel), { signal: acP.signal }).catch(() => {});
+  await sleep(300);
+  const rememberCmd = 'echo GSC_REMEMBERED > policy-remembered.txt';
+  const pendingCall = tool('run_cmd', { cmd: rememberCmd });
+  await sleep(600);
+  const aprList = await (await fetch(SIDE + '/api/approvals', { headers: H() })).json();
+  const apr = (aprList.items || []).find((x) => x.tool === 'run_cmd' && x.rememberable === true);
+  check(!!apr, 'run_cmd approval item is rememberable');
+  let rememberOk = false;
+  if (apr) {
+    const dr = await fetch(SIDE + '/api/approvals/decide', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ id: apr.id, decision: 'allow', rememberCommand: true }) });
+    const dj = await dr.json();
+    rememberOk = dr.status === 200 && dj.remembered === true;
+  }
+  check(rememberOk, 'always-allow adds command to allowlist');
+  const pendingOut = await pendingCall;
+  check(/"exit_code":0/.test(pendingOut.text) && fs.existsSync(path.join(ws, 'policy-remembered.txt')), 'approved command executes after always-allow');
+  const rerun = await tool('run_cmd', { cmd: rememberCmd });
+  check(/"exit_code":0/.test(rerun.text), 'remembered command runs without another approval');
+  await fetch(SIDE + '/api/command-policy', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'high', allow: [] }) });
+  acP.abort();
+
   // M9 symlink/junction boundary
   check(/路径越界/.test((await tool('fs_read_batch', { paths: ['link/secret.txt'] })).text), 'junction read blocked');
   check((await fetch(SIDE + '/api/raw?path=' + encodeURIComponent('link/secret.txt'), { headers: H() })).status === 400, '/api/raw junction blocked');
@@ -157,20 +212,41 @@ try {
   const cpList2 = await (await fetch(SIDE + '/api/checkpoints', { headers: H() })).json();
   const copyCp = (cpList2.items || []).find((x) => x.tool === 'fs_manage:copy' && x.path === 'cdst.txt');
   await fetch(SIDE + '/api/checkpoints/revert', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ id: copyCp.id }) });
+  // directory snapshots: copy -> revert, overwrite existing dir -> revert, recursive delete -> revert
+  await tool('fs_manage', { action: 'copy', path: 'sdir', dest: 'dircopy' });
+  let cpListD = await (await fetch(SIDE + '/api/checkpoints', { headers: H() })).json();
+  const dirNewCp = (cpListD.items || []).find((x) => x.tool === 'fs_manage:copy' && x.path === 'dircopy');
+  check(dirNewCp?.isDir === true && dirNewCp?.existed === false, 'directory copy creates snapshot entry');
+  await fetch(SIDE + '/api/checkpoints/revert', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ id: dirNewCp.id }) });
+  check(!fs.existsSync(path.join(ws, 'dircopy')), 'directory copy revert removes created dir');
+  await tool('fs_manage', { action: 'copy', path: 'sdir', dest: 'ddir' });
+  cpListD = await (await fetch(SIDE + '/api/checkpoints', { headers: H() })).json();
+  const dirOldCp = (cpListD.items || []).find((x) => x.tool === 'fs_manage:copy' && x.path === 'ddir');
+  check(dirOldCp?.isDir === true && dirOldCp?.existed === true && dirOldCp?.beforeFiles === 1, 'overwrite directory snapshot metadata');
+  await fetch(SIDE + '/api/checkpoints/revert', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ id: dirOldCp.id }) });
+  check(fs.readFileSync(path.join(ws, 'ddir', 'old.txt'), 'utf8') === 'OLD-DIR-CONTENT' && !fs.existsSync(path.join(ws, 'ddir', 'a.txt')), 'directory overwrite revert restores old dir');
+  await fetch(SIDE + '/api/approvals/config', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ enabled: false }) });
+  const delDirRes = await tool('fs_manage', { action: 'delete', path: 'deldir', recursive: true });
+  check(/recoverable_in_checkpoints/.test(delDirRes.text) && /true/.test(delDirRes.text), 'recursive delete reports checkpoint');
+  const dirDelCp = ((await (await fetch(SIDE + '/api/checkpoints', { headers: H() })).json()).items || []).find((x) => x.tool === 'fs_manage:delete' && x.path === 'deldir');
+  check(dirDelCp?.isDir === true && dirDelCp?.beforeFiles === 1, 'recursive delete snapshot metadata');
+  await fetch(SIDE + '/api/checkpoints/revert', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ id: dirDelCp.id }) });
+  check(fs.readFileSync(path.join(ws, 'deldir', 'x.txt'), 'utf8') === 'DELETE-ME', 'recursive delete revert restores dir');
+  await fetch(SIDE + '/api/approvals/config', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ enabled: true }) });
   check(fs.readFileSync(path.join(ws, 'cdst.txt'), 'utf8') === 'OLD-COPY-DEST', 'copy checkpoint revert');
 
   // H3 ticket scope/binding
   const tUnbound = (await (await fetch(SIDE + '/api/ticket', { headers: H() })).json()).ticket;
   const tPv = (await (await fetch(SIDE + '/api/ticket?preview=' + encodeURIComponent('docs/a.html'), { headers: H() })).json()).ticket;
-  check((await fetch(SIDE + '/preview/docs/a.html?ticket=' + tUnbound)).status === 403, 'unbound ticket cannot preview');
-  check((await fetch(SIDE + '/preview/docs/a.html?ticket=' + tPv)).status === 200, 'bound ticket previews');
-  check((await fetch(SIDE + '/preview/docs/style.css?ticket=' + tPv)).status === 200, 'bound ticket subresource');
-  check((await fetch(SIDE + '/preview/other/secret.txt?ticket=' + tPv)).status === 403, 'bound ticket confined to directory');
-  const onceR = await fetch(SIDE + '/preview-auth?ticket=' + tPv + '&file=' + encodeURIComponent('docs/a.html'), { redirect: 'manual' });
+  check((await fetch(PREVIEW + '/preview/docs/a.html?ticket=' + tUnbound)).status === 403, 'unbound ticket cannot preview');
+  check((await fetch(PREVIEW + '/preview/docs/a.html?ticket=' + tPv)).status === 200, 'bound ticket previews');
+  check((await fetch(PREVIEW + '/preview/docs/style.css?ticket=' + tPv)).status === 200, 'bound ticket subresource');
+  check((await fetch(PREVIEW + '/preview/other/secret.txt?ticket=' + tPv)).status === 403, 'bound ticket confined to directory');
+  const onceR = await fetch(PREVIEW + '/preview-auth?ticket=' + tPv + '&file=' + encodeURIComponent('docs/a.html'), { redirect: 'manual' });
   check(onceR.status === 302 && onceR.headers.get('location') === '/preview/docs/a.html' && /gsc_t=/.test(onceR.headers.get('set-cookie') || ''), 'preview-auth exchanges ticket for cookie and clean redirect');
-  check((await fetch(SIDE + '/preview/docs/a.html', { headers: { cookie: 'gsc_t=' + tPv } })).status === 200, 'cookie-auth preview works after exchange');
-  check((await fetch(SIDE + '/preview-auth?ticket=' + tPv + '&file=' + encodeURIComponent('other/secret.txt'), { redirect: 'manual' })).status === 403, 'preview-auth confined to ticket directory');
-  check((await fetch(SIDE + '/preview-auth?ticket=' + tUnbound + '&file=' + encodeURIComponent('docs/a.html'), { redirect: 'manual' })).status === 403, 'preview-auth rejects unbound ticket');
+  check((await fetch(PREVIEW + '/preview/docs/a.html', { headers: { cookie: 'gsc_t=' + tPv } })).status === 200, 'cookie-auth preview works after exchange');
+  check((await fetch(PREVIEW + '/preview-auth?ticket=' + tPv + '&file=' + encodeURIComponent('other/secret.txt'), { redirect: 'manual' })).status === 403, 'preview-auth confined to ticket directory');
+  check((await fetch(PREVIEW + '/preview-auth?ticket=' + tUnbound + '&file=' + encodeURIComponent('docs/a.html'), { redirect: 'manual' })).status === 403, 'preview-auth rejects unbound ticket');
   check((await fetch(SIDE + '/api/permission?ticket=' + tPv)).status === 401, 'ticket rejected on control API');
   const ac = new AbortController();
   const ev = await fetch(SIDE + '/api/events?ticket=' + tUnbound, { signal: ac.signal });
@@ -197,8 +273,10 @@ try {
   check((await tok({ grant_type: 'refresh_token', refresh_token: newTok.refresh_token })).status === 400, 'revoke invalidates refresh token');
 } finally {
   child.kill();
-  await sleep(300);
-  fs.rmSync(tmp, { recursive: true, force: true });
+  await Promise.race([new Promise((r) => child.once('exit', r)), sleep(1500)]);
+  for (let i = 0; i < 12; i++) {
+    try { fs.rmSync(tmp, { recursive: true, force: true }); break; } catch { await sleep(200); }
+  }
 }
 if (failures) {
   console.error('\n' + failures + ' check(s) failed');

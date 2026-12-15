@@ -1,8 +1,17 @@
 // 侧栏：文件浏览 + 预览 + 资源管理器定位 + 额度（每分钟拉数据、每 10 秒更新倒计时）
 let API = 'http://127.0.0.1:8769/api';
+let PREVIEW_PORT = 0;
 let TOKEN = '';
 
 const authHeaders = (extra) => Object.assign({ 'x-gsc-token': TOKEN }, extra || {});
+function previewBaseUrl() {
+  const base = API.replace(/\/api\/?$/, '');
+  try {
+    const u = new URL(base);
+    const port = Number(u.port || (u.protocol === 'https:' ? 443 : 80));
+    return u.protocol + '//' + u.hostname + ':' + (PREVIEW_PORT || (port + 1));
+  } catch (e) { return base; }
+}
 async function fetchSidecarTicket(previewPath) {
   const q = previewPath ? ('?preview=' + encodeURIComponent(previewPath)) : '';
   const r = await fetch(`${API}/ticket${q}`, { headers: { 'x-gsc-token': TOKEN } });
@@ -390,6 +399,7 @@ function markPermission(mode) {
 async function loadPermission() {
   try {
     const j = await apiGet('/permission');
+    if (Number(j.preview_port)) PREVIEW_PORT = Number(j.preview_port);
     markPermission(j.mode);
   } catch (e) {}
 }
@@ -526,6 +536,9 @@ async function connectPanelEvents() {
     });
     evtSource.addEventListener('auto-wake', (e) => {
       try { window.__gscSyncAutoWake?.(!!JSON.parse(e.data).enabled); } catch (err) {}
+    });
+    evtSource.addEventListener('command-policy', () => {
+      try { window.__gscReloadCommandPolicy?.(); } catch (err) {}
     });
     evtSource.addEventListener('checkpoint', (e) => {
       try { window.__gscEnh?.onSseEvent('checkpoint', JSON.parse(e.data)); } catch (err) {}
@@ -731,11 +744,11 @@ let domMissCount = 0;
 let domWarned = false;
 function trackDomHealth(res) {
   if (!res) return;
-  if (res.domMissing) {
+  if (res.domMissing || res.editorMissing) {
     domMissCount += 1;
     if (domMissCount >= 3 && !domWarned) {
       domWarned = true;
-      msg(L('警告：未检测到 Gemini 对话结构（页面可能已改版），传图/收图/唤醒/额度等功能可能失效。', 'Warning: Gemini conversation structure not detected (the page may have changed). Upload/harvest/wake/quota helpers may not work.'));
+      msg(L('警告：未检测到 Gemini 对话/输入框结构（页面可能已改版），传图/收图/唤醒/额度等功能可能失效。', 'Warning: Gemini conversation/editor structure not detected (the page may have changed). Upload/harvest/wake/quota helpers may not work.'));
     }
   } else {
     domMissCount = 0;
@@ -925,10 +938,15 @@ function drawChanges() {
     const hd = document.createElement('div'); hd.className = 'cp-head'; hd.textContent = L('文件快照（可看 Diff / 一键撤回）', 'Checkpoints (Diff / Undo)'); lowerBody.appendChild(hd);
     for (const cp of cps) {
       const r = document.createElement('div'); r.className = 'cp-row' + (cp.reverted ? ' cp-rev' : '');
-      const stat = cp.isText ? `<span class="cp-add">+${cp.add}</span> <span class="cp-del">-${cp.del}</span>` : (cp.existed ? '已修改' : '新建');
-      r.innerHTML = `<span class="cp-path"></span><span class="cp-stat">${stat}</span><button class="cp-btn cp-diff">Diff</button>${cp.reverted ? `<span class="cp-stat">${L('已撤回', 'Undone')}</span>` : `<button class="cp-btn cp-undo">${L('撤回', 'Undo')}</button>`}`;
+      const stat = cp.isDir
+        ? (cp.snapshotSkipped ? L('目录·快照未完成', 'Dir·not snapshotted') : L('目录', 'Dir') + ' ' + (cp.beforeFiles || 0) + '→' + (cp.afterFiles || 0))
+        : (cp.isText ? `<span class="cp-add">+${cp.add}</span> <span class="cp-del">-${cp.del}</span>` : (cp.existed ? '已修改' : '新建'));
+      const undoHtml = cp.reverted
+        ? `<span class="cp-stat">${L('已撤回', 'Undone')}</span>`
+        : (cp.snapshotSkipped ? `<span class="cp-stat">${L('无法撤回', 'No undo')}</span>` : `<button class="cp-btn cp-undo">${L('撤回', 'Undo')}</button>`);
+      r.innerHTML = `<span class="cp-path"></span><span class="cp-stat">${stat}</span><button class="cp-btn cp-diff">Diff</button>${undoHtml}`;
       r.querySelector('.cp-path').textContent = cp.path;
-      r.title = cp.path + ' (' + cp.tool + ')';
+      r.title = cp.path + ' (' + cp.tool + ')' + (cp.isDir ? ' · ' + L('目录快照', 'directory snapshot') : '');
       r.querySelector('.cp-diff').onclick = () => window.__gscEnh?.openCheckpointDiff(cp);
       const ubtn = r.querySelector('.cp-undo');
       if (ubtn) ubtn.onclick = () => window.__gscEnh?.revertCheckpoint(cp);
@@ -1189,7 +1207,7 @@ window.__gscShowPath = showPath;
       cat_content: '内容', btn_copy_reply: '复制回复', btn_save_img: '保存新图', btn_copy_code: '复制代码',
       cat_tools: '协作', btn_call_mcp: '调用 MCP', btn_retry_at: '补 @ 重发', btn_open_dir: '打开目录',
       tab_tools: '工具', tab_running: '运行中', tab_artifacts: '交付', tab_changes: '变更', tab_goals: '目标',
-      auto_wake: '自动唤醒', ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '取消',
+      auto_wake: '自动唤醒', ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', cfg_cmd_mode: '命令确认策略', cfg_cmd_high: '仅高危（现状）', cfg_cmd_all: '逐条确认', cfg_cmd_whitelist: '白名单（未列出即拒绝）', cfg_cmd_allow: '命令白名单（JSON 字符串数组，完整命令精确匹配）', cfg_cmd_save: '保存命令策略', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '取消',
     },
     en: {
       ws_switch: 'Switch', ws_ph: 'Workspace path, e.g. D:\\Projects\\my-app',
@@ -1199,7 +1217,7 @@ window.__gscShowPath = showPath;
       cat_content: 'Data', btn_copy_reply: 'Copy Reply', btn_save_img: 'Save Img', btn_copy_code: 'Copy Code',
       cat_tools: 'MCP', btn_call_mcp: 'Call MCP', btn_retry_at: 'Retry @', btn_open_dir: 'Open Dir',
       tab_tools: 'Tools', tab_running: 'Active', tab_artifacts: 'Outputs', tab_changes: 'Diffs', tab_goals: 'Goals',
-      auto_wake: 'Auto-Wake', ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
+      auto_wake: 'Auto-Wake', ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', cfg_cmd_mode: 'Command confirmation policy', cfg_cmd_high: 'High-risk only (current)', cfg_cmd_all: 'Confirm every command', cfg_cmd_whitelist: 'Whitelist only (deny others)', cfg_cmd_allow: 'Command allowlist (JSON string array, exact full command match)', cfg_cmd_save: 'Save command policy', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
     },
   };
 
@@ -1244,6 +1262,43 @@ window.__gscShowPath = showPath;
   const cfgSave = document.getElementById('cfgSave');
   const cfgClose = document.getElementById('cfgClose');
   const cfgRevoke = document.getElementById('cfgRevoke');
+  const cfgCmdMode = document.getElementById('cfgCmdMode');
+  const cfgCmdAllow = document.getElementById('cfgCmdAllow');
+  const cfgCmdSave = document.getElementById('cfgCmdSave');
+
+  async function loadCommandPolicy() {
+    try {
+      const r = await fetch(API + '/command-policy', { headers: authHeaders() });
+      if (!r.ok) return;
+      const jj = await r.json();
+      if (cfgCmdMode) cfgCmdMode.value = jj.mode || 'high';
+      if (cfgCmdAllow) cfgCmdAllow.value = JSON.stringify(jj.allow || [], null, 2);
+    } catch (e) {}
+  }
+  window.__gscReloadCommandPolicy = loadCommandPolicy;
+  if (cfgCmdSave) {
+    cfgCmdSave.onclick = async () => {
+      let allow = [];
+      if (cfgCmdAllow && cfgCmdAllow.value.trim()) {
+        try {
+          const parsed = JSON.parse(cfgCmdAllow.value);
+          if (!Array.isArray(parsed) || parsed.some((x) => typeof x !== 'string')) throw new Error('需要字符串数组');
+          allow = parsed;
+        } catch (e) { msg(L('白名单格式错误：', 'Invalid allowlist JSON: ') + (e.message || e)); return; }
+      }
+      try {
+        const r = await fetch(API + '/command-policy', {
+          method: 'POST',
+          headers: authHeaders({ 'content-type': 'application/json' }),
+          body: JSON.stringify({ mode: cfgCmdMode?.value || 'high', allow }),
+        });
+        const jj = await r.json().catch(() => ({}));
+        if (!r.ok || !jj.ok) throw new Error(jj.error || ('HTTP ' + r.status));
+        if (cfgCmdAllow) cfgCmdAllow.value = JSON.stringify(jj.allow || [], null, 2);
+        msg(L('命令策略已保存', 'Command policy saved'));
+      } catch (e) { msg(L('命令策略保存失败：', 'Command policy save failed: ') + (e.message || e)); }
+    };
+  }
 
   function openCfg() {
     if (!cfgCard) return;
@@ -1251,6 +1306,7 @@ window.__gscShowPath = showPath;
     if (cfgToken) cfgToken.value = TOKEN;
     if (cfgMention) cfgMention.value = MCP_MENTION;
     cfgCard.classList.add('on');
+    loadCommandPolicy();
   }
 
   if (cfgToggle) cfgToggle.onclick = () => cfgCard?.classList.toggle('on') ? openCfg() : null;
@@ -1312,6 +1368,7 @@ window.__gscShowPath = showPath;
       if (typeof loadArtifacts === 'function') loadArtifacts();
       if (typeof loadPermission === 'function') loadPermission();
       if (typeof loadAutoWake === 'function') loadAutoWake();
+      if (typeof loadCommandPolicy === 'function') loadCommandPolicy();
       if (typeof loadWorkspace === 'function') loadWorkspace();
       if (typeof connectEvents === 'function') connectEvents();
       window.__gscEnh?.loadCheckpoints?.();

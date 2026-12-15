@@ -12,6 +12,8 @@ const TEXT_EXTS = new Set([
 ]);
 const MAX_DIFF_BYTES = 512 * 1024;
 const MAX_CHECKPOINTS = 60;
+const MAX_DIR_SNAPSHOT_FILES = 2000;
+const MAX_DIR_SNAPSHOT_BYTES = 50 * 1024 * 1024;
 
 export function isTextFile(filePath) {
   return TEXT_EXTS.has(path.extname(filePath || '').toLowerCase());
@@ -123,38 +125,108 @@ export function createCheckpointManager({ baseDir, pushEvent }) {
     } catch {}
   }
 
+  async function removeStored(r) {
+    if (r?.beforeFile) await fsp.rm(r.beforeFile, { force: true }).catch(() => {});
+    if (r?.afterFile) await fsp.rm(r.afterFile, { force: true }).catch(() => {});
+    if (r?.beforeDir) await fsp.rm(r.beforeDir, { recursive: true, force: true }).catch(() => {});
+  }
+
   async function prune() {
     while (items.length > MAX_CHECKPOINTS) {
       const old = items.pop();
-      if (old?.beforeFile) await fsp.rm(old.beforeFile, { force: true }).catch(() => {});
-      if (old?.afterFile) await fsp.rm(old.afterFile, { force: true }).catch(() => {});
+      await removeStored(old);
     }
   }
 
-  async function snapshotBefore(absPath, relPath, toolName) {
+  async function measureDir(root) {
+    let files = 0, bytes = 0, links = 0, reason = '';
+    async function walk(d) {
+      if (reason) return;
+      let ents;
+      try { ents = await fsp.readdir(d, { withFileTypes: true }); } catch { return; }
+      for (const ent of ents) {
+        if (reason) return;
+        const p = path.join(d, ent.name);
+        if (ent.isSymbolicLink()) {
+          files++; links++;
+          if (files > MAX_DIR_SNAPSHOT_FILES) { reason = '文件数超过上限（' + MAX_DIR_SNAPSHOT_FILES + '）'; return; }
+          continue;
+        }
+        if (ent.isDirectory()) { await walk(p); continue; }
+        if (!ent.isFile()) continue;
+        files++;
+        if (files > MAX_DIR_SNAPSHOT_FILES) { reason = '文件数超过上限（' + MAX_DIR_SNAPSHOT_FILES + '）'; return; }
+        try { bytes += (await fsp.lstat(p)).size; } catch {}
+        if (bytes > MAX_DIR_SNAPSHOT_BYTES) { reason = '总大小超过上限（' + Math.round(MAX_DIR_SNAPSHOT_BYTES / 1048576) + 'MB）'; return; }
+      }
+    }
+    await walk(root);
+    return { files, bytes, links, ok: !reason, reason };
+  }
+
+  async function snapshotBefore(absPath, relPath, toolName, opts = {}) {
     const id = 'cp_' + randomUUID().slice(0, 10);
     const st = await fsp.stat(absPath).catch(() => null);
-    const existed = !!(st && st.isFile());
+    const isDir = !!(st ? st.isDirectory() : (opts && opts.expectDir));
+    const existed = !!(st && (st.isFile() || st.isDirectory()));
     let beforeFile = null;
+    let beforeDir = null;
     let beforeBytes = 0;
-    if (existed) {
+    let beforeFiles = 0;
+    let snapshotSkipped = null;
+    if (existed && isDir) {
+      const info = await measureDir(absPath);
+      beforeFiles = info.files;
+      beforeBytes = info.bytes;
+      if (!info.ok) {
+        snapshotSkipped = info.reason;
+      } else {
+        beforeDir = path.join(dir, id + '.before.dir');
+        try {
+          await fsp.cp(absPath, beforeDir, { recursive: true, dereference: false, verbatimSymlinks: true, force: true });
+        } catch (e) {
+          snapshotSkipped = '目录快照失败：' + (e?.message || e);
+          await fsp.rm(beforeDir, { recursive: true, force: true }).catch(() => {});
+          beforeDir = null;
+        }
+      }
+    } else if (existed) {
       beforeBytes = st.size;
-      beforeFile = path.join(dir, `${id}.before`);
+      beforeFile = path.join(dir, id + '.before');
       await fsp.copyFile(absPath, beforeFile).catch(() => { beforeFile = null; });
     }
-    return { id, absPath, relPath: String(relPath || '').replace(/\\/g, '/'), tool: toolName, existed, beforeFile, beforeBytes };
+    return {
+      id, absPath, relPath: String(relPath || '').replace(/\\/g, '/'), tool: toolName,
+      existed, isDir, beforeFile, beforeDir, beforeFiles, beforeBytes, snapshotSkipped,
+    };
+  }
+
+  async function dirAfterState(absPath) {
+    const st = await fsp.stat(absPath).catch(() => null);
+    if (!st || !st.isDirectory()) return { files: 0, bytes: 0 };
+    return measureDir(absPath);
   }
 
   async function commitAfter(token) {
     if (!token) return null;
     const st = await fsp.stat(token.absPath).catch(() => null);
-    const afterBytes = st && st.isFile() ? st.size : 0;
     let afterFile = null;
-    if (st && st.isFile() && afterBytes <= 20 * 1024 * 1024) {
-      afterFile = path.join(dir, `${token.id}.after`);
-      await fsp.copyFile(token.absPath, afterFile).catch(() => { afterFile = null; });
+    let afterBytes = 0;
+    let afterFiles = 0;
+    if (token.isDir) {
+      if (st && st.isDirectory()) {
+        const info = await dirAfterState(token.absPath);
+        afterFiles = info.files;
+        afterBytes = info.bytes;
+      }
+    } else {
+      afterBytes = st && st.isFile() ? st.size : 0;
+      if (st && st.isFile() && afterBytes <= 20 * 1024 * 1024) {
+        afterFile = path.join(dir, token.id + '.after');
+        await fsp.copyFile(token.absPath, afterFile).catch(() => { afterFile = null; });
+      }
     }
-    const textFlag = isTextFile(token.absPath) && token.beforeBytes <= MAX_DIFF_BYTES && afterBytes <= MAX_DIFF_BYTES;
+    const textFlag = !token.isDir && isTextFile(token.absPath) && token.beforeBytes <= MAX_DIFF_BYTES && afterBytes <= MAX_DIFF_BYTES;
     let add = 0, del = 0;
     if (textFlag) {
       const bTxt = token.beforeFile ? await fsp.readFile(token.beforeFile, 'utf8').catch(() => '') : '';
@@ -169,10 +241,15 @@ export function createCheckpointManager({ baseDir, pushEvent }) {
       absPath: token.absPath,
       tool: token.tool,
       existed: token.existed,
+      isDir: !!token.isDir,
       beforeFile: token.beforeFile,
+      beforeDir: token.beforeDir || null,
       afterFile,
       beforeBytes: token.beforeBytes,
+      beforeFiles: token.beforeFiles || 0,
       afterBytes,
+      afterFiles,
+      snapshotSkipped: token.snapshotSkipped || null,
       isText: textFlag,
       add,
       del,
@@ -192,8 +269,12 @@ export function createCheckpointManager({ baseDir, pushEvent }) {
       path: r.path,
       tool: r.tool,
       existed: r.existed,
+      isDir: !!r.isDir,
       beforeBytes: r.beforeBytes,
       afterBytes: r.afterBytes,
+      beforeFiles: r.beforeFiles || 0,
+      afterFiles: r.afterFiles || 0,
+      snapshotSkipped: r.snapshotSkipped || null,
       isText: r.isText,
       add: r.add,
       del: r.del,
@@ -214,7 +295,9 @@ export function createCheckpointManager({ baseDir, pushEvent }) {
         ...publicItem(r),
         isText: false,
         lines: [],
-        note: '二进制或超大文件，暂不展示行级 Diff，可直接点击「撤回」恢复改前版本。',
+        note: r.isDir
+          ? '目录快照暂不展示行级 Diff，可直接点击「撤回」恢复目录改前内容。'
+          : '二进制或超大文件，暂不展示行级 Diff，可直接点击「撤回」恢复改前版本。',
       };
     }
     const bTxt = r.beforeFile ? await fsp.readFile(r.beforeFile, 'utf8').catch(() => '') : '';
@@ -228,7 +311,18 @@ export function createCheckpointManager({ baseDir, pushEvent }) {
   async function revert(id) {
     const r = items.find((x) => x.id === id);
     if (!r) throw new Error('快照不存在：' + id);
-    if (r.existed) {
+    if (r.isDir) {
+      if (r.existed) {
+        if (r.snapshotSkipped || !r.beforeDir || !fs.existsSync(r.beforeDir)) {
+          throw new Error('目录备份不可用，无法撤回：' + (r.snapshotSkipped || '备份文件已丢失'));
+        }
+        await fsp.rm(r.absPath, { recursive: true, force: true });
+        await fsp.mkdir(path.dirname(r.absPath), { recursive: true });
+        await fsp.cp(r.beforeDir, r.absPath, { recursive: true, dereference: false, verbatimSymlinks: true });
+      } else {
+        await fsp.rm(r.absPath, { recursive: true, force: true });
+      }
+    } else if (r.existed) {
       if (!r.beforeFile || !fs.existsSync(r.beforeFile)) {
         throw new Error('备份文件已丢失，无法撤回');
       }
@@ -589,12 +683,13 @@ export function createApprovalGate({ baseDir, pushEvent, getPanelClients, onDela
       summary: p.summary,
       summaryLen: p.summaryLen ?? String(p.summary || '').length,
       requireConfirm: !!p.requireConfirm,
+      rememberable: !!p.command,
       createdAt: p.createdAt,
       expiresAt: p.expiresAt,
     }));
   }
 
-  function requestApproval({ tool, reason, summary, fpSource, requireConfirm = false, fastWaitMs = 18000, ticketTtlMs = 600000 }) {
+  function requestApproval({ tool, reason, summary, fpSource, command = '', requireConfirm = false, fastWaitMs = 18000, ticketTtlMs = 600000 }) {
     const fpSourceSafe = fpSource ?? summary;
     // 若用户之前已点击过允许并颁发了一次性放行凭证，直接放行
     if (consumeGrant(tool, fpSourceSafe)) {
@@ -618,6 +713,8 @@ export function createApprovalGate({ baseDir, pushEvent, getPanelClients, onDela
       reason,
       summary,
       summaryLen: String(summary || '').length,
+      command: String(command || ''),
+      rememberable: !!String(command || '').trim(),
       requireConfirm: !!requireConfirm,
       createdAt: new Date(now).toISOString(),
       expiresAt: new Date(now + ticketTtlMs).toISOString(),
@@ -634,7 +731,7 @@ export function createApprovalGate({ baseDir, pushEvent, getPanelClients, onDela
     pending.set(id, item);
     pushEvent?.('approval', {
       action: 'request',
-      item: { id, tool, reason, summary, summaryLen: item.summaryLen, requireConfirm: item.requireConfirm, createdAt: item.createdAt, expiresAt: item.expiresAt },
+      item: { id, tool, reason, summary, summaryLen: item.summaryLen, requireConfirm: item.requireConfirm, rememberable: !!item.command, createdAt: item.createdAt, expiresAt: item.expiresAt },
     });
 
     return new Promise((resolve) => {
@@ -679,9 +776,14 @@ export function createApprovalGate({ baseDir, pushEvent, getPanelClients, onDela
     return { ok: true, id, decision: allow ? 'allow' : 'deny', mode: 'delayed', wakeText: allow ? (item.wakeText || '') : '' };
   }
 
+  function peek(id) {
+    return pending.get(id) || null;
+  }
+
   return {
     get enabled() { return enabled; },
     setEnabled,
+    peek,
     detectHighRisk,
     consumeGrant,
     list,

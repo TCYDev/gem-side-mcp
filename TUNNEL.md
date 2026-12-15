@@ -8,6 +8,8 @@ Gemini Web 运行在云端，它需要能通过 **HTTPS** 访问你本机的桥�
 
 ## 一键脚本
 
+> `node scripts/tunnel.mjs --foreground` runs Tailscale Funnel attached to the current terminal (Ctrl+C stops it). The default remains `--bg` for convenience; stop a background funnel with `tailscale funnel reset`.
+
 ```bash
 node scripts/tunnel.mjs                     # 自动检测 tailscale / cloudflared
 node scripts/tunnel.mjs --provider tailscale
@@ -145,7 +147,7 @@ MCP_PUBLIC_URL=https://mcp.example.com
 Caddy / Nginx / ngrok / frp 都行，要求：
 
 - 必须提供 **HTTPS**（Gemini Web 要求）；
-- 外网只需要转发本机 **MCP 端口 8768**（`/mcp` 与 OAuth 端点）；侧栏接口在独立的本机端口 `8769`，**不要暴露**；
+- 外网只需要转发本机 **MCP 端口 8768**（`/mcp` 与 OAuth 端点）；侧栏接口在独立的本机端口 `8769`、预览在 `8770`，**都不要暴露**；
 - `MCP_PUBLIC_URL` 必须等于你从公网看到的 origin（不要带 `/mcp`，不要带尾斜杠）；
 - 不要缓存 `/mcp` 和 `/api/events`（SSE 长连接）。
 

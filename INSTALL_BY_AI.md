@@ -29,7 +29,7 @@ node setup.mjs \
   --non-interactive --json --redact-secrets
 ```
 
-Capture `mcp_url`, `health_url`, `sidecar_url`, `sidecar_health_url`, and `extension_dir` from the JSON output. **Do not read or echo secret values** (`token`, `oauth_client_secret`, `oauth_approval_pin` are null with `--redact-secrets`); tell the user to copy them from the `secret_files` paths (`data/sidecar_token.txt`, `data/client_secret.txt`, `data/auth_pin.txt`).
+Capture `mcp_url`, `health_url`, `sidecar_url`, `sidecar_health_url`, `preview_url`, and `extension_dir` from the JSON output. **Do not read or echo secret values** (`token`, `oauth_client_secret`, `oauth_approval_pin` are null with `--redact-secrets`); tell the user to copy them from the `secret_files` paths (`data/sidecar_token.txt`, `data/client_secret.txt`, `data/auth_pin.txt`).
 
 If the tunnel URL is not known yet, start the tunnel first with `node scripts/tunnel.mjs` (it writes `MCP_PUBLIC_URL` into `.env`), then re-run `setup.mjs` with the resulting URL or edit `MCP_PUBLIC_URL` before starting the server.
 
