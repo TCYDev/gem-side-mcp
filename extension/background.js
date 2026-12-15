@@ -12,6 +12,49 @@ async function getBridgeCfg() {
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 
+// —— Tailscale 隧道的浏览器生命周期心跳 ——
+// 只有当前浏览器会话里用户打开过侧栏（active=true）且心跳持续时，桥才会托管隧道。
+const TUNNEL_ALARM = 'tunnel-heartbeat';
+function tunnelSession() {
+  return chrome.storage.session.get('gscTunnelSession').then((s) => s.gscTunnelSession || null).catch(() => null);
+}
+async function tunnelHeartbeat() {
+  try {
+    const { api, token } = await getBridgeCfg();
+    if (!token) return;
+    let st = await tunnelSession();
+    if (!st) {
+      st = { sessionId: crypto.randomUUID(), active: false };
+      await chrome.storage.session.set({ gscTunnelSession: st }).catch(() => {});
+    }
+    await fetch(api + '/tunnel/heartbeat', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-gsc-token': token },
+      body: JSON.stringify({ sessionId: st.sessionId, active: !!st.active }),
+    }).catch(() => {});
+  } catch {}
+}
+async function activateTunnel() {
+  let st = await tunnelSession();
+  if (!st) st = { sessionId: crypto.randomUUID(), active: false };
+  st.active = true;
+  await chrome.storage.session.set({ gscTunnelSession: st }).catch(() => {});
+  await tunnelHeartbeat();
+}
+
+function pickGeminiTab(tabs, wakeTarget) {
+  const list = (tabs || []).filter((t) => (t.url || '').includes('gemini.google.com'));
+  if (!list.length) return null;
+  const target = String(wakeTarget || '').trim();
+  if (target && target !== '@latest') {
+    const needle = target.toLowerCase();
+    return list.find((t) => (t.url || '').toLowerCase().includes(needle) || (t.title || '').toLowerCase().includes(needle)) || null;
+  }
+  const active = list.find((t) => t.active);
+  if (active) return active;
+  return list.slice().sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))[0] || null;
+}
+
 async function bridge(action, path) {
   const { api, token } = await getBridgeCfg();
   if (!token) throw new Error('Token not configured');
@@ -23,7 +66,11 @@ async function bridge(action, path) {
 
 // —— 目标提醒：每分钟检查一次待提醒队列，弹系统通知并确认 ——
 try { Promise.resolve(chrome.alarms.create('goal-check', { periodInMinutes: 1 })).catch(() => {}); } catch {}
-chrome.runtime.onInstalled.addListener(() => { try { Promise.resolve(chrome.alarms.create('goal-check', { periodInMinutes: 1 })).catch(() => {}); } catch {} });
+try { Promise.resolve(chrome.alarms.create('tunnel-heartbeat', { periodInMinutes: 1 })).catch(() => {}); } catch {}
+chrome.runtime.onInstalled.addListener(() => {
+  try { Promise.resolve(chrome.alarms.create('goal-check', { periodInMinutes: 1 })).catch(() => {}); } catch {}
+  try { Promise.resolve(chrome.alarms.create('tunnel-heartbeat', { periodInMinutes: 1 })).catch(() => {}); } catch {}
+});
 
 // 扩展重载后已打开的 Gemini 页内容脚本会失联，这里主动重注入一次
 function reinjectContentScripts() {
@@ -37,6 +84,7 @@ function reinjectContentScripts() {
 }
 chrome.runtime.onInstalled.addListener(() => { setTimeout(reinjectContentScripts, 1500); });
 chrome.runtime.onStartup.addListener(() => { setTimeout(reinjectContentScripts, 1500); });
+chrome.runtime.onStartup.addListener(() => { setTimeout(() => { tunnelHeartbeat(); }, 2000); });
 
 async function runGoalCheck() {
   try {
@@ -56,10 +104,10 @@ async function runGoalCheck() {
       if (g.wakeText && permMode !== 'read') {
         try {
           const tabs = await chrome.tabs.query({});
-          const gem = (tabs || []).filter((t) => (t.url || '').includes('gemini.google.com'));
-          for (const t of gem) {
+          const target = pickGeminiTab(tabs, g.wakeTarget);
+          if (target) {
             await new Promise((resolve) => {
-              chrome.tabs.sendMessage(t.id, { type: 'gsc-send-text', text: g.wakeText }, () => {
+              chrome.tabs.sendMessage(target.id, { type: 'gsc-send-text', text: g.wakeText }, () => {
                 void chrome.runtime.lastError;
                 resolve();
               });
@@ -87,10 +135,15 @@ async function runGoalCheck() {
 }
 
 chrome.alarms.onAlarm.addListener((a) => {
-  if (a.name === 'goal-check') runGoalCheck();
+  if (a.name === 'goal-check') runGoalCheck().catch(() => {});
+  if (a.name === TUNNEL_ALARM) tunnelHeartbeat();
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg && msg.type === 'gsc-tunnel-activate') {
+    activateTunnel().then(() => sendResponse({ ok: true })).catch((e) => sendResponse({ ok: false, error: String(e?.message || e) }));
+    return true;
+  }
   if (msg && msg.type === 'gsc-quota-relay') {
     chrome.tabs.query({}, (all) => {
       const list = (all || []).filter((t) => (t.url || '').includes('gemini.google.com'));

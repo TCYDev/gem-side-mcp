@@ -1060,6 +1060,10 @@
 
   async function openHtmlPreview(it) {
     activeHtmlItem = it;
+    if (!String(it.path || '').includes('/') && !window.__gscRootPreviewWarned) {
+      window.__gscRootPreviewWarned = true;
+      msg(L('提示：根目录 HTML 预览可读取整个工作区文件（已限制外发）；仅预览可信页面。', 'Note: a root-level HTML preview can read files across the workspace (external sending is blocked); even so, only preview trusted pages.'));
+    }
     htmlShowingSource = false;
     const encPath = it.path.split('/').map(encodeURIComponent).join('/');
     let prevUrl;

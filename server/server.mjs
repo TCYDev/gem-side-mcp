@@ -13,6 +13,7 @@ import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createCheckpointManager, createPanelFocus, buildHandoff, createApprovalGate } from './enhancements.mjs';
+import { createTunnelManager } from './tunnel_manager.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -71,14 +72,15 @@ function killTree(pid) {
       const k = spawn('taskkill', ['/T', '/F', '/PID', String(pid)], { windowsHide: true, stdio: 'ignore' });
       k.on('error', () => {});
     } else {
-      process.kill(pid, 'SIGTERM');
+      try { process.kill(-pid, 'SIGTERM'); } catch { try { process.kill(pid, 'SIGTERM'); } catch {} }
     }
   } catch {}
 }
 
 const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'gsc-run-'));
 const SERVER_NAME = 'gem-side-mcp';
-const SERVER_VERSION = '1.0.5';
+const PREVIEW_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; form-action 'self'; frame-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; sandbox allow-scripts allow-same-origin allow-forms allow-modals";
+const SERVER_VERSION = '1.0.6';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 process.on('uncaughtException', (e) => log('uncaughtException:', e?.stack || e));
 process.on('unhandledRejection', (e) => log('unhandledRejection:', e?.stack || e));
@@ -579,7 +581,7 @@ async function toolRunCmd({ cmd = '', python_code = '', node_code = '', cwd = '.
     stdio: ['ignore', outFd, errFd],
     windowsHide: true,
     creationflags: CREATE_NO_WINDOW,
-    detached: false,
+    detached: process.platform !== 'win32',
     env: {
       ...process.env,
       PATH: ((path.isAbsolute(PYTHON) || PYTHON.includes(path.sep)) && path.dirname(PYTHON) !== '.' ? path.dirname(PYTHON) + path.delimiter : '') + (process.env.PATH || ''),
@@ -819,7 +821,12 @@ const OPEN_ALLOWED_EXT = new Set([
 function openTargetAllowed(target) {
   let st;
   try { st = fs.statSync(target); } catch { return { ok: false, error: '目标不存在' }; }
-  if (st.isDirectory()) return { ok: true };
+  if (st.isDirectory()) {
+    if (process.platform === 'darwin' && /\.app$/i.test(String(target).replace(/[\\/]+$/, ''))) {
+      return { ok: false, error: '出于安全限制，不允许通过打开功能启动 macOS .app 应用包；请使用「定位」或 run_cmd。' };
+    }
+    return { ok: true };
+  }
   const ext = path.extname(target).toLowerCase();
   if (!OPEN_ALLOWED_EXT.has(ext)) {
     return { ok: false, error: '出于安全限制，打开功能仅支持 PDF、图片、Office、纯文本与常见音视频文件；可执行脚本/程序请改用 run_cmd，或使用「定位」在文件管理器中查看。' };
@@ -1428,6 +1435,7 @@ const TOOLS = [
         note: { type: 'string', description: '可选说明' },
         every: { type: 'string', description: '可选：周期提醒间隔，如 30m / 1h / 90（默认分钟）' },
         wake_text: { type: 'string', description: '可选：到点时自动发给 Gemini 自己的唤醒词（会真的发消息并触发一轮回复）' },
+        wake_target: { type: 'string', description: '可选：唤醒目标。默认 @latest = 最近活跃的 Gemini 标签页；也可填对话标题或 URL 关键词，只唤醒匹配的单个标签页。' },
       },
       required: ['title'],
       additionalProperties: false,
@@ -1476,6 +1484,7 @@ const TOOLS = [
         title: { type: 'string' },
         every: { type: 'string' },
         wake_text: { type: 'string' },
+        wake_target: { type: 'string', description: '@latest（默认）或对话标题/URL 关键词' },
       },
       additionalProperties: false,
     },
@@ -1716,6 +1725,7 @@ function pushPanelEvent(ev) {
 }
 
 const checkpoints = createCheckpointManager({ baseDir: DATA_DIR, pushEvent: (...a) => pushEvent(...a) });
+const tunnelManager = createTunnelManager({ dataDir: DATA_DIR, port: PORT, pushEvent: (...a) => pushEvent(...a) });
 const panelFocus = createPanelFocus();
 const approvalGate = createApprovalGate({
   baseDir: DATA_DIR,
@@ -1932,7 +1942,7 @@ const baseHandler = async (req, res) => {
   const role = req.__gscRole || 'mcp';
   const sidecarOnly = p === '/api' || p.startsWith('/api/') || p === '/preview' || p === '/preview-auth' || p.startsWith('/preview/');
   const previewOnly = p === '/preview' || p === '/preview-auth' || p.startsWith('/preview/');
-  if (role === 'sidecar' && !sidecarOnly) return send(res, 404, { error: 'not found' });
+  if (role === 'sidecar' && (!sidecarOnly || previewOnly)) return send(res, 404, { error: 'not found' });
   if (role === 'mcp' && sidecarOnly) return send(res, 404, { error: 'not found' });
   if (role === 'preview' && !previewOnly) return send(res, 404, { error: 'not found' });
   if (p !== '/health') {
@@ -1988,6 +1998,17 @@ const baseHandler = async (req, res) => {
     while (registerTimes.length && nowReg - registerTimes[0] > 10 * 60 * 1000) registerTimes.shift();
     if (registerTimes.length >= 20) return send(res, 429, { error: 'too_many_requests' });
     registerTimes.push(nowReg);
+    if (clients.size >= 200) {
+      const cutoff = nowReg - 5 * 60 * 1000;
+      const disposable = [...clients.entries()]
+        .filter(([, c]) => !c.authorizedAt && (!c.createdAt || c.createdAt < cutoff))
+        .sort((a, b) => (a[1].createdAt || 0) - (b[1].createdAt || 0));
+      for (const [id] of disposable) {
+        if (clients.size < 200) break;
+        clients.delete(id);
+      }
+      if (disposable.length) { saveClients(); log('DCR cleanup', 'removed=' + disposable.length); }
+    }
     if (clients.size >= 200) {
       return send(res, 429, { error: 'client_limit_reached', error_description: 'too many registered clients; remove old entries from data/clients.json or reuse an existing client' });
     }
@@ -2045,6 +2066,8 @@ const baseHandler = async (req, res) => {
     }
     const code = 'code_' + randomBytes(20).toString('hex');
     codes.set(code, { challenge: form.code_challenge, redirectUri: form.redirect_uri, clientId: form.client_id, scope: form.scope || 'mcp', expires: Date.now() + 10 * 60 * 1000 });
+    const dcrApproved = clients.get(form.client_id);
+    if (dcrApproved) { dcrApproved.authorizedAt = Date.now(); saveClients(); }
     const sep = form.redirect_uri.includes('?') ? '&' : '?';
     let loc = `${form.redirect_uri}${sep}code=${encodeURIComponent(code)}`;
     if (stateRaw) loc += `&state=${stateRaw}`;
@@ -2217,6 +2240,11 @@ const baseHandler = async (req, res) => {
       const WEB_MIME = { html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'application/javascript; charset=utf-8', mjs: 'application/javascript; charset=utf-8', svg: 'image/svg+xml', json: 'application/json; charset=utf-8', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', woff2: 'font/woff2' };
       const mime = WEB_MIME[cleanExt] || MIME[ext] || MIME[cleanExt] || (TEXT_EXT.has(ext) ? 'text/plain; charset=utf-8' : 'application/octet-stream');
       const headers = { 'Content-Type': mime, 'Content-Length': st.size, 'Cache-Control': 'no-store' };
+      if (cleanExt === 'html' || cleanExt === 'htm' || cleanExt === 'svg') {
+        headers['Content-Security-Policy'] = PREVIEW_CSP;
+        headers['X-Content-Type-Options'] = 'nosniff';
+        headers['Referrer-Policy'] = 'no-referrer';
+      }
       if (authedByTicket) {
         headers['Set-Cookie'] = `gsc_t=${encodeURIComponent(qTicket)}; Path=/preview; HttpOnly; SameSite=Lax; Max-Age=600`;
       }
@@ -2337,6 +2365,24 @@ const baseHandler = async (req, res) => {
         });
         sidecarCors(res);
         return send(res, 200, { ok: true, ...data });
+      }
+      if (p === '/api/tunnel/state') {
+        sidecarCors(res);
+        return send(res, 200, { ok: true, ...tunnelManager.state() });
+      }
+      if (p === '/api/tunnel/config' && req.method === 'POST') {
+        let obj = {};
+        try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
+        const st = tunnelManager.config({ enabled: obj.enabled === true });
+        sidecarCors(res);
+        return send(res, 200, { ok: true, ...st });
+      }
+      if (p === '/api/tunnel/heartbeat' && req.method === 'POST') {
+        let obj = {};
+        try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
+        const st = tunnelManager.heartbeat({ sessionId: obj.sessionId || '', active: obj.active === true });
+        sidecarCors(res);
+        return send(res, 200, { ok: true, ...st });
       }
       if (p === '/api/command-policy') {
         if (req.method === 'POST') {

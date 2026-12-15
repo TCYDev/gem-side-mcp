@@ -63,7 +63,7 @@ Then:
 - `/authorize` and `/approve`: validate client id, redirect URI (registered for DCR clients / allowlist for the pre-registered client), PKCE method.
 - `/approve` requires the **local OAuth Approval PIN** (`data/auth_pin.txt`); 10 failures / 10 min → 429.
 - `/token`: requires client authentication for both authorization_code and refresh_token grants; codes are single-use, bound to client + redirect, 10-minute lifetime.
-- Sidecar API auth: `x-gsc-token` header or `Authorization: Bearer <Sidecar Token>`. Long-lived token is not accepted in URL query. SSE (`/api/events`) and inline preview iframes use short-lived (10 min) tickets (preview tickets are path-bound to the previewed file's directory; previews are served from a separate local-only preview port (default 8770) and iframes are sandboxed with scripts + same-origin for that preview origin only, isolated from the sidecar control API); sidecar APIs are bound to a local-only sidecar port (default 8769), and neither local port is the tunnel port.
+- Sidecar API auth: `x-gsc-token` header or `Authorization: Bearer <Sidecar Token>`. Long-lived token is not accepted in URL query. SSE (`/api/events`) and inline preview iframes use short-lived (10 min) tickets (preview tickets are path-bound to the previewed file's directory; previews are served only from the separate local-only preview port (default 8770; the sidecar port no longer serves /preview). Preview HTML carries a CSP (connect-src 'self', self-only media/images/forms, inline scripts/styles allowed) plus a sandbox with scripts + same-origin for that preview origin; root-level HTML previews still bind the workspace and show a warning); sidecar APIs are bound to a local-only sidecar port (default 8769), and neither local port is the tunnel port.
 - Debug dumps were removed; `data/` is gitignored.
 
 ### Permission modes (Side Panel)
@@ -130,6 +130,12 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 ## Command policy
 
 - `GET|POST /api/command-policy` (Side Panel auth): modes `high` (default), `all`, `whitelist`; `allow` is an array of exact full commands/codes (`cmd`, `python_code`, or `node_code` joined by newline). The approval card can persist the current run_cmd to this list via **Always allow this command**. `Whitelist only` denies unlisted commands; `all` confirms every command. Applies to foreground, background, and inline runs.
+
+## Tunnel lifecycle and runtime hardening
+
+- `GET /api/tunnel/state`, `POST /api/tunnel/config {enabled}`, `POST /api/tunnel/heartbeat {sessionId, active}` (Side Panel auth). Opt-in bridge-managed foreground `tailscale funnel <port>` (Tailscale only): starts after the side panel is opened in a browser session; extension background heartbeats every minute keep it alive; stops ~2–3 minutes after the browser closes. Closing only the side panel does not stop it. Default off.
+- Background goal/background-job wakes select **one** Gemini tab using `wake_target` (default `@latest` = active or most recently accessed Gemini tab; a title/URL fragment selects a matching tab).
+- macOS `.app` bundles are rejected by `open_file`; on macOS/Linux timed-out/killed commands terminate the process group. DCR never-authorized clients older than 5 minutes are evicted when the 200-client cap is reached.
 
 ## Goals, reminders & auto-wake
 

@@ -6,6 +6,17 @@ Gemini Web 运行在云端，它需要能通过 **HTTPS** 访问你本机的桥�
 > 隧道本身只负责转发；真正的访问控制由 GemSideMCP 的 OAuth Approval PIN、Sidecar Token 和权限模式完成。
 > 但隧道 URL 一旦公开，**任何知道地址的人都能访问 `/authorize` 页面**——所以 Approval PIN 不要泄露，不用时关掉隧道更稳妥。
 
+## 随浏览器启停（可选，仅 Tailscale）
+
+侧栏「连接设置」里的 **「随浏览器启停 Tailscale 隧道」** 默认关闭。打开并保存后：
+
+- 当前浏览器会话里打开过侧栏 → 桥以**前台子进程**运行 `tailscale funnel 8768`；
+- 扩展后台每分钟发心跳；**仅关闭侧栏不会关闭隧道**；
+- 关闭浏览器实例后心跳停止，约 2–3 分钟后桥自动结束该子进程；
+- 重新打开浏览器并打开侧栏 → 重新启动；
+- 桥未运行或 PATH 中找不到 `tailscale` 时不会启动，错误会显示在连接设置里；Cloudflare 快速隧道地址每次会变，不适用；
+- 也可以继续手动运行 `node scripts/tunnel.mjs --foreground`，两者互不影响（但不要同时占用同一 Funnel）。
+
 ## 一键脚本
 
 > `node scripts/tunnel.mjs --foreground` runs Tailscale Funnel attached to the current terminal (Ctrl+C stops it). The default remains `--bg` for convenience; stop a background funnel with `tailscale funnel reset`.

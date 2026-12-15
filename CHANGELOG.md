@@ -4,6 +4,18 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.6] - 2026-12-15
+
+### Added
+- **Preview CSP + sandbox**: preview HTML responses now carry a same-origin CSP (`connect-src 'self'`, self-only media/images/forms, inline scripts/styles allowed) and a CSP sandbox; workspace root-level previews show a warning. The sidecar port (8769) no longer serves `/preview`; only the preview listener (8770) does.
+- **Opt-in auto Tailscale tunnel**: bridge-managed foreground `tailscale funnel <port>` with extension heartbeat/alarm and side-panel activation. Starts after the panel is opened in the current browser session, stays alive while the browser is open (closing only the panel does not stop it), and stops ~2–3 minutes after the browser instance closes. Default off; Tailscale only; UI toggle in the connection card.
+- **Single-target background wakes**: `wake_target` on `add_goal`/`update_goal`; background wakes pick one Gemini tab (default `@latest` = active/recent tab).
+- **macOS `.app` bundles rejected** by `open_file`; POSIX command timeouts/kills terminate the whole process group.
+- DCR registration evicts never-authorized clients older than 5 minutes when the 200-client cap is reached.
+
+### Fixed
+- Unhandled extension messaging rejections (`No SW`), selector module re-injection, and path-click message rejections (1.0.5) remain covered; tests extended for tunnel endpoints, preview CSP, and static hardening checks.
+
 ## [1.0.5] - 2026-12-15
 
 ### Fixed

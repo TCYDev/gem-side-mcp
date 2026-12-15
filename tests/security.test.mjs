@@ -44,7 +44,7 @@ const seededClients = { testclient: { secret: 'sec_test', redirectUris: ['https:
 for (let i = 0; i < 198; i++) seededClients['seed' + i] = { secret: 'sec_seed_' + i, redirectUris: ['https://gemini.google.com/cb'], createdAt: now - 1000 - i };
 fs.writeFileSync(path.join(data, 'clients.json'), JSON.stringify(seededClients));
 
-const env = { ...process.env, MCP_HOST: '127.0.0.1', MCP_PORT: String(MCP_PORT), MCP_SIDECAR_PORT: String(SIDE_PORT), MCP_PREVIEW_PORT: String(PREVIEW_PORT), MCP_PUBLIC_URL: `http://127.0.0.1:${MCP_PORT}`, MCP_DATA_DIR: data, MCP_WORKSPACE: ws };
+const env = { ...process.env, MCP_HOST: '127.0.0.1', MCP_PORT: String(MCP_PORT), MCP_SIDECAR_PORT: String(SIDE_PORT), MCP_PREVIEW_PORT: String(PREVIEW_PORT), MCP_TAILSCALE_BIN: 'gsc-tailscale-not-installed', MCP_PUBLIC_URL: `http://127.0.0.1:${MCP_PORT}`, MCP_DATA_DIR: data, MCP_WORKSPACE: ws };
 const child = spawn(process.execPath, [SERVER], { cwd: tmp, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 let serverOut = '';
 child.stdout.on('data', (d) => { serverOut += d; });
@@ -71,6 +71,13 @@ try {
   const panelHtml = fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.html'), 'utf8');
   check(panelHtml.indexOf('gemini-selectors.js') >= 0 && panelHtml.indexOf('gemini-selectors.js') < panelHtml.indexOf('enhancements_ui.js'), 'selector module loaded in side panel');
   check(/editorMissing/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')), 'DOM health includes editor detection');
+  const serverSrc = fs.readFileSync(path.join(HERE, '..', 'server', 'server.mjs'), 'utf8');
+  check(serverSrc.includes("process.kill(-pid, 'SIGTERM')") && serverSrc.includes("detached: process.platform !== 'win32'"), 'POSIX process-group kill');
+  check(/\.app\$/i.test(serverSrc) && serverSrc.includes('不允许通过打开功能启动 macOS .app'), 'macOS .app bundles rejected');
+  check(serverSrc.includes('PREVIEW_CSP') && serverSrc.includes("if (role === 'sidecar' && (!sidecarOnly || previewOnly))"), 'preview CSP and sidecar preview removal');
+  const bgSrc2 = fs.readFileSync(path.join(HERE, '..', 'extension', 'background.js'), 'utf8');
+  check(/pickGeminiTab/.test(bgSrc2) && /tunnelHeartbeat/.test(bgSrc2) && /gsc-tunnel-activate/.test(bgSrc2), 'single-target wake and tunnel heartbeat present');
+  check(/cfgTunnelAuto/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.js'), 'utf8')), 'auto tunnel UI present');
   const bgSrc = fs.readFileSync(path.join(HERE, '..', 'extension', 'background.js'), 'utf8');
   check(bgSrc.includes("files: ['gemini-selectors.js', 'content.js']"), 'background re-injects selector module');
   check(!bgSrc.includes("setTimeout(() => chrome.runtime.sendMessage(") && /sendShowPathWithRetry/.test(bgSrc), 'background messaging has retry/catch');
@@ -86,6 +93,7 @@ try {
   check((await fetch(MCP + '/preview/docs/a.html')).status === 404, 'MCP port blocks /preview');
   check((await fetch(PREVIEW + '/api/permission', { headers: H() })).status === 404, 'preview port blocks /api');
   check((await fetch(PREVIEW + '/mcp', { method: 'POST' })).status === 404, 'preview port blocks /mcp');
+  check((await fetch(SIDE + '/preview/docs/a.html')).status === 404, 'sidecar port blocks /preview');
   check((await fetch(MCP + '/sidecar.user.js')).status === 404, 'legacy /sidecar.user.js removed');
   check((await fetch(SIDE + '/sidecar.user.js')).status === 404, 'legacy /sidecar.user.js removed on sidecar');
   check((await fetch(SIDE + '/mcp', { method: 'POST' })).status === 404, 'sidecar port blocks /mcp');
@@ -146,10 +154,24 @@ try {
   const ag = await tool('add_goal', { title: 'goal test', every: '1m' });
   check(/目标已建立/.test(ag.text), 'write: add_goal works');
   check(JSON.parse(ag.text).goal.everyMs === 600000, 'goal minimum interval clamped to 10 minutes');
+  const agTarget = await tool('add_goal', { title: 'goal target test', wake_target: 'test chat title' });
+  check(JSON.parse(agTarget.text).goal?.wakeTarget === 'test chat title', 'goal wake_target accepted and stored');
   check((await (await fetch(SIDE + '/api/auto-wake', { headers: H() })).json()).enabled === true, 'auto-wake defaults on');
   await fetch(SIDE + '/api/auto-wake', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ enabled: false }) });
   check((await (await fetch(SIDE + '/api/auto-wake', { headers: H() })).json()).enabled === false, 'auto-wake can be paused');
   await fetch(SIDE + '/api/auto-wake', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ enabled: true }) });
+  const tun0 = await (await fetch(SIDE + '/api/tunnel/state', { headers: H() })).json();
+  check(tun0.enabled === false && tun0.running === false, 'auto tunnel defaults off');
+  check((await fetch(SIDE + '/api/tunnel/state')).status === 401, 'tunnel state requires sidecar auth');
+  const tunOn = await fetch(SIDE + '/api/tunnel/config', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ enabled: true }) });
+  check(tunOn.status === 200 && (await tunOn.json()).enabled === true, 'auto tunnel can be enabled');
+  const tunHb = await fetch(SIDE + '/api/tunnel/heartbeat', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 'test-session', active: true }) });
+  check(tunHb.status === 200, 'tunnel heartbeat accepted');
+  await sleep(180);
+  check((await fetch(MCP + '/health')).ok, 'bridge survives unavailable tailscale binary');
+  await fetch(SIDE + '/api/tunnel/config', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ enabled: false }) });
+  const tun1 = await (await fetch(SIDE + '/api/tunnel/state', { headers: H() })).json();
+  check(tun1.enabled === false && tun1.running === false, 'auto tunnel disable stops manager');
 
   // S1/S3 run_cmd cross-platform + PATH
   const echo = await tool('run_cmd', { cmd: 'echo GSC_OK' });
@@ -243,7 +265,11 @@ try {
   const tUnbound = (await (await fetch(SIDE + '/api/ticket', { headers: H() })).json()).ticket;
   const tPv = (await (await fetch(SIDE + '/api/ticket?preview=' + encodeURIComponent('docs/a.html'), { headers: H() })).json()).ticket;
   check((await fetch(PREVIEW + '/preview/docs/a.html?ticket=' + tUnbound)).status === 403, 'unbound ticket cannot preview');
-  check((await fetch(PREVIEW + '/preview/docs/a.html?ticket=' + tPv)).status === 200, 'bound ticket previews');
+  const pvRes = await fetch(PREVIEW + '/preview/docs/a.html?ticket=' + tPv);
+  check(pvRes.status === 200, 'bound ticket previews');
+  check(/Content-Security-Policy/i.test(JSON.stringify(Object.fromEntries(pvRes.headers.entries()))) && /connect-src 'self'/.test(pvRes.headers.get('content-security-policy') || '') && /sandbox allow-scripts allow-same-origin/.test(pvRes.headers.get('content-security-policy') || ''), 'preview HTML has CSP + sandbox');
+  check((await fetch(SIDE + '/preview/docs/a.html?ticket=' + tPv)).status === 404, 'sidecar port no longer serves preview');
+
   check((await fetch(PREVIEW + '/preview/docs/style.css?ticket=' + tPv)).status === 200, 'bound ticket subresource');
   check((await fetch(PREVIEW + '/preview/other/secret.txt?ticket=' + tPv)).status === 403, 'bound ticket confined to directory');
   const onceR = await fetch(PREVIEW + '/preview-auth?ticket=' + tPv + '&file=' + encodeURIComponent('docs/a.html'), { redirect: 'manual' });

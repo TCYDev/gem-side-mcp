@@ -1,4 +1,5 @@
 # GemSideMCP
+- Preview security: CSP + sandbox on the separate preview port; auto Tailscale tunnel lifecycle (opt-in, closes after the browser closes); single-target goal wakes via wake_target.
 
 > Turn official Gemini Web (gemini.google.com) into a local coding, frontend dev & workspace agent via Chrome Side Panel + Remote MCP — zero npm deps, zero reverse proxy, zero CDP/9222.
 

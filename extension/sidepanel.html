@@ -570,6 +570,9 @@
   }
   #cfgCard textarea { resize: vertical; min-height: 44px; }
   #cfgCard .cfg-acts { display: flex; gap: 6px; margin-top: 8px; }
+  #cfgCard .cfg-check { flex-direction: row; align-items: center; gap: 6px; cursor: pointer; }
+  #cfgCard input[type="checkbox"] { width: auto; padding: 0; flex: none; }
+  #cfgCard .cfg-hint { font-size: 10.5px; color: var(--muted); margin: -2px 0 7px; line-height: 1.4; }
   #cfgCard .cfg-save { flex: 1; background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
 </style>
 </head>
@@ -600,6 +603,8 @@
     </select></div>
     <div class="cfg-row"><label data-i18n="cfg_cmd_allow">命令白名单（JSON 字符串数组，完整命令精确匹配）</label><textarea id="cfgCmdAllow" rows="2" spellcheck="false" placeholder='["echo hello"]'></textarea></div>
     <div class="cfg-acts"><button id="cfgCmdSave" class="btn" data-i18n="cfg_cmd_save">保存命令策略</button></div>
+    <div class="cfg-row cfg-check"><label class="cfg-check"><input type="checkbox" id="cfgTunnelAuto"> <span data-i18n="cfg_tunnel_auto">随浏览器启停 Tailscale 隧道</span></label></div>
+    <div id="cfgTunnelState" class="cfg-hint"></div>
     <div class="cfg-acts">
       <button id="cfgSave" class="btn cfg-save" data-i18n="cfg_save">测试并保存</button>
       <button id="cfgRevoke" class="btn" data-i18n="cfg_revoke">撤销全部授权</button>
