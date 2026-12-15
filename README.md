@@ -102,7 +102,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 ### 6. Goals, Reminders & Auto-Wake
 
 - **Goals instead of a to-do list**: `add_goal` creates a goal with `every` (minimum 10 minutes, e.g. "30m", "1h"; max 50 goals), optional `wake_text` / `wake_target` (default `@latest`, or a chat title/URL fragment to select one Gemini tab) and periodic reminders until `complete_goal`; `update_goal` / `list_goals` manage them. The header's **Auto-Wake** toggle pauses goal/background wakes (approval wakes still work). The panel's **Goals** tab shows elapsed time, interval, next reminder and wake text/status.
-- **Auto Tailscale tunnel (opt-in)**: the connection card can enable a bridge-managed foreground `tailscale funnel <port>` that starts once the side panel has been opened in this browser session and stops about 2–3 minutes after the browser instance closes. Closing only the side panel does not stop it. Tailscale only; manual `tunnel.mjs` still works.
+- **Auto Tailscale tunnel (opt-in)**: toolbar **Tunnel** switch. The bridge manages a foreground `tailscale funnel <port>`; it starts once the side panel has been opened in this browser session and stops about 2–3 minutes after the browser instance closes (closing only the side panel does not stop it). If a same-port Tailscale Funnel already exists (e.g. from a manual `--bg`), the bridge adopts it and resets it when auto mode stops; a Funnel pointing elsewhere is not clobbered. Tailscale only; manual `tunnel.mjs` still works.
 - **Wake on reminder**: when a goal fires with `wake_text`, the message is sent to the current Gemini conversation — panel open via SSE (content script), panel closed via the extension's background alarm polling `/api/reminders` every minute (system notification + send). Wakes trigger a reply and consume quota.
 - **Wake on job completion**: background `run_cmd` supports `wake_on_done` + `wake_text`; when the job finishes, the chat is woken automatically so Gemini can continue without you polling.
 - **Wake after delayed approval**: if you click "Allow" after the 18s fast path already returned `pending_approval`, the server issues a 5-minute one-time grant and wakes the chat to re-run the blocked command.
@@ -256,7 +256,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 **侧栏细节与配置**
 - **工作区切换**：输入目录路径点「切换」立即切换桥的活动工作区（写入 `data/workspace.txt`），文件树回到新根目录，文件监听跟随；最近用过的工作区会记成输入建议。
 - **文件浏览**：面包屑导航；文件夹有 6 项以上出现筛选框；每行有「发送」按钮（图片 / PDF / 视频）和「引用路径」按钮（把相对路径插入对话）。
-- **连接设置卡片**：侧栏接口地址（默认 `http://127.0.0.1:8769`，仅本机；旧默认 8768 会自动迁移）、Sidecar Token、MCP 唤醒前缀、命令确认策略与 JSON 白名单、随浏览器启停 Tailscale 隧道开关 + 「测试并保存」/「撤销全部授权」；预览走独立本机端口 `http://127.0.0.1:8770`（侧栏端口 + 1）；隧道端口只暴露 MCP + OAuth，不转发侧栏接口与预览端口。
+- **连接设置卡片**：侧栏接口地址（默认 `http://127.0.0.1:8769`，仅本机；旧默认 8768 会自动迁移）、Sidecar Token、MCP 唤醒前缀、命令确认策略与 JSON 白名单 + 「测试并保存」/「撤销全部授权」；预览走独立本机端口 `http://127.0.0.1:8770`（侧栏端口 + 1）；隧道端口只暴露 MCP + OAuth，不转发侧栏接口与预览端口。
 - **预览工具栏**：返回、**定位**（资源管理器选中）、**打开**（系统默认程序）——直接用系统命令（Windows `explorer /select` / `cmd start`，macOS `open -R` / `open`，Linux `xdg-open`），不需要额外 helper；Esc 关闭预览 / 网页栏。
 - **网页栏（Web）**：URL 输入 + 访问（仅 `localhost` / `127.0.0.1`）、刷新、↗ 浏览器新标签打开、工作区 HTML 的「看源码 / 看网页」切换（源码最多 30k 字符）、「插网址」到对话。
 - **底部面板**：拖动分隔条调高（高度记忆）、⌄ 折叠；**工具** 行点击展开完整参数 / 返回；**运行中** 行点击实时看日志尾（1.5 秒刷新）+ 终止；最近后台任务显示完成 / 失败标签（悬停看输出尾）；**变更** —— Diff 打开带行号的对比视图，撤回后该行标记「已撤回」，实时文件监听行点击即可预览；**交付** 行点击预览；**目标** 卡片有「完成」按钮。
@@ -268,7 +268,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 ### 6. 目标、提醒与自动唤醒
 
 - **用「目标」代替待办清单**：`add_goal` 可设周期 `every`（最小 10 分钟，如 30m / 1h；最多 50 个目标）和可选 `wake_text` / `wake_target`（默认 `@latest`，或对话标题/URL 片段以选择单个 Gemini 标签页），到点周期性提醒直到 `complete_goal`；`update_goal` / `list_goals` 管理。侧栏「目标」面板显示已进行时长、周期、下次提醒、唤醒内容/状态；顶栏「自动唤醒」可暂停目标与后台完成唤醒（审批放行唤醒不受影响）。
-- **随浏览器启停 Tailscale 隧道（可选）**：连接设置可开启由桥托管的前台 `tailscale funnel <端口>`：当前浏览器会话打开过侧栏后启动，浏览器实例关闭约 2–3 分钟后自动关闭；仅关闭侧栏不会关闭。仅支持 Tailscale；手动 `tunnel.mjs` 仍可用。
+- **随浏览器启停 Tailscale 隧道（可选）**：顶栏 **「隧道」** 开关。由桥托管前台 `tailscale funnel <端口>`：当前浏览器会话打开过侧栏后启动，浏览器实例关闭约 2–3 分钟后自动关闭；仅关闭侧栏不会关闭。若已存在同端口的 Tailscale Funnel（如手动 `--bg`），会自动接管并在自动模式停止时重置；指向其他目标的 Funnel 不会被覆盖。仅支持 Tailscale；手动 `tunnel.mjs` 仍可用。
 - **到点自动唤醒**：带 `wake_text` 的目标触发时自动给当前 Gemini 对话发消息——侧栏开着走 SSE（内容脚本发送）；侧栏关着由扩展后台每分钟轮询 `/api/reminders`（系统通知 + 内容脚本发送）。唤醒会带动一轮回复、消耗额度。
 - **运行结束唤醒**：后台 `run_cmd` 支持 `wake_on_done` + `wake_text`，命令跑完自动唤醒对话让 Gemini 继续处理。
 - **延迟审批后唤醒**：若在 18 秒快速通道返回 `pending_approval` 之后才点「允许执行」，服务端颁发 5 分钟一次性放行凭证并自动唤醒对话重跑被拦截的命令。

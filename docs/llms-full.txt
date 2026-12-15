@@ -133,7 +133,7 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 
 ## Tunnel lifecycle and runtime hardening
 
-- `GET /api/tunnel/state`, `POST /api/tunnel/config {enabled}`, `POST /api/tunnel/heartbeat {sessionId, active}` (Side Panel auth). Opt-in bridge-managed foreground `tailscale funnel <port>` (Tailscale only): starts after the side panel is opened in a browser session; extension background heartbeats every minute keep it alive; stops ~2–3 minutes after the browser closes. Closing only the side panel does not stop it. Default off.
+- `GET /api/tunnel/state`, `POST /api/tunnel/config {enabled}`, `POST /api/tunnel/heartbeat {sessionId, active}` (Side Panel auth). Opt-in bridge-managed foreground `tailscale funnel <port>` (Tailscale only; toolbar Tunnel switch): starts after the side panel is opened in a browser session; extension background heartbeats every minute keep it alive; stops ~2–3 minutes after the browser closes. Closing only the side panel does not stop it. A same-port existing Funnel is adopted and reset when auto mode stops; a Funnel pointing elsewhere is not clobbered. Default off.
 - Background goal/background-job wakes select **one** Gemini tab using `wake_target` (default `@latest` = active or most recently accessed Gemini tab; a title/URL fragment selects a matching tab).
 - macOS `.app` bundles are rejected by `open_file`; on macOS/Linux timed-out/killed commands terminate the process group. DCR never-authorized clients older than 5 minutes are evicted when the 200-client cap is reached.
 

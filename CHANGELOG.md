@@ -4,6 +4,15 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.7] - 2026-12-15
+
+### Changed
+- Auto Tailscale tunnel switch moved from the connection settings card to the toolbar (compact pill switch with off / running / warning states); raw Tailscale diagnostics are no longer printed inline.
+- The tunnel manager now detects an existing same-port Tailscale Funnel (for example one started manually with `--bg`), adopts it, and resets it via `tailscale funnel reset` when auto mode stops or the browser closes. A Funnel pointing at another target is reported without being clobbered.
+
+### Fixed
+- Enabling auto tunnel no longer fails with `listener already exists for port 443` when the same-port Funnel is already configured.
+
 ## [1.0.6] - 2026-12-15
 
 ### Added

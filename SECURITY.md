@@ -3,7 +3,7 @@
 ## Preview, tunnel lifecycle and runtime hardening
 
 - Preview HTML is served only by the local-only preview listener (default 8770); the sidecar port no longer serves `/preview`. Preview HTML responses carry a CSP (`connect-src 'self'`, self-only media/images/forms, inline scripts/styles allowed) plus a sandbox with scripts + same-origin for the preview origin; root-level HTML previews can still read the workspace and show a warning.
-- The opt-in auto tunnel is a foreground `tailscale funnel <port>` child managed by the bridge. Extension heartbeats activate it after the side panel is opened in a browser session and keep it alive; it stops about 2–3 minutes after the browser closes. Closing only the side panel does not stop it. Tailscale only; manual `tunnel.mjs --foreground` remains available.
+- The opt-in auto tunnel (toolbar Tunnel switch) is a foreground `tailscale funnel <port>` child managed by the bridge. Extension heartbeats activate it after the side panel is opened in a browser session and keep it alive; it stops about 2–3 minutes after the browser closes. Closing only the side panel does not stop it. A same-port existing Funnel is adopted and reset when auto mode stops; other Funnel targets are not clobbered. Tailscale only; manual `tunnel.mjs --foreground` remains available.
 - DCR clients that never completed authorization are evicted after a 5-minute grace period when the 200-client cap is reached.
 - Background goal wakes now select one Gemini tab (`wake_target`; default `@latest` = active or most recently accessed Gemini tab). macOS `.app` bundles are rejected by open; POSIX command timeouts terminate the process group.
 

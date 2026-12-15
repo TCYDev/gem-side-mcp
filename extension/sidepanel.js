@@ -456,6 +456,57 @@ if (autoWakeBtn) {
 }
 loadAutoWake();
 
+// 隧道开关（顶栏）：随浏览器会话启停 Tailscale Funnel
+const tunnelBtn = document.getElementById('tunnelBtn');
+let tunnelState = { enabled: false, active: false, running: false, managed: '', error: '' };
+function renderTunnel() {
+  if (!tunnelBtn) return;
+  const en = !!tunnelState.enabled;
+  const run = !!tunnelState.running;
+  tunnelBtn.classList.toggle('on', en && run);
+  tunnelBtn.classList.toggle('warn', en && !run);
+  tunnelBtn.classList.toggle('off', !en);
+  let title;
+  if (!en) title = L('随浏览器启停 Tailscale 隧道（未启用）', 'Auto Tailscale tunnel (off)');
+  else if (run) title = L('Tailscale 隧道运行中', 'Tailscale tunnel running') + (tunnelState.managed === 'adopted' ? L('（已接管现有 Funnel）', ' (adopted existing Funnel)') : '');
+  else title = L('Tailscale 隧道已启用但未运行', 'Tailscale tunnel enabled but not running') + (tunnelState.error ? '：' + tunnelState.error : '');
+  tunnelBtn.title = title;
+}
+async function loadTunnelState() {
+  if (!TOKEN) return;
+  try {
+    const r = await fetch(API + '/tunnel/state', { headers: authHeaders() });
+    if (!r.ok) return;
+    const jj = await r.json();
+    tunnelState = { ...tunnelState, ...(jj || {}) };
+    renderTunnel();
+  } catch {}
+}
+async function toggleTunnel() {
+  const next = !tunnelState.enabled;
+  try {
+    const r = await fetch(API + '/tunnel/config', {
+      method: 'POST',
+      headers: authHeaders({ 'content-type': 'application/json' }),
+      body: JSON.stringify({ enabled: next }),
+    });
+    const jj = await r.json().catch(() => ({}));
+    if (!r.ok || !jj.ok) throw new Error(jj.error || ('HTTP ' + r.status));
+    tunnelState = { ...tunnelState, ...jj };
+    if (next) {
+      try { await chrome.runtime.sendMessage({ type: 'gsc-tunnel-activate' }); } catch {}
+    }
+    renderTunnel();
+    setTimeout(loadTunnelState, 600);
+    setTimeout(loadTunnelState, 1600);
+    if (!next) msg(L('自动隧道已关闭；由自动模式接管的 Tailscale Funnel 会被重置', 'Auto tunnel disabled; any Funnel managed by auto mode is reset'));
+    else msg(L('自动隧道已启用；打开侧栏后启动，关闭浏览器约 2–3 分钟后关闭', 'Auto tunnel enabled; starts with the side panel and closes ~2–3 min after the browser closes'));
+  } catch (e) { msg(L('自动隧道设置失败：', 'Auto tunnel setting failed: ') + (e.message || e)); }
+}
+if (tunnelBtn) tunnelBtn.onclick = toggleTunnel;
+loadTunnelState();
+setInterval(loadTunnelState, 15000);
+
 const wsInput = document.getElementById('wsinput');
 const wsBtn = document.getElementById('wsset');
 
@@ -1207,7 +1258,7 @@ window.__gscShowPath = showPath;
       cat_content: '内容', btn_copy_reply: '复制回复', btn_save_img: '保存新图', btn_copy_code: '复制代码',
       cat_tools: '协作', btn_call_mcp: '调用 MCP', btn_retry_at: '补 @ 重发', btn_open_dir: '打开目录',
       tab_tools: '工具', tab_running: '运行中', tab_artifacts: '交付', tab_changes: '变更', tab_goals: '目标',
-      auto_wake: '自动唤醒', ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', cfg_tunnel_auto: '随浏览器启停 Tailscale 隧道（关闭浏览器约 2–3 分钟后自动关闭；仅 Tailscale）', cfg_cmd_mode: '命令确认策略', cfg_cmd_high: '仅高危（现状）', cfg_cmd_all: '逐条确认', cfg_cmd_whitelist: '白名单（未列出即拒绝）', cfg_cmd_allow: '命令白名单（JSON 字符串数组，完整命令精确匹配）', cfg_cmd_save: '保存命令策略', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '取消',
+      auto_wake: '自动唤醒', ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', cfg_tunnel_auto: '随浏览器启停 Tailscale 隧道（关闭浏览器约 2–3 分钟后自动关闭；仅 Tailscale）', tunnel_toggle: '隧道', cfg_cmd_mode: '命令确认策略', cfg_cmd_high: '仅高危（现状）', cfg_cmd_all: '逐条确认', cfg_cmd_whitelist: '白名单（未列出即拒绝）', cfg_cmd_allow: '命令白名单（JSON 字符串数组，完整命令精确匹配）', cfg_cmd_save: '保存命令策略', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '取消',
     },
     en: {
       ws_switch: 'Switch', ws_ph: 'Workspace path, e.g. D:\\Projects\\my-app',
@@ -1217,7 +1268,7 @@ window.__gscShowPath = showPath;
       cat_content: 'Data', btn_copy_reply: 'Copy Reply', btn_save_img: 'Save Img', btn_copy_code: 'Copy Code',
       cat_tools: 'MCP', btn_call_mcp: 'Call MCP', btn_retry_at: 'Retry @', btn_open_dir: 'Open Dir',
       tab_tools: 'Tools', tab_running: 'Active', tab_artifacts: 'Outputs', tab_changes: 'Diffs', tab_goals: 'Goals',
-      auto_wake: 'Auto-Wake', ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', cfg_tunnel_auto: 'Auto Tailscale tunnel while the browser is open (closes ~2–3 min after the browser closes)', cfg_cmd_mode: 'Command confirmation policy', cfg_cmd_high: 'High-risk only (current)', cfg_cmd_all: 'Confirm every command', cfg_cmd_whitelist: 'Whitelist only (deny others)', cfg_cmd_allow: 'Command allowlist (JSON string array, exact full command match)', cfg_cmd_save: 'Save command policy', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
+      auto_wake: 'Auto-Wake', ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', cfg_tunnel_auto: 'Auto Tailscale tunnel while the browser is open (closes ~2–3 min after the browser closes)', tunnel_toggle: 'Tunnel', cfg_cmd_mode: 'Command confirmation policy', cfg_cmd_high: 'High-risk only (current)', cfg_cmd_all: 'Confirm every command', cfg_cmd_whitelist: 'Whitelist only (deny others)', cfg_cmd_allow: 'Command allowlist (JSON string array, exact full command match)', cfg_cmd_save: 'Save command policy', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
     },
   };
 
@@ -1265,47 +1316,6 @@ window.__gscShowPath = showPath;
   const cfgCmdMode = document.getElementById('cfgCmdMode');
   const cfgCmdAllow = document.getElementById('cfgCmdAllow');
   const cfgCmdSave = document.getElementById('cfgCmdSave');
-  const cfgTunnelAuto = document.getElementById('cfgTunnelAuto');
-  const cfgTunnelState = document.getElementById('cfgTunnelState');
-  async function loadTunnelState() {
-    try {
-      const r = await fetch(API + '/tunnel/state', { headers: authHeaders() });
-      if (!r.ok) return;
-      const jj = await r.json();
-      if (cfgTunnelAuto) cfgTunnelAuto.checked = !!jj.enabled;
-      if (cfgTunnelState) {
-        let text = jj.enabled
-          ? (jj.running ? L('隧道运行中（由浏览器生命周期托管）', 'Tunnel running (managed by browser lifecycle)') : (jj.error ? L('已启用但未运行：', 'Enabled but not running: ') + jj.error : L('已启用；打开侧栏后启动', 'Enabled; starts when the panel opens')))
-          : L('未启用', 'Disabled');
-        if (jj.enabled && jj.running && jj.error) text += ' · ' + jj.error;
-        cfgTunnelState.textContent = text;
-      }
-    } catch {}
-  }
-  if (cfgTunnelAuto) {
-    cfgTunnelAuto.onchange = async () => {
-      const en = !!cfgTunnelAuto.checked;
-      try {
-        const r = await fetch(API + '/tunnel/config', {
-          method: 'POST',
-          headers: authHeaders({ 'content-type': 'application/json' }),
-          body: JSON.stringify({ enabled: en }),
-        });
-        const jj = await r.json().catch(() => ({}));
-        if (!r.ok || !jj.ok) throw new Error(jj.error || ('HTTP ' + r.status));
-        if (en) {
-          try { await chrome.runtime.sendMessage({ type: 'gsc-tunnel-activate' }); } catch {}
-        }
-        await loadTunnelState();
-        if (en) setTimeout(loadTunnelState, 1200);
-        msg(en ? L('已启用随浏览器启停隧道；关闭浏览器后约 2–3 分钟自动关闭', 'Auto tunnel enabled; closes about 2-3 minutes after the browser closes') : L('已关闭自动隧道（不影响手动运行的隧道）', 'Auto tunnel disabled (manual tunnel is not affected)'));
-      } catch (e) {
-        msg(L('自动隧道设置失败：', 'Auto tunnel setting failed: ') + (e.message || e));
-        cfgTunnelAuto.checked = !en;
-      }
-    };
-  }
-
   async function loadCommandPolicy() {
     try {
       const r = await fetch(API + '/command-policy', { headers: authHeaders() });

@@ -80,7 +80,7 @@ function killTree(pid) {
 const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'gsc-run-'));
 const SERVER_NAME = 'gem-side-mcp';
 const PREVIEW_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; form-action 'self'; frame-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; sandbox allow-scripts allow-same-origin allow-forms allow-modals";
-const SERVER_VERSION = '1.0.6';
+const SERVER_VERSION = '1.0.7';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 process.on('uncaughtException', (e) => log('uncaughtException:', e?.stack || e));
 process.on('unhandledRejection', (e) => log('unhandledRejection:', e?.stack || e));

@@ -77,7 +77,8 @@ try {
   check(serverSrc.includes('PREVIEW_CSP') && serverSrc.includes("if (role === 'sidecar' && (!sidecarOnly || previewOnly))"), 'preview CSP and sidecar preview removal');
   const bgSrc2 = fs.readFileSync(path.join(HERE, '..', 'extension', 'background.js'), 'utf8');
   check(/pickGeminiTab/.test(bgSrc2) && /tunnelHeartbeat/.test(bgSrc2) && /gsc-tunnel-activate/.test(bgSrc2), 'single-target wake and tunnel heartbeat present');
-  check(/cfgTunnelAuto/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.js'), 'utf8')), 'auto tunnel UI present');
+  check(/tunnelBtn/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.js'), 'utf8')) && /id="tunnelBtn"/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.html'), 'utf8')), 'auto tunnel toggle in toolbar');
+  check(fs.readFileSync(path.join(HERE, '..', 'server', 'tunnel_manager.mjs'), 'utf8').includes('adopted'), 'tunnel manager can adopt same-port Funnel');
   const bgSrc = fs.readFileSync(path.join(HERE, '..', 'extension', 'background.js'), 'utf8');
   check(bgSrc.includes("files: ['gemini-selectors.js', 'content.js']"), 'background re-injects selector module');
   check(!bgSrc.includes("setTimeout(() => chrome.runtime.sendMessage(") && /sendShowPathWithRetry/.test(bgSrc), 'background messaging has retry/catch');
