@@ -59,7 +59,7 @@ Then:
 ## OAuth / security model
 
 - Authorization code + PKCE (S256 required).
-- `/register` (dynamic client registration): per-client secret; `redirect_uris` required and restricted to `https://gemini.google.com` / `*.google.com` or loopback (`http://127.0.0.1`, `http://localhost`, `[::1]`); 20 registrations / 10 min; up to 200 clients stored.
+- `/register` (dynamic client registration): per-client secret; `redirect_uris` required and restricted to `https://gemini.google.com` / `*.google.com` / `https://oauth-redirect.googleusercontent.com` or loopback (`http://127.0.0.1`, `http://localhost`, `[::1]`); 20 registrations / 10 min; up to 200 clients stored.
 - `/authorize` and `/approve`: validate client id, redirect URI (registered for DCR clients / allowlist for the pre-registered client), PKCE method.
 - `/approve` requires the **local OAuth Approval PIN** (`data/auth_pin.txt`); 10 failures / 10 min → 429.
 - `/token`: requires client authentication for both authorization_code and refresh_token grants; codes are single-use, bound to client + redirect, 10-minute lifetime.

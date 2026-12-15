@@ -121,7 +121,7 @@ function isAllowedRedirectUri(uri) {
   try { u = new URL(String(uri || '')); } catch { return false; }
   if (u.username || u.password) return false;
   const host = u.hostname.toLowerCase();
-  if (u.protocol === 'https:' && (host === 'gemini.google.com' || host.endsWith('.google.com'))) return true;
+  if (u.protocol === 'https:' && (host === 'gemini.google.com' || host.endsWith('.google.com') || host === 'oauth-redirect.googleusercontent.com')) return true;
   if ((u.protocol === 'http:' || u.protocol === 'https:') && (host === '127.0.0.1' || host === 'localhost' || host === '[::1]' || host === '::1')) return true;
   return false;
 }
@@ -1756,7 +1756,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 400, { error: 'invalid_redirect_uri', error_description: 'redirect_uris is required' });
     }
     if (ruris.some((u) => !isAllowedRedirectUri(u))) {
-      return send(res, 400, { error: 'invalid_redirect_uri', error_description: 'redirect_uris must be https://gemini.google.com/... or loopback http://127.0.0.1 / http://localhost' });
+      return send(res, 400, { error: 'invalid_redirect_uri', error_description: 'redirect_uris must be https://gemini.google.com/..., https://oauth-redirect.googleusercontent.com/..., or loopback http://127.0.0.1 / http://localhost' });
     }
     const nowReg = Date.now();
     while (registerTimes.length && nowReg - registerTimes[0] > 10 * 60 * 1000) registerTimes.shift();

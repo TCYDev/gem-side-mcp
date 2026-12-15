@@ -35,7 +35,7 @@ We will acknowledge receipt within 72 hours and work with you to verify and rele
 The OAuth and approval flows were hardened after an independent audit:
 
 - **OAuth consent requires a local Approval PIN** (`data/auth_pin.txt`); approval attempts are rate-limited (10 failures / 10 minutes).
-- **Dynamic client registration** now issues a per-client secret, stores registered `redirect_uris`, requires redirect URIs to be Gemini/Google HTTPS hosts or loopback, and is rate-limited.
+- **Dynamic client registration** now issues a per-client secret, stores registered `redirect_uris`, requires redirect URIs to be Gemini/Google HTTPS hosts (`gemini.google.com`, `*.google.com`, `oauth-redirect.googleusercontent.com`) or loopback, and is rate-limited.
 - **Authorization** validates the client, the redirect URI (registered allowlist) and PKCE (S256). Authorization codes are single-use, bound to client + redirect, and expire in 10 minutes.
 - **Token endpoint** requires client authentication for both `authorization_code` and `refresh_token` grants; legacy refresh tokens are migrated to the pre-registered client.
 - **Sidecar auth** moved out of URLs: `x-gsc-token` / `Authorization: Bearer` header comparison is constant-time; SSE and inline preview iframes use 10-minute tickets. Debug dumps (`last-authorize.json`, `last-approve-url.txt`) were removed.
