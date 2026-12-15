@@ -129,7 +129,7 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 
 ## Command policy
 
-- `GET|POST /api/command-policy` (Side Panel auth): modes `high` (default), `all`, `whitelist`; `allow` is an array of exact full commands/codes (`cmd`, `python_code`, or `node_code` joined by newline). The approval card can persist the current run_cmd to this list via **Always allow this command**. `Whitelist only` denies unlisted commands; `all` confirms every command. Applies to foreground, background, and inline runs.
+- `GET|POST /api/command-policy` (Side Panel auth): modes `auto` (default, high-risk only), `every` (confirm every run_cmd), `full` (no approval for run_cmd). Legacy values `high`/`all`/`whitelist` map to `auto`/`every`/`auto`; no allowlist or always-allow exists. Applies to foreground, background, and inline runs. Separate OS-level key read isolation applies in every mode.
 
 ## Tunnel lifecycle and runtime hardening
 

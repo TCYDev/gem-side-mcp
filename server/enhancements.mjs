@@ -683,13 +683,12 @@ export function createApprovalGate({ baseDir, pushEvent, getPanelClients, onDela
       summary: p.summary,
       summaryLen: p.summaryLen ?? String(p.summary || '').length,
       requireConfirm: !!p.requireConfirm,
-      rememberable: !!p.command,
       createdAt: p.createdAt,
       expiresAt: p.expiresAt,
     }));
   }
 
-  function requestApproval({ tool, reason, summary, fpSource, command = '', requireConfirm = false, fastWaitMs = 18000, ticketTtlMs = 600000 }) {
+  function requestApproval({ tool, reason, summary, fpSource, requireConfirm = false, fastWaitMs = 18000, ticketTtlMs = 600000 }) {
     const fpSourceSafe = fpSource ?? summary;
     // 若用户之前已点击过允许并颁发了一次性放行凭证，直接放行
     if (consumeGrant(tool, fpSourceSafe)) {
@@ -713,8 +712,6 @@ export function createApprovalGate({ baseDir, pushEvent, getPanelClients, onDela
       reason,
       summary,
       summaryLen: String(summary || '').length,
-      command: String(command || ''),
-      rememberable: !!String(command || '').trim(),
       requireConfirm: !!requireConfirm,
       createdAt: new Date(now).toISOString(),
       expiresAt: new Date(now + ticketTtlMs).toISOString(),
@@ -731,7 +728,7 @@ export function createApprovalGate({ baseDir, pushEvent, getPanelClients, onDela
     pending.set(id, item);
     pushEvent?.('approval', {
       action: 'request',
-      item: { id, tool, reason, summary, summaryLen: item.summaryLen, requireConfirm: item.requireConfirm, rememberable: !!item.command, createdAt: item.createdAt, expiresAt: item.expiresAt },
+      item: { id, tool, reason, summary, summaryLen: item.summaryLen, requireConfirm: item.requireConfirm, createdAt: item.createdAt, expiresAt: item.expiresAt },
     });
 
     return new Promise((resolve) => {
@@ -776,14 +773,9 @@ export function createApprovalGate({ baseDir, pushEvent, getPanelClients, onDela
     return { ok: true, id, decision: allow ? 'allow' : 'deny', mode: 'delayed', wakeText: allow ? (item.wakeText || '') : '' };
   }
 
-  function peek(id) {
-    return pending.get(id) || null;
-  }
-
   return {
     get enabled() { return enabled; },
     setEnabled,
-    peek,
     detectHighRisk,
     consumeGrant,
     list,

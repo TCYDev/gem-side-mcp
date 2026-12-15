@@ -182,43 +182,23 @@ try {
   const firstPath = pathLine.split(path.delimiter)[0];
   check(py.text.includes('"exit_code":0') && firstPath && firstPath !== '.', 'PATH has no leading dot', firstPath);
 
-  // Batch 5 command policy + allow-always
+  // Simplified command policy: auto (high-risk only) / every / full (no approval)
   const policy0 = await (await fetch(SIDE + '/api/command-policy', { headers: H() })).json();
-  check(policy0.mode === 'high', 'command policy defaults to high-risk');
-  const allowedCmd = 'echo GSC_ALLOWED';
-  const pr1 = await fetch(SIDE + '/api/command-policy', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'high', allow: [allowedCmd] }) });
-  check(pr1.status === 200 && (await pr1.json()).allow.includes(allowedCmd), 'command allowlist persists');
-  await fetch(SIDE + '/api/command-policy', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'whitelist', allow: [allowedCmd] }) });
-  const deniedCmd = await tool('run_cmd', { cmd: 'echo GSC_NOT_ALLOWED' });
-  check(/不在白名单/.test(deniedCmd.text), 'whitelist mode denies unlisted command');
-  const allowedRes = await tool('run_cmd', { cmd: allowedCmd });
-  check(/"exit_code":0/.test(allowedRes.text) && /GSC_ALLOWED/.test(allowedRes.text), 'allowlisted command runs in whitelist mode');
-  await fetch(SIDE + '/api/command-policy', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'all', allow: [] }) });
-  const blockedCmd = await tool('run_cmd', { cmd: 'echo GSC_BLOCKED > policy-blocked.txt' });
-  check(/(pending_approval|请先打开右侧)/.test(blockedCmd.text) && !fs.existsSync(path.join(ws, 'policy-blocked.txt')), 'confirm-all mode blocks without execution');
-  const tPanel = (await (await fetch(SIDE + '/api/ticket', { headers: H() })).json()).ticket;
-  const acP = new AbortController();
-  fetch(SIDE + '/api/events?ticket=' + encodeURIComponent(tPanel), { signal: acP.signal }).catch(() => {});
-  await sleep(300);
-  const rememberCmd = 'echo GSC_REMEMBERED > policy-remembered.txt';
-  const pendingCall = tool('run_cmd', { cmd: rememberCmd });
-  await sleep(600);
-  const aprList = await (await fetch(SIDE + '/api/approvals', { headers: H() })).json();
-  const apr = (aprList.items || []).find((x) => x.tool === 'run_cmd' && x.rememberable === true);
-  check(!!apr, 'run_cmd approval item is rememberable');
-  let rememberOk = false;
-  if (apr) {
-    const dr = await fetch(SIDE + '/api/approvals/decide', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ id: apr.id, decision: 'allow', rememberCommand: true }) });
-    const dj = await dr.json();
-    rememberOk = dr.status === 200 && dj.remembered === true;
-  }
-  check(rememberOk, 'always-allow adds command to allowlist');
-  const pendingOut = await pendingCall;
-  check(/"exit_code":0/.test(pendingOut.text) && fs.existsSync(path.join(ws, 'policy-remembered.txt')), 'approved command executes after always-allow');
-  const rerun = await tool('run_cmd', { cmd: rememberCmd });
-  check(/"exit_code":0/.test(rerun.text), 'remembered command runs without another approval');
-  await fetch(SIDE + '/api/command-policy', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'high', allow: [] }) });
-  acP.abort();
+  check(policy0.mode === 'auto' && !('allow' in policy0), 'command policy defaults to auto without allowlist');
+  const highRiskCmd = 'echo rm -rf GSC_DANGER';
+  const autoHigh = await tool('run_cmd', { cmd: highRiskCmd });
+  check(/请先打开右侧|高危操作拦截/.test(autoHigh.text), 'auto mode asks approval for high-risk command');
+  const fullMode = await fetch(SIDE + '/api/command-policy', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'full' }) });
+  check(fullMode.status === 200 && (await fullMode.json()).mode === 'full', 'command policy can switch to full');
+  const fullHigh = await tool('run_cmd', { cmd: highRiskCmd });
+  check(/"exit_code":0/.test(fullHigh.text), 'full mode skips command approval');
+  const everyMode = await fetch(SIDE + '/api/command-policy', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'every' }) });
+  check(everyMode.status === 200 && (await everyMode.json()).mode === 'every', 'command policy can switch to every');
+  const everyBlocked = await tool('run_cmd', { cmd: 'echo GSC_EVERY > every-blocked.txt' });
+  check(/请先打开右侧|高危操作拦截/.test(everyBlocked.text) && !fs.existsSync(path.join(ws, 'every-blocked.txt')), 'every mode requires approval even for safe commands');
+  const badMode = await fetch(SIDE + '/api/command-policy', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'whitelist' }) });
+  check(badMode.status === 400, 'removed whitelist mode is rejected');
+  await fetch(SIDE + '/api/command-policy', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'auto' }) });
 
   // M9 symlink/junction boundary
   check(/路径越界/.test((await tool('fs_read_batch', { paths: ['link/secret.txt'] })).text), 'junction read blocked');

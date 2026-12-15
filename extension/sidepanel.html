@@ -616,12 +616,10 @@
     <div class="cfg-row"><label data-i18n="cfg_token">Sidecar Token（运行 setup.mjs 生成）</label><input id="cfgToken" placeholder="sc_..." spellcheck="false"></div>
     <div class="cfg-row"><label data-i18n="cfg_mention">MCP 唤醒前缀</label><input id="cfgMention" placeholder="@GemSideMCP" spellcheck="false"></div>
     <div class="cfg-row"><label data-i18n="cfg_cmd_mode">命令确认策略</label><select id="cfgCmdMode">
-      <option value="high" data-i18n="cfg_cmd_high">仅高危（现状）</option>
-      <option value="all" data-i18n="cfg_cmd_all">逐条确认</option>
-      <option value="whitelist" data-i18n="cfg_cmd_whitelist">白名单（未列出即拒绝）</option>
+      <option value="auto" data-i18n="cfg_cmd_auto">自动（仅高危）</option>
+      <option value="every" data-i18n="cfg_cmd_every">逐条确认</option>
+      <option value="full" data-i18n="cfg_cmd_full">完全（不审批）</option>
     </select></div>
-    <div class="cfg-row"><label data-i18n="cfg_cmd_allow">命令白名单（JSON 字符串数组，完整命令精确匹配）</label><textarea id="cfgCmdAllow" rows="2" spellcheck="false" placeholder='["echo hello"]'></textarea></div>
-    <div class="cfg-acts"><button id="cfgCmdSave" class="btn" data-i18n="cfg_cmd_save">保存命令策略</button></div>
     <div class="cfg-acts">
       <button id="cfgSave" class="btn cfg-save" data-i18n="cfg_save">测试并保存</button>
       <button id="cfgRevoke" class="btn" data-i18n="cfg_revoke">撤销全部授权</button>

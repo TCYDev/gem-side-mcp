@@ -747,20 +747,17 @@
         (item.requireConfirm ? `<label class="apr-confirm"><input type="checkbox" class="apr-ok" disabled> 我已查看完整命令并确认执行</label>` : '') +
         `<div class="apr-btns">` +
           `<button class="btn apr-allow">允许执行</button>` +
-          (item.rememberable ? `<button class="btn apr-allow-always" title="允许并记住这条完整命令（加入命令白名单）">始终允许该命令</button>` : '') +
           `<button class="btn apr-deny">拒绝</button>` +
         `</div>`;
       const sumEl = card.querySelector('.apr-sum');
       sumEl.textContent = full; // 完整命令，不截断
       const allowBtn = card.querySelector('.apr-allow');
-      const alwaysBtn = card.querySelector('.apr-allow-always');
       const chk = card.querySelector('.apr-ok');
       const expandBtn = card.querySelector('.apr-expand');
       let expanded = !longText;
       if (chk) {
         allowBtn.disabled = true;
-        if (alwaysBtn) alwaysBtn.disabled = true;
-        chk.onchange = () => { allowBtn.disabled = !chk.checked; if (alwaysBtn) alwaysBtn.disabled = !chk.checked; };
+        chk.onchange = () => { allowBtn.disabled = !chk.checked; };
       }
       if (expandBtn) {
         expandBtn.onclick = () => {
@@ -771,18 +768,17 @@
         };
       }
       allowBtn.onclick = () => decideApproval(item.id, 'allow', chk ? chk.checked : false);
-      if (alwaysBtn) alwaysBtn.onclick = () => decideApproval(item.id, 'allow', chk ? chk.checked : false, true);
       card.querySelector('.apr-deny').onclick = () => decideApproval(item.id, 'deny');
       aprBanner.appendChild(card);
     }
   }
 
-  async function decideApproval(id, decision, confirmReviewed = false, rememberCommand = false) {
+  async function decideApproval(id, decision, confirmReviewed = false) {
     try {
       const r = await fetch(`${API}/approvals/decide`, {
         method: 'POST',
         headers: authHeaders({ 'content-type': 'application/json' }),
-        body: JSON.stringify({ id, decision, confirmReviewed: !!confirmReviewed, rememberCommand: !!rememberCommand }),
+        body: JSON.stringify({ id, decision, confirmReviewed: !!confirmReviewed }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.ok === false) {
@@ -792,9 +788,9 @@
       }
       if (decision === 'allow' && d?.mode === 'delayed' && d?.wakeText) {
         const wr = await sendToGeminiTab({ type: 'gsc-send-text', text: d.wakeText });
-        msg(wr?.ok ? ('已允许执行' + (d?.remembered ? '，并已加入命令白名单' : '') + '，并已自动唤醒对话继续') : ('已允许执行' + (d?.remembered ? '，并已加入命令白名单' : '') + '（自动唤醒失败：' + (wr?.error || '') + '）'));
+        msg(wr?.ok ? '已允许执行，并已自动唤醒对话继续' : ('已允许执行（自动唤醒失败：' + (wr?.error || '') + '）'));
       } else {
-        msg(decision === 'allow' ? ('已允许执行' + (d?.remembered ? '，并已加入命令白名单' : '')) : '已拒绝该高危操作');
+        msg(decision === 'allow' ? '已允许执行' : '已拒绝该高危操作');
       }
       loadApprovals();
     } catch (e) {

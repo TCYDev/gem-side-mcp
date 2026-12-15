@@ -9,7 +9,7 @@
 
 ## Command policy and snapshots
 
-- The Side Panel connection card offers three command policies: **High-risk only** (default), **Confirm every command**, and **Whitelist only** (unlisted commands are denied). The approval card can add the exact full command/code to `data/command_policy.json` (**Always allow this command**). The policy applies to foreground, background, and inline Python/Node `run_cmd` calls.
+- The Side Panel connection card offers three command policies: **Auto (high-risk only)** (default), **Confirm every command**, and **Full (no approval)**. There is no allowlist and no always-allow action; approvals are one-shot. The policy applies to foreground, background, and inline Python/Node `run_cmd` calls; the OS-level key read isolation (Windows/macOS) is separate and applies in every mode.
 - Directory `move`/`copy`/`delete` snapshots are bounded (2000 files / 50 MB); over-limit results are reported explicitly and are not fully recoverable. `run_cmd` changes are not snapshotted.
 - These controls are approval-layer guardrails, not OS sandboxing. `run_cmd` still runs with the bridge user's privileges.
 

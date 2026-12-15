@@ -80,7 +80,7 @@ function killTree(pid) {
 const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'gsc-run-'));
 const SERVER_NAME = 'gem-side-mcp';
 const PREVIEW_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; form-action 'self'; frame-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; sandbox allow-scripts allow-same-origin allow-forms allow-modals";
-const SERVER_VERSION = '1.0.7';
+const SERVER_VERSION = '1.0.8';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 process.on('uncaughtException', (e) => log('uncaughtException:', e?.stack || e));
 process.on('unhandledRejection', (e) => log('unhandledRejection:', e?.stack || e));
@@ -936,45 +936,32 @@ try {
 const PERM_RANK = { read: 0, write: 1, full: 2 };
 const PERM_LABEL = { read: '只读', write: '工作区可写', full: '完全权限' };
 const CMD_POLICY_FILE = path.join(DATA_DIR, 'command_policy.json');
-const CMD_POLICY_MODES = ['high', 'all', 'whitelist'];
-let CMD_POLICY = { mode: 'high', allow: [] };
-try {
-  const j = JSON.parse(fs.readFileSync(CMD_POLICY_FILE, 'utf8'));
-  if (CMD_POLICY_MODES.includes(j.mode)) CMD_POLICY.mode = j.mode;
-  if (Array.isArray(j.allow)) CMD_POLICY.allow = [...new Set(j.allow.filter((s) => typeof s === 'string').map((s) => s.trim()).filter(Boolean))].slice(0, 500);
-} catch {}
+const CMD_POLICY_MODES = ['auto', 'every', 'full'];
+const CMD_POLICY_ALIASES = { high: 'auto', all: 'every', whitelist: 'auto' };
 function commandCodeOf(args) {
   return [args?.cmd, args?.python_code, args?.node_code].filter(Boolean).join('\n').trim();
 }
-function isCommandAllowlisted(code) {
-  const c = String(code || '').trim();
-  return !!c && CMD_POLICY.allow.includes(c);
-}
+let CMD_POLICY = { mode: 'auto' };
+let cmdPolicyDirty = false;
+try {
+  const j = JSON.parse(fs.readFileSync(CMD_POLICY_FILE, 'utf8'));
+  const raw = String(j.mode || '');
+  const mapped = CMD_POLICY_ALIASES[raw] || raw;
+  if (CMD_POLICY_MODES.includes(mapped)) CMD_POLICY.mode = mapped;
+  cmdPolicyDirty = mapped !== raw || 'allow' in j || Object.keys(j).some((k) => k !== 'mode');
+} catch {}
+if (cmdPolicyDirty) saveCommandPolicy();
 function saveCommandPolicy() {
-  try { fs.writeFileSync(CMD_POLICY_FILE, JSON.stringify(CMD_POLICY, null, 2), { encoding: 'utf8', mode: 0o600 }); } catch {}
+  try { fs.writeFileSync(CMD_POLICY_FILE, JSON.stringify({ mode: CMD_POLICY.mode }), { encoding: 'utf8', mode: 0o600 }); } catch {}
 }
 function setCommandPolicy(next = {}) {
   const mode = next.mode !== undefined ? String(next.mode) : CMD_POLICY.mode;
   if (!CMD_POLICY_MODES.includes(mode)) throw new Error('未知命令策略：' + mode);
-  if (next.allow !== undefined) {
-    if (!Array.isArray(next.allow)) throw new Error('allow 必须是字符串数组');
-    CMD_POLICY.allow = [...new Set(next.allow.filter((s) => typeof s === 'string').map((s) => s.trim()).filter(Boolean))].slice(0, 500);
-  }
   CMD_POLICY.mode = mode;
   saveCommandPolicy();
-  pushEvent('command-policy', { mode: CMD_POLICY.mode, allowCount: CMD_POLICY.allow.length });
-  return { mode: CMD_POLICY.mode, allow: CMD_POLICY.allow };
+  pushEvent('command-policy', { mode: CMD_POLICY.mode });
+  return { mode: CMD_POLICY.mode };
 }
-function addCommandAllow(code) {
-  const c = String(code || '').trim();
-  if (!c) return false;
-  if (!CMD_POLICY.allow.includes(c)) CMD_POLICY.allow.push(c);
-  if (CMD_POLICY.allow.length > 500) CMD_POLICY.allow = CMD_POLICY.allow.slice(-500);
-  saveCommandPolicy();
-  pushEvent('command-policy', { mode: CMD_POLICY.mode, allowCount: CMD_POLICY.allow.length });
-  return true;
-}
-
 // 工具所需最低权限（未列出的按 read 处理）
 const TOOL_PERM = {
   fs_write_batch: 'write',
@@ -1381,7 +1368,7 @@ const TOOLS = [
   },
   {
     name: 'run_cmd',
-    description: '在工作区内执行命令（后台隐藏运行，不弹窗，结束后自动退出；命令里的 powershell/pwsh 会自动加 -WindowStyle Hidden -NoProfile）。也支持内联 python_code / node_code（免去先写临时文件，1步完成）。内置 Python 已在 PATH 中。命令策略（仅高危 / 逐条确认 / 白名单）由侧栏「连接设置」控制。',
+    description: '在工作区内执行命令（后台隐藏运行，不弹窗，结束后自动退出；命令里的 powershell/pwsh 会自动加 -WindowStyle Hidden -NoProfile）。也支持内联 python_code / node_code（免去先写临时文件，1步完成）。内置 Python 已在 PATH 中。命令策略（自动仅高危 / 逐条确认 / 完全）由侧栏「连接设置」控制。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1584,21 +1571,16 @@ async function handleRpc(msg) {
     try {
       assertToolAllowed(name);
       let risk = null;
-      let commandAllowlisted = false;
-      const commandCode = name === 'run_cmd' ? commandCodeOf(args) : '';
-      if (name === 'run_cmd' && commandCode) {
-        commandAllowlisted = isCommandAllowlisted(commandCode);
-        if (!commandAllowlisted) {
-          if (CMD_POLICY.mode === 'whitelist') throw new Error('命令不在白名单中（当前策略：白名单）。请让用户在侧栏「连接设置」把完整命令加入命令白名单后再试。');
-          if (CMD_POLICY.mode === 'all') {
-            if (commandCode.length > 20000) throw new Error('命令过长（' + commandCode.length + ' 字符，审批上限 20000），无法安全展示完整内容，已拒绝执行。请拆分命令或把脚本写入工作区文件后执行。');
-            risk = { reason: '命令策略：逐条确认', summary: commandCode, summaryLen: commandCode.length, requireConfirm: commandCode.length > 2000, command: commandCode };
-          }
+      if (name === 'run_cmd') {
+        const commandCode = commandCodeOf(args);
+        if (CMD_POLICY.mode === 'every' && commandCode) {
+          if (commandCode.length > 20000) throw new Error('命令过长（' + commandCode.length + ' 字符，审批上限 20000），无法安全展示完整内容，已拒绝执行。请拆分命令或把脚本写入工作区文件后执行。');
+          risk = { reason: '命令策略：逐条确认', summary: commandCode, summaryLen: commandCode.length, requireConfirm: commandCode.length > 2000 };
+        } else if (CMD_POLICY.mode === 'auto') {
+          risk = approvalGate.detectHighRisk(name, args, WORKSPACE);
         }
-      }
-      if (!(name === 'run_cmd' && commandAllowlisted)) {
-        if (!risk) risk = approvalGate.detectHighRisk(name, args, WORKSPACE);
-        if (risk && name === 'run_cmd' && !risk.command) risk.command = commandCode;
+      } else {
+        risk = approvalGate.detectHighRisk(name, args, WORKSPACE);
       }
       if (risk) {
         if (risk.reject) throw new Error(risk.reject);
@@ -1608,7 +1590,6 @@ async function handleRpc(msg) {
           summary: risk.summary,
           fpSource: JSON.stringify(args || {}),
           requireConfirm: risk.requireConfirm === true,
-          command: risk.command || '',
         });
         if (apr.status === 'pending') {
           const pendingRes = ok({
@@ -2398,7 +2379,7 @@ const baseHandler = async (req, res) => {
           }
         }
         sidecarCors(res);
-        return send(res, 200, { ok: true, mode: CMD_POLICY.mode, allow: CMD_POLICY.allow });
+        return send(res, 200, { ok: true, mode: CMD_POLICY.mode });
       }
       if (p === '/api/approvals') {
         sidecarCors(res);
@@ -2412,12 +2393,9 @@ const baseHandler = async (req, res) => {
       }
       if (p === '/api/approvals/decide' && req.method === 'POST') {
         let obj = {}; try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
-        const pendingItem = approvalGate.peek ? approvalGate.peek(String(obj.id || '')) : null;
         const r = approvalGate.decide(String(obj.id || ''), String(obj.decision || 'deny'), obj.confirmReviewed === true);
-        let remembered = false;
-        if (r.ok && obj.rememberCommand === true && pendingItem?.command) remembered = addCommandAllow(pendingItem.command);
         sidecarCors(res);
-        return send(res, r.ok ? 200 : (r.code === 'confirm_required' ? 428 : 404), { ...r, remembered });
+        return send(res, r.ok ? 200 : (r.code === 'confirm_required' ? 428 : 404), r);
       }
       if (p === '/api/approvals/config' && req.method === 'POST') {
         let obj = {}; try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
