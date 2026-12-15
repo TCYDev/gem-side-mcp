@@ -142,10 +142,10 @@ node scripts/tunnel.mjs
 # 3. Start the bridge
 node server/server.mjs
 
-# 4. Load the extension/ folder in Chrome (Developer mode → Load unpacked)
+# 4. Load the extension/ folder in Chrome (Developer mode is only for loading extensions, not for Gemini MCP)
 #    Open the Side Panel on gemini.google.com: set Sidecar API URL to http://127.0.0.1:8769 (local-only) and paste the Sidecar Token
 
-# 5. In Gemini Web add custom Remote MCP: https://&lt;your-tunnel-url&gt;/mcp (OAuth)
+# 5. In Gemini Web add a custom Remote MCP: Customize → Apps → Add custom → Connect to an MCP server; URL: https://&lt;your-tunnel-url&gt;/mcp (OAuth)
 #    Enter the Approval PIN from setup on the consent page</code></pre>
 
 <p>Full tunnel guide (Tailscale Funnel / Cloudflare Tunnel / Nginx example / troubleshooting): <a href="https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md">TUNNEL.md</a></p>

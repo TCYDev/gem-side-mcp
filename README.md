@@ -144,11 +144,13 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
    ```
    *(Windows silent launcher: double-click `scripts/windows/start-hidden.vbs`.)*
 
-### Step 2 — Enable Chrome Developer Mode & Load Extension
+### Step 2 — Enable Chrome Developer Mode & Load Extension (Chrome only)
 1. Open `chrome://extensions` in Chrome.
 2. Turn ON **Developer mode** (top-right).
 3. Click **Load unpacked** (top-left) and select the `extension/` folder in this repo.
 4. Pin **GemSideMCP** to your Chrome toolbar.
+
+> **Chrome developer mode is only for loading this unpacked extension** (`chrome://extensions` → Load unpacked). It is **not** the switch for the Gemini MCP connector — Gemini's custom MCP is added from `自定义 → 关联应用` as described in Step 3, and does not require developer mode.
 5. Open `https://gemini.google.com`, open the **GemSideMCP** Side Panel, set the **Sidecar API URL** to the `sidecar_url` printed by `setup.mjs` (default `http://127.0.0.1:8769`; an old `http://127.0.0.1:8768` default is migrated automatically), paste your **Sidecar Token**, and click **Test & Save** until the header shows `● MCP Online`.
 
 ### Step 3 — Add Custom Remote MCP Server in Gemini Web
@@ -281,8 +283,9 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
    - 安装 **Node.js >= 20**（如需大 PDF 按页拼图可选装 `pip install -r requirements-optional.txt`）；
    - 暴露 **MCP 端口**（默认 `8768`，可通过 `node setup.mjs --port <端口>` 自定义）。侧栏接口走独立的本机端口 `127.0.0.1:8769`（MCP 端口 + 1），**不要随隧道暴露**。一键脚本 `node scripts/tunnel.mjs` 会自动检测 Tailscale / cloudflared 并把公网地址写入 `.env`；详细步骤见 [TUNNEL.md](TUNNEL.md)（Tailscale Funnel（`tailscale funnel 8768`）/ Cloudflare Tunnel（`cloudflared tunnel --url http://127.0.0.1:8768`）等）；
    - 运行 `node setup.mjs`（自动随机生成 Sidecar Token 与 OAuth Client ID / Secret，无需去任何平台申请），然后运行 `node server/server.mjs`（Windows 可双击 `scripts/windows/start-hidden.vbs` 无黑窗后台启动）。
-2. **Chrome 开启开发者模式并安装扩展**
+2. **Chrome 开启开发者模式并安装扩展（仅用于加载扩展，不是 Gemini MCP 开关）**
    - 打开 `chrome://extensions` → 开启右上角 **「开发者模式」** → 点击左上角 **「加载已解压的扩展程序」** 选中 `extension/` 文件夹 → 将 **GemSideMCP** 固定到工具栏；
+   - 这里的「开发者模式」只是 Chrome 加载未打包扩展用的，**不是 Gemini MCP 的开关**；Gemini 的 MCP 连接按下面第 3 步在 Gemini 里添加，不需要开发者模式；
    - 打开 `https://gemini.google.com`，点开右侧边栏，填入侧栏接口地址（`setup.mjs` 输出的 `sidecar_url`，默认 `http://127.0.0.1:8769`；旧默认 8768 会自动迁移）并粘贴 `Sidecar Token`，点击 **「测试并保存」**，看到顶栏亮绿灯 `● MCP 在线` 即可。
 3. **在 Gemini 网页版添加自定义 Remote MCP**
    - 打开 `https://gemini.google.com` → **自定义 → 关联应用 → + 自定义 → 连接到 MCP 服务器**（中文界面可直接用，文案可能因区域/账号略有差异）；

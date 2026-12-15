@@ -143,10 +143,10 @@ node scripts/tunnel.mjs
 # 3. 启动本地桥
 node server/server.mjs
 
-# 4. Chrome 加载 extension/ 目录（开发者模式 → 加载已解压的扩展程序）
+# 4. Chrome 加载 extension/ 目录（开发者模式仅用于加载扩展，不是 Gemini MCP 开关）
 #    在 gemini.google.com 右侧栏填入侧栏接口地址（默认 127.0.0.1:8769）并粘贴 Sidecar Token
 
-# 5. 在 Gemini Web 添加自定义 Remote MCP：https://&lt;你的隧道地址&gt;/mcp（OAuth）
+# 5. 在 Gemini Web 添加自定义 Remote MCP：自定义 → 关联应用 → + 自定义 → 连接到 MCP 服务器，地址填 https://&lt;你的隧道地址&gt;/mcp（OAuth）
 #    授权页输入 setup 输出的 Approval PIN</code></pre>
 
 <p>完整隧道教程（Tailscale Funnel / Cloudflare Tunnel / Nginx 示例 / 故障排查）：<a href="https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md">TUNNEL.md</a></p>

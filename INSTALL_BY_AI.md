@@ -56,7 +56,7 @@ Never ask the user to edit config files. **Do not print secrets (Sidecar Token, 
 GemSideMCP is running and verified! Complete these 3 clicks:
 1. Chrome: open chrome://extensions -> enable Developer mode -> Load unpacked -> select: <extension_dir>
 2. Side Panel: open GemSideMCP side panel on gemini.google.com -> set Sidecar API URL: <sidecar_url> (default http://127.0.0.1:8769) -> paste the Sidecar Token from data/sidecar_token.txt -> Test & Save
-3. Gemini Web: add Remote MCP server URL -> <mcp_url>
+3. Gemini Web: Customize → Apps → Add custom → Connect to an MCP server (中文: 自定义 → 关联应用 → + 自定义 → 连接到 MCP 服务器); server URL -> <mcp_url>
    (If prompted for OAuth credentials: read Client ID from data/client_id.txt and Client Secret from data/client_secret.txt)
    When the OAuth consent page opens, read the Approval PIN from data/auth_pin.txt and enter it
 ```
