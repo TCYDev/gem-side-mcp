@@ -417,6 +417,35 @@ async function setPermission(mode) {
 permButtons.forEach((b) => { b.onclick = () => setPermission(b.dataset.mode); });
 loadPermission();
 
+// 第 4 批 auto-wake 总开关
+const autoWakeBtn = document.getElementById('autoWakeBtn');
+let autoWakeOn = true;
+function renderAutoWake() {
+  if (!autoWakeBtn) return;
+  autoWakeBtn.classList.toggle('on', autoWakeOn);
+  autoWakeBtn.classList.toggle('off', !autoWakeOn);
+  autoWakeBtn.title = autoWakeOn
+    ? L('自动唤醒已开启（点击暂停目标提醒与后台任务完成唤醒）', 'Auto-wake enabled (click to pause goal/background-job wakes)')
+    : L('自动唤醒已暂停（点击恢复）', 'Auto-wake paused (click to resume)');
+}
+async function loadAutoWake() {
+  try { const jj = await apiGet('/auto-wake'); autoWakeOn = jj.enabled !== false; renderAutoWake(); } catch (e) {}
+}
+window.__gscSyncAutoWake = (enabled) => { autoWakeOn = !!enabled; renderAutoWake(); };
+if (autoWakeBtn) {
+  autoWakeBtn.onclick = async () => {
+    try {
+      const r = await fetch(API + '/auto-wake', { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }), body: JSON.stringify({ enabled: !autoWakeOn }) });
+      const jj = await r.json();
+      if (!r.ok || !jj.ok) throw new Error(jj.error || 'HTTP ' + r.status);
+      autoWakeOn = !!jj.enabled;
+      renderAutoWake();
+      msg(autoWakeOn ? L('已开启自动唤醒', 'Auto-wake enabled') : L('已暂停自动唤醒（目标提醒/后台完成不再自动发消息）', 'Auto-wake paused'));
+    } catch (e) { msg(L('切换自动唤醒失败：', 'Auto-wake toggle failed: ') + (e.message || e)); }
+  };
+}
+loadAutoWake();
+
 const wsInput = document.getElementById('wsinput');
 const wsBtn = document.getElementById('wsset');
 
@@ -494,6 +523,9 @@ async function connectPanelEvents() {
     });
     evtSource.addEventListener('permission', (e) => {
       try { markPermission(JSON.parse(e.data).mode); } catch (err) {}
+    });
+    evtSource.addEventListener('auto-wake', (e) => {
+      try { window.__gscSyncAutoWake?.(!!JSON.parse(e.data).enabled); } catch (err) {}
     });
     evtSource.addEventListener('checkpoint', (e) => {
       try { window.__gscEnh?.onSseEvent('checkpoint', JSON.parse(e.data)); } catch (err) {}
@@ -695,10 +727,24 @@ function checkMcpDrop() {
   };
 }
 
+let domMissCount = 0;
+let domWarned = false;
+function trackDomHealth(res) {
+  if (!res) return;
+  if (res.domMissing) {
+    domMissCount += 1;
+    if (domMissCount >= 3 && !domWarned) {
+      domWarned = true;
+      msg(L('警告：未检测到 Gemini 对话结构（页面可能已改版），传图/收图/唤醒/额度等功能可能失效。', 'Warning: Gemini conversation structure not detected (the page may have changed). Upload/harvest/wake/quota helpers may not work.'));
+    }
+  } else {
+    domMissCount = 0;
+  }
+}
 async function loadConvStats(retry) {
   try {
     const res = await chrome.runtime.sendMessage({ type: 'gsc-conv-relay' });
-    if (res && res.ok) { convCache = res; checkMcpDrop(); return; }
+    if (res && res.ok) { convCache = res; trackDomHealth(res); checkMcpDrop(); return; }
     if (!retry) { setTimeout(() => loadConvStats(true), 2000); }
   } catch (e) {
     if (!retry) { setTimeout(() => loadConvStats(true), 2000); }
@@ -1143,7 +1189,7 @@ window.__gscShowPath = showPath;
       cat_content: '内容', btn_copy_reply: '复制回复', btn_save_img: '保存新图', btn_copy_code: '复制代码',
       cat_tools: '协作', btn_call_mcp: '调用 MCP', btn_retry_at: '补 @ 重发', btn_open_dir: '打开目录',
       tab_tools: '工具', tab_running: '运行中', tab_artifacts: '交付', tab_changes: '变更', tab_goals: '目标',
-      ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '取消',
+      auto_wake: '自动唤醒', ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '取消',
     },
     en: {
       ws_switch: 'Switch', ws_ph: 'Workspace path, e.g. D:\\Projects\\my-app',
@@ -1153,7 +1199,7 @@ window.__gscShowPath = showPath;
       cat_content: 'Data', btn_copy_reply: 'Copy Reply', btn_save_img: 'Save Img', btn_copy_code: 'Copy Code',
       cat_tools: 'MCP', btn_call_mcp: 'Call MCP', btn_retry_at: 'Retry @', btn_open_dir: 'Open Dir',
       tab_tools: 'Tools', tab_running: 'Active', tab_artifacts: 'Outputs', tab_changes: 'Diffs', tab_goals: 'Goals',
-      ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
+      auto_wake: 'Auto-Wake', ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
     },
   };
 
@@ -1265,6 +1311,7 @@ window.__gscShowPath = showPath;
       if (typeof loadGoals === 'function') loadGoals();
       if (typeof loadArtifacts === 'function') loadArtifacts();
       if (typeof loadPermission === 'function') loadPermission();
+      if (typeof loadAutoWake === 'function') loadAutoWake();
       if (typeof loadWorkspace === 'function') loadWorkspace();
       if (typeof connectEvents === 'function') connectEvents();
       window.__gscEnh?.loadCheckpoints?.();

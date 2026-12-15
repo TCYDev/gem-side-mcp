@@ -470,6 +470,13 @@
     }
     #gateToggle.on .gt-pill { background: var(--ok); }
     #gateToggle.on .gt-pill::after { transform: translateX(9px); }
+    #autoWakeBtn {
+      display: inline-flex; align-items: center; gap: 4px; margin-left: 4px;
+      font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px;
+      border: 1px solid rgba(24, 128, 56, .42); background: rgba(24, 128, 56, .10);
+      color: var(--ok); cursor: pointer; transition: all .18s ease;
+    }
+    #autoWakeBtn.off { border-color: rgba(217, 48, 37, .42); background: rgba(217, 48, 37, .10); color: var(--err); }
   .row-cite { opacity: 0; border: 0; background: transparent; cursor: pointer; font-size: 12px; padding: 1px 4px; border-radius: 4px; color: var(--muted); }
   .row:hover .row-cite { opacity: 1; }
   .row-cite:hover { background: var(--accent-soft); color: var(--accent); }
@@ -604,6 +611,7 @@
       <button class="pm" data-mode="full" data-i18n="pm_full">完全</button>
     </div>
     <button id="gateToggle" class="on" title="高危命令/越界写入前弹出审批"><svg class="ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg><span data-i18n="guard_on">高危审批</span><span class="gt-pill"></span></button>
+    <button id="autoWakeBtn" class="on" title="自动唤醒总开关（目标提醒 / 后台任务完成）"><span data-i18n="auto_wake">自动唤醒</span></button>
     <button id="webBtn" title="预览本地 HTML 或 localhost 开发网站"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span data-i18n="local_web">本地网站</span></button>
   </div>
   <div id="pushbar"></div>

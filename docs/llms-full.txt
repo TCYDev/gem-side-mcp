@@ -44,7 +44,7 @@ Then:
 - `token` — Sidecar Token (also `data/sidecar_token.txt`)
 - `oauth_client_id`, `oauth_client_secret`
 - `oauth_approval_pin` — required on the OAuth consent page (`data/auth_pin.txt`)
-- `mcp_url`, `health_url`, `sidecar_url`, `sidecar_port`, `sidecar_health_url`, `extension_dir`, `workspace`, `port`, `mention`
+- `mcp_url`, `health_url`, `sidecar_url`, `sidecar_port`, `sidecar_health_url`, `extension_dir`, `workspace`, `port`, `mention`; `--redact-secrets` nulls `token`/`oauth_client_secret`/`oauth_approval_pin` and returns `secret_files` paths
 
 ### Environment variables
 
@@ -110,7 +110,7 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 
 ### Goals & wake
 
-- `add_goal` — create a goal with a periodic reminder (`every`, e.g. "30m"/"1h") and optional `wake_text` (auto-send to the chat at each reminder).
+- `add_goal` — create a goal with a periodic reminder (`every`, minimum 10 minutes, max 50 goals; e.g. "30m"/"1h") and optional `wake_text` (auto-send to the chat at each reminder).
 - `update_goal` — change `every` / `wake_text` (by id or title keyword).
 - `complete_goal` — mark a goal done (stops reminders).
 - `list_goals` — list goals with status and next reminder.
@@ -129,7 +129,7 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 
 ## Goals, reminders & auto-wake
 
-- `add_goal(title, note, every, wake_text)`, `update_goal`, `complete_goal`, `list_goals`; the panel Goals tab shows elapsed time, interval, next reminder, wake text/status.
+- `add_goal(title, note, every, wake_text)`, `update_goal`, `complete_goal`, `list_goals`; minimum interval 10 minutes, max 50 goals; the panel Goals tab shows elapsed time, interval, next reminder, wake text/status. `GET|POST /api/auto-wake` (and the header toggle) pauses goal/background auto-wake; approval-action wakes still fire.
 - Goal reminder with `wake_text` → message sent to the current Gemini tab: panel open via SSE (content script), panel closed via the extension background alarm polling `/api/reminders` (1-minute) plus a system notification.
 - Background `run_cmd` completion: `wake_on_done` + `wake_text` wakes the chat when the job finishes.
 - Delayed high-risk approval: allowing after the 18s fast path returned `pending_approval` issues a 5-minute one-time grant and wakes the chat to re-run the command.

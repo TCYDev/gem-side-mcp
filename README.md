@@ -93,14 +93,14 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 - **Preview toolbar**: Back, **Locate** (reveal in the file manager) and **Open** (OS default app) — direct OS commands (`explorer /select`, `cmd start`, `open -R`, `xdg-open`), no helper process. Escape closes the preview / web bar.
 - **Web bar**: URL field + Go (`localhost` / `127.0.0.1` only), Refresh, ↗ open in a new browser tab, Page/Source toggle for workspace HTML (source view up to 30k chars), and Insert URL into the chat.
 - **Bottom dock**: drag the splitter to resize (height remembered), ⌄ to collapse. **Tools** rows click to expand full args/result; **Active Jobs** rows click to tail the log live (1.5 s) and have a Kill button; recent background jobs show done/failed badges (hover for output tail); **Changes** — Diff opens a line-numbered diff view, Undo reverts, reverted rows are marked, and Live File Watcher rows open previews on click; **Outputs** rows preview on click; **Goals** have a Done button.
-- **Header**: MCP online/offline pill, EN/中文 toggle, light/dark toggle (first run follows the system preference, then remembers), quota update time and ↻ refresh.
+- **Header**: MCP online/offline pill, auto-wake toggle (pause goal/background wakes; see Goals below), EN/中文 toggle, light/dark toggle (first run follows the system preference, then remembers), quota update time and ↻ refresh.
 - **Path tokens**: hovering shows a hint (click = panel preview, Ctrl = locate, Alt = open). If the side panel is closed, clicking a path opens it automatically and then shows the file.
 - **Save Img**: the 3×3 deck button downloads the latest generated image via the browser (Downloads folder); the MCP tool `harvest_gemini_images` writes images into the workspace instead.
 - **Tool caveats**: `capture_screenshot` desktop mode is Windows-only (PowerShell, DPI-aware primary screen); `mode="tab"` requires the side panel open. `open_file` / Open only allow document/media extensions (PDF, images, Office, text, common audio/video); executables and scripts are rejected — use `run_cmd` for those. Locate and folder opens are unrestricted. Workspace HTML previews run in a sandboxed iframe without same-origin access; localhost dev-server previews stay unsandboxed.
 
 ### 6. Goals, Reminders & Auto-Wake
 
-- **Goals instead of a to-do list**: `add_goal` creates a goal with `every` (e.g. "30m", "1h"), optional `wake_text` and periodic reminders until `complete_goal`; `update_goal` / `list_goals` manage them. The panel's **Goals** tab shows elapsed time, interval, next reminder and wake text/status.
+- **Goals instead of a to-do list**: `add_goal` creates a goal with `every` (minimum 10 minutes, e.g. "30m", "1h"; max 50 goals), optional `wake_text` and periodic reminders until `complete_goal`; `update_goal` / `list_goals` manage them. The header's **Auto-Wake** toggle pauses goal/background wakes (approval wakes still work). The panel's **Goals** tab shows elapsed time, interval, next reminder and wake text/status.
 - **Wake on reminder**: when a goal fires with `wake_text`, the message is sent to the current Gemini conversation — panel open via SSE (content script), panel closed via the extension's background alarm polling `/api/reminders` every minute (system notification + send). Wakes trigger a reply and consume quota.
 - **Wake on job completion**: background `run_cmd` supports `wake_on_done` + `wake_text`; when the job finishes, the chat is woken automatically so Gemini can continue without you polling.
 - **Wake after delayed approval**: if you click "Allow" after the 18s fast path already returned `pending_approval`, the server issues a 5-minute one-time grant and wakes the chat to re-run the blocked command.
@@ -255,14 +255,14 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 - **预览工具栏**：返回、**定位**（资源管理器选中）、**打开**（系统默认程序）——直接用系统命令（Windows `explorer /select` / `cmd start`，macOS `open -R` / `open`，Linux `xdg-open`），不需要额外 helper；Esc 关闭预览 / 网页栏。
 - **网页栏（Web）**：URL 输入 + 访问（仅 `localhost` / `127.0.0.1`）、刷新、↗ 浏览器新标签打开、工作区 HTML 的「看源码 / 看网页」切换（源码最多 30k 字符）、「插网址」到对话。
 - **底部面板**：拖动分隔条调高（高度记忆）、⌄ 折叠；**工具** 行点击展开完整参数 / 返回；**运行中** 行点击实时看日志尾（1.5 秒刷新）+ 终止；最近后台任务显示完成 / 失败标签（悬停看输出尾）；**变更** —— Diff 打开带行号的对比视图，撤回后该行标记「已撤回」，实时文件监听行点击即可预览；**交付** 行点击预览；**目标** 卡片有「完成」按钮。
-- **顶栏**：MCP 在线 / 离线状态灯、中 / EN 切换、浅 / 深主题（首次跟随系统，之后记住选择）、额度更新时间与 ↻ 刷新。
+- **顶栏**：MCP 在线 / 离线状态灯、自动唤醒总开关（暂停目标/后台完成唤醒）、中 / EN 切换、浅 / 深主题（首次跟随系统，之后记住选择）、额度更新时间与 ↻ 刷新。
 - **路径点击**：悬停有提示（点击 = 侧栏预览，Ctrl = 定位，Alt = 打开）；侧栏没开时点击路径会自动打开侧栏再定位到该文件。
 - **保存新图**：3×3 的「保存新图」通过浏览器下载最新生成图（进浏览器下载目录）；MCP 工具 `harvest_gemini_images` 则是把图存进工作区。
 - **工具注意**：`capture_screenshot` 的 desktop 模式仅 Windows（PowerShell，DPI 感知主屏全屏）；`mode="tab"` 需要侧栏打开。`open_file` / 「打开」只允许 PDF、图片、Office、纯文本与常见音视频，脚本/可执行文件会被拒绝（请用 `run_cmd`）；定位和打开文件夹不受限。工作区 HTML 预览在无 same-origin 沙箱中运行；localhost 开发服务器预览不受影响。
 
 ### 6. 目标、提醒与自动唤醒
 
-- **用「目标」代替待办清单**：`add_goal` 可设周期 `every`（如 30m / 1h）和可选 `wake_text`，到点周期性提醒直到 `complete_goal`；`update_goal` / `list_goals` 管理。侧栏「目标」面板显示已进行时长、周期、下次提醒、唤醒内容/状态。
+- **用「目标」代替待办清单**：`add_goal` 可设周期 `every`（最小 10 分钟，如 30m / 1h；最多 50 个目标）和可选 `wake_text`，到点周期性提醒直到 `complete_goal`；`update_goal` / `list_goals` 管理。侧栏「目标」面板显示已进行时长、周期、下次提醒、唤醒内容/状态；顶栏「自动唤醒」可暂停目标与后台完成唤醒（审批放行唤醒不受影响）。
 - **到点自动唤醒**：带 `wake_text` 的目标触发时自动给当前 Gemini 对话发消息——侧栏开着走 SSE（内容脚本发送）；侧栏关着由扩展后台每分钟轮询 `/api/reminders`（系统通知 + 内容脚本发送）。唤醒会带动一轮回复、消耗额度。
 - **运行结束唤醒**：后台 `run_cmd` 支持 `wake_on_done` + `wake_text`，命令跑完自动唤醒对话让 Gemini 继续处理。
 - **延迟审批后唤醒**：若在 18 秒快速通道返回 `pending_approval` 之后才点「允许执行」，服务端颁发 5 分钟一次性放行凭证并自动唤醒对话重跑被拦截的命令。

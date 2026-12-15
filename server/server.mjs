@@ -77,7 +77,7 @@ function killTree(pid) {
 
 const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'gsc-run-'));
 const SERVER_NAME = 'gem-side-mcp';
-const SERVER_VERSION = '1.0.2';
+const SERVER_VERSION = '1.0.3';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 process.on('uncaughtException', (e) => log('uncaughtException:', e?.stack || e));
 process.on('unhandledRejection', (e) => log('unhandledRejection:', e?.stack || e));
@@ -601,7 +601,7 @@ async function toolRunCmd({ cmd = '', python_code = '', node_code = '', cwd = '.
       const rec = { id: jobId, cmd: cmdLabel, cwd: dir, exitCode: code ?? -1, timedOut: bgTimedOut, status: (code === 0 && !bgTimedOut) ? 'done' : 'failed', ms: Date.now() - started, finishedAt: new Date().toISOString(), outTail: stdout.slice(-600), errTail: stderr.slice(-400) };
       recentBgJobs.unshift(rec); if (recentBgJobs.length > 15) recentBgJobs.pop();
       pushEvent('run', { action: 'bg-done', ...rec });
-      if (wake_on_done && PERMISSION !== 'read') {
+      if (wake_on_done && PERMISSION !== 'read' && AUTO_WAKE) {
         const msgText = ensureMcpPrefix((wake_text ? String(wake_text) + '\n' : '') + `【后台任务完成】${cmdLabel}\n状态：${rec.status}（exit=${rec.exitCode}，耗时 ${Math.round(rec.ms/1000)}s）` + (rec.outTail ? `\n输出摘要：\n${rec.outTail}` : '') + (rec.errTail ? `\n错误摘要：\n${rec.errTail}` : ''));
         const wakeId = 'bg_' + jobId.slice(0, 8);
         const wakeTitle = '后台任务完成：' + cmdLabel.slice(0, 40);
@@ -948,6 +948,18 @@ function assertToolAllowed(name) {
 
 // ---------- 目标（周期提醒，直到被标记完成） ----------
 const GOALS_FILE = path.join(DATA_DIR, 'goals.json');
+const AUTO_WAKE_FILE = path.join(DATA_DIR, 'auto_wake.json');
+let AUTO_WAKE = true;
+try {
+  const j = JSON.parse(fs.readFileSync(AUTO_WAKE_FILE, 'utf8'));
+  if (typeof j.enabled === 'boolean') AUTO_WAKE = j.enabled;
+} catch {}
+function setAutoWake(v) {
+  AUTO_WAKE = !!v;
+  try { fs.writeFileSync(AUTO_WAKE_FILE, JSON.stringify({ enabled: AUTO_WAKE }), { encoding: 'utf8', mode: 0o600 }); } catch {}
+  pushEvent('auto-wake', { enabled: AUTO_WAKE });
+  return AUTO_WAKE;
+}
 let goals = [];
 try {
   goals = (JSON.parse(fs.readFileSync(GOALS_FILE, 'utf8')).items) || [];
@@ -973,12 +985,13 @@ function parseEvery(v) {
   const u = (m[2] || 'm').toLowerCase();
   if (!n) return null;
   const ms = u.startsWith('h') ? n * 3600000 : n * 60000;
-  return Math.max(60000, ms);
+  return Math.max(600000, ms);
 }
 
 function addGoal({ title, note = '', every = '', wake_text = '', wake_target = '', wake_via = '' }) {
   const name = String(title || '').trim().slice(0, 200);
   if (!name) throw new Error('title 不能为空');
+  if (goals.length >= 50) throw new Error('目标数量已达上限（50 个），请先完成旧目标');
   const everyMs = parseEvery(every);
   const now = Date.now();
   const g = {
@@ -1064,7 +1077,7 @@ setInterval(() => {
     if (new Date(g.nextAt).getTime() <= now) {
       g.lastRemindAt = new Date(now).toISOString();
       g.nextAt = new Date(now + g.everyMs).toISOString();
-      const canWake = PERMISSION !== 'read';
+      const canWake = PERMISSION !== 'read' && AUTO_WAKE;
       const panelOpen = panelSubs.size > 0;
       reminderQueue.push({
         id: g.id,
@@ -1077,7 +1090,7 @@ setInterval(() => {
       changed = true;
       pushEvent('goal-remind', canWake ? g : { ...g, wakeText: '' });
       if (g.wakeText && !canWake) {
-        pushEvent('wake', { goal: g.id, ok: false, skipped: '权限为只读，未自动发送', at: new Date().toISOString() });
+        pushEvent('wake', { goal: g.id, ok: false, skipped: PERMISSION === 'read' ? '权限为只读，未自动发送' : '已暂停自动唤醒', at: new Date().toISOString() });
       }
     }
   }
@@ -1846,7 +1859,7 @@ const baseHandler = async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || HOST}`);
   const p = url.pathname;
   const role = req.__gscRole || 'mcp';
-  const sidecarOnly = p === '/api' || p.startsWith('/api/') || p === '/preview' || p.startsWith('/preview/');
+  const sidecarOnly = p === '/api' || p.startsWith('/api/') || p === '/preview' || p === '/preview-auth' || p.startsWith('/preview/');
   if (role === 'sidecar' && !sidecarOnly) return send(res, 404, { error: 'not found' });
   if (role === 'mcp' && sidecarOnly) return send(res, 404, { error: 'not found' });
   if (p !== '/health') {
@@ -2064,6 +2077,33 @@ const baseHandler = async (req, res) => {
   }
 
   // ---------- Sidecar 路由（给浏览器侧边栏用，仅本机 + 指定来源） ----------
+  if (p === '/preview-auth') {
+    const qTicket = url.searchParams.get('ticket') || '';
+    const rec = qTicket ? ticketRecord(qTicket) : null;
+    const file = url.searchParams.get('file') || '';
+    if (!rec || !rec.binding) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+      return res.end('forbidden');
+    }
+    try {
+      const abs = insideWorkspace(file);
+      const st = await fsp.stat(abs).catch(() => null);
+      if (!st || !st.isFile()) throw new Error('not found');
+      const rel = path.relative(WORKSPACE, abs).split(path.sep).join('/');
+      const root = rec.binding.root;
+      if (root !== '' && rel !== root && !rel.startsWith(root + '/')) throw new Error('forbidden');
+      const enc = rel.split('/').map(encodeURIComponent).join('/');
+      res.writeHead(302, {
+        'Set-Cookie': `gsc_t=${encodeURIComponent(qTicket)}; Path=/preview; HttpOnly; SameSite=Lax; Max-Age=600`,
+        'Location': `/preview/${enc}`,
+        'Cache-Control': 'no-store',
+      });
+      return res.end();
+    } catch (e) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+      return res.end('forbidden');
+    }
+  }
   if (p === '/preview' || p.startsWith('/preview/')) {
     const qTicket = url.searchParams.get('ticket') || '';
     const cMatch = String(req.headers.cookie || '').match(/(?:^|;\s*)gsc_t=([^;]+)/);
@@ -2320,7 +2360,18 @@ const baseHandler = async (req, res) => {
           return send(res, 200, { ok: true, left: reminderQueue.length });
         }
         sidecarCors(res);
-        return send(res, 200, { ok: true, items: reminderQueue });
+        return send(res, 200, { ok: true, items: AUTO_WAKE ? reminderQueue : reminderQueue.map((x) => ({ ...x, wakeText: '' })) });
+      }
+      if (p === '/api/auto-wake') {
+        if (req.method === 'POST') {
+          let obj = {};
+          try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
+          const en = setAutoWake(!!obj.enabled);
+          sidecarCors(res);
+          return send(res, 200, { ok: true, enabled: en });
+        }
+        sidecarCors(res);
+        return send(res, 200, { ok: true, enabled: AUTO_WAKE });
       }
       if (p === '/api/permission') {
         if (req.method === 'POST') {

@@ -139,6 +139,7 @@
       files: led.files || 0,
       lastUserText: cur.lastUserText || '',
       lastModelText: cur.lastModelText || '',
+      domMissing: location.pathname.startsWith('/app/') && !document.querySelectorAll('user-query').length && !document.querySelectorAll('model-response').length,
       title: title.slice(0, 120),
       path,
     };

@@ -4,6 +4,17 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.3] - 2026-12-15
+
+### Added
+- Goal safety: reminder interval minimum 10 minutes, at most 50 goals, and a global **Auto-Wake** toggle (header button, persisted via `/api/auto-wake`) that pauses goal/background-job wakes.
+- Preview "open in new tab" now uses `/preview-auth` to set the HttpOnly cookie and redirect to a clean URL, so the ticket no longer remains in the new-tab address.
+- Content-script DOM health check: after 3 polls without Gemini conversation elements on a conversation URL, the Side Panel warns that page automation may be broken.
+- `setup.mjs --redact-secrets` for AI-driven installs (secret fields nulled, `secret_files` paths returned); POSIX secret/data file modes.
+
+### Fixed
+- Goal and background auto-wake paths honor the global pause and readonly permission; legacy direct ticket URLs for preview remain supported for iframes.
+
 ## [1.0.2] - 2026-12-15
 
 ### Security

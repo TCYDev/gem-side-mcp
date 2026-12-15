@@ -24,6 +24,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === '--non-interactive') out.nonInteractive = true;
     else if (a === '--json') out.json = true;
+    else if (a === '--redact-secrets') out.redactSecrets = true;
     else if (a.startsWith('--') && i + 1 < argv.length) {
       out[a.slice(2)] = argv[++i];
     }
@@ -37,13 +38,13 @@ function readOrCreate(file, factory) {
     if (v) return v;
   } catch {}
   const val = factory();
-  fs.writeFileSync(file, val + '\n', 'utf8');
+  fs.writeFileSync(file, val + '\n', { encoding: 'utf8', mode: 0o600 });
   return val;
 }
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 
   let workspace = args.workspace || '';
   let publicUrl = args['public-url'] || '';
@@ -82,7 +83,7 @@ async function main() {
     `MCP_WORKSPACE=${workspace}`,
     `MCP_MENTION=${mention}`,
   ].join('\n') + '\n';
-  fs.writeFileSync(path.join(ROOT, '.env'), envContent, 'utf8');
+  fs.writeFileSync(path.join(ROOT, '.env'), envContent, { encoding: 'utf8', mode: 0o600 });
 
   const result = {
     ok: true,
@@ -93,12 +94,20 @@ async function main() {
     sidecar_url: `http://127.0.0.1:${sidecarPort}`,
     sidecar_port: sidecarPort,
     sidecar_health_url: `http://127.0.0.1:${sidecarPort}/api/health`,
-    token: sidecarToken,
+    token: args.redactSecrets ? null : sidecarToken,
     oauth_client_id: clientId,
-    oauth_client_secret: clientSecret,
-    oauth_approval_pin: authPin,
+    oauth_client_secret: args.redactSecrets ? null : clientSecret,
+    oauth_approval_pin: args.redactSecrets ? null : authPin,
     extension_dir: EXT_DIR,
     mention,
+    ...(args.redactSecrets ? {
+      secret_files: {
+        sidecar_token: path.join(DATA_DIR, 'sidecar_token.txt'),
+        client_id: path.join(DATA_DIR, 'client_id.txt'),
+        client_secret: path.join(DATA_DIR, 'client_secret.txt'),
+        auth_pin: path.join(DATA_DIR, 'auth_pin.txt'),
+      },
+    } : {}),
   };
 
   if (args.json) {

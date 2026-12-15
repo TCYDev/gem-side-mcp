@@ -122,7 +122,13 @@ try {
   check(!ob.ok && /仅支持/.test((await ob.json()).error || ''), '/api/open rejects .bat');
   await fetch(SIDE + '/api/permission', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'write' }) });
   check(/仅支持/.test((await tool('open_file', { path: 'test.bat' })).text), 'write: open_file .bat still rejected');
-  check(/目标已建立/.test((await tool('add_goal', { title: 'goal test' })).text), 'write: add_goal works');
+  const ag = await tool('add_goal', { title: 'goal test', every: '1m' });
+  check(/目标已建立/.test(ag.text), 'write: add_goal works');
+  check(JSON.parse(ag.text).goal.everyMs === 600000, 'goal minimum interval clamped to 10 minutes');
+  check((await (await fetch(SIDE + '/api/auto-wake', { headers: H() })).json()).enabled === true, 'auto-wake defaults on');
+  await fetch(SIDE + '/api/auto-wake', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ enabled: false }) });
+  check((await (await fetch(SIDE + '/api/auto-wake', { headers: H() })).json()).enabled === false, 'auto-wake can be paused');
+  await fetch(SIDE + '/api/auto-wake', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ enabled: true }) });
 
   // S1/S3 run_cmd cross-platform + PATH
   const echo = await tool('run_cmd', { cmd: 'echo GSC_OK' });
@@ -160,6 +166,11 @@ try {
   check((await fetch(SIDE + '/preview/docs/a.html?ticket=' + tPv)).status === 200, 'bound ticket previews');
   check((await fetch(SIDE + '/preview/docs/style.css?ticket=' + tPv)).status === 200, 'bound ticket subresource');
   check((await fetch(SIDE + '/preview/other/secret.txt?ticket=' + tPv)).status === 403, 'bound ticket confined to directory');
+  const onceR = await fetch(SIDE + '/preview-auth?ticket=' + tPv + '&file=' + encodeURIComponent('docs/a.html'), { redirect: 'manual' });
+  check(onceR.status === 302 && onceR.headers.get('location') === '/preview/docs/a.html' && /gsc_t=/.test(onceR.headers.get('set-cookie') || ''), 'preview-auth exchanges ticket for cookie and clean redirect');
+  check((await fetch(SIDE + '/preview/docs/a.html', { headers: { cookie: 'gsc_t=' + tPv } })).status === 200, 'cookie-auth preview works after exchange');
+  check((await fetch(SIDE + '/preview-auth?ticket=' + tPv + '&file=' + encodeURIComponent('other/secret.txt'), { redirect: 'manual' })).status === 403, 'preview-auth confined to ticket directory');
+  check((await fetch(SIDE + '/preview-auth?ticket=' + tUnbound + '&file=' + encodeURIComponent('docs/a.html'), { redirect: 'manual' })).status === 403, 'preview-auth rejects unbound ticket');
   check((await fetch(SIDE + '/api/permission?ticket=' + tPv)).status === 401, 'ticket rejected on control API');
   const ac = new AbortController();
   const ev = await fetch(SIDE + '/api/events?ticket=' + tUnbound, { signal: ac.signal });

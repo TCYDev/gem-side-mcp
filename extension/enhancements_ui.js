@@ -992,6 +992,7 @@
   const webTabBtn = document.getElementById('webtab');
   let activeWebUrl = '';
   let activeHtmlItem = null;
+  let activePreviewTicket = '';
   let htmlShowingSource = false;
 
   function hideWebBar() {
@@ -1027,6 +1028,7 @@
       return msg('仅支持预览 localhost 或 127.0.0.1 本地网页');
     }
     activeHtmlItem = null;
+    activePreviewTicket = '';
     htmlShowingSource = false;
     currentFile = null;
     if (typeof viewTitle !== 'undefined' && viewTitle) viewTitle.textContent = '本地网站预览';
@@ -1049,6 +1051,7 @@
     let prevUrl;
     try {
       const ticket = await fetchSidecarTicket(it.path);
+      activePreviewTicket = ticket;
       prevUrl = `${API.replace(/\/api\/?$/, '')}/preview/${encPath}?ticket=${encodeURIComponent(ticket)}`;
     } catch (err) {
       return msg('预览失败：' + err.message);
@@ -1076,6 +1079,11 @@
   }
   if (webTabBtn) {
     webTabBtn.onclick = () => {
+      if (activeHtmlItem && activePreviewTicket) {
+        const base = API.replace(/\/api\/?$/, '');
+        chrome.tabs.create({ url: `${base}/preview-auth?ticket=${encodeURIComponent(activePreviewTicket)}&file=${encodeURIComponent(activeHtmlItem.path)}` });
+        return;
+      }
       if (activeWebUrl) chrome.tabs.create({ url: activeWebUrl });
     };
   }
