@@ -71,6 +71,10 @@ try {
   const panelHtml = fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.html'), 'utf8');
   check(panelHtml.indexOf('gemini-selectors.js') >= 0 && panelHtml.indexOf('gemini-selectors.js') < panelHtml.indexOf('enhancements_ui.js'), 'selector module loaded in side panel');
   check(/editorMissing/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')), 'DOM health includes editor detection');
+  const bgSrc = fs.readFileSync(path.join(HERE, '..', 'extension', 'background.js'), 'utf8');
+  check(bgSrc.includes("files: ['gemini-selectors.js', 'content.js']"), 'background re-injects selector module');
+  check(!bgSrc.includes("setTimeout(() => chrome.runtime.sendMessage(") && /sendShowPathWithRetry/.test(bgSrc), 'background messaging has retry/catch');
+  check(/Promise\.resolve\(chrome\.runtime\.sendMessage\(/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')), 'content path-click message rejection handled');
   sideToken = fs.readFileSync(path.join(data, 'sidecar_token.txt'), 'utf8').trim();
   check(/^sc_/.test(sideToken), 'sidecar token generated');
 

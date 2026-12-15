@@ -4,6 +4,13 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.5] - 2026-12-15
+
+### Fixed
+- Extension: handle `chrome.runtime.sendMessage` promise rejections when the side panel or service worker is unavailable (`No SW` / extension-reload race); retry `gsc-show-path` delivery while the panel opens.
+- Extension: background re-injection now loads `gemini-selectors.js` together with `content.js` (regression from 1.0.4 that could leave a Gemini tab without the selector registry).
+- Extension: content-script path clicks catch rejected messages after an extension reload/disable.
+
 ## [1.0.4] - 2026-12-15
 
 ### Added

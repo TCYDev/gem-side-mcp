@@ -22,15 +22,15 @@ async function bridge(action, path) {
 }
 
 // —— 目标提醒：每分钟检查一次待提醒队列，弹系统通知并确认 ——
-chrome.alarms.create('goal-check', { periodInMinutes: 1 });
-chrome.runtime.onInstalled.addListener(() => chrome.alarms.create('goal-check', { periodInMinutes: 1 }));
+try { Promise.resolve(chrome.alarms.create('goal-check', { periodInMinutes: 1 })).catch(() => {}); } catch {}
+chrome.runtime.onInstalled.addListener(() => { try { Promise.resolve(chrome.alarms.create('goal-check', { periodInMinutes: 1 })).catch(() => {}); } catch {} });
 
 // 扩展重载后已打开的 Gemini 页内容脚本会失联，这里主动重注入一次
 function reinjectContentScripts() {
   try {
     chrome.tabs.query({ url: 'https://gemini.google.com/*' }, (tabs) => {
       for (const t of tabs || []) {
-        chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['content.js'] }).catch(() => {});
+        chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['gemini-selectors.js', 'content.js'] }).catch(() => {});
       }
     });
   } catch (e) {}
@@ -132,17 +132,27 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  // 侧栏可能还在加载：发送失败（无接收端 / 扩展重载后 No SW）时静默重试，避免未处理的 Promise 拒绝
+  function sendShowPathWithRetry(path, tries = 8) {
+    try {
+      chrome.runtime.sendMessage({ type: 'gsc-show-path', path }).catch(() => {
+        if (tries > 0) setTimeout(() => sendShowPathWithRetry(path, tries - 1), 400);
+      });
+    } catch {}
+  }
+
   // 对话里的路径点击：默认进侧栏，Ctrl=定位，Alt=打开
   if (msg.type === 'gsc-click') {
     if (msg.action === 'preview') {
       chrome.runtime.sendMessage({ type: 'gsc-show-path', path: msg.path }, () => {
         if (chrome.runtime.lastError) {
+          const lastErr = chrome.runtime.lastError.message || 'side panel unavailable';
           try {
             chrome.sidePanel.open({ windowId: sender.tab && sender.tab.windowId }).then(() => {
-              setTimeout(() => chrome.runtime.sendMessage({ type: 'gsc-show-path', path: msg.path }), 800);
+              setTimeout(() => sendShowPathWithRetry(msg.path), 800);
             }).catch(() => {});
           } catch (e) {}
-          sendResponse({ ok: false, error: chrome.runtime.lastError.message });
+          sendResponse({ ok: false, error: lastErr });
           return;
         }
         sendResponse({ ok: true });

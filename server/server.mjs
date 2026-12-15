@@ -78,7 +78,7 @@ function killTree(pid) {
 
 const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'gsc-run-'));
 const SERVER_NAME = 'gem-side-mcp';
-const SERVER_VERSION = '1.0.4';
+const SERVER_VERSION = '1.0.5';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 process.on('uncaughtException', (e) => log('uncaughtException:', e?.stack || e));
 process.on('unhandledRejection', (e) => log('unhandledRejection:', e?.stack || e));

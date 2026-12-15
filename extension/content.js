@@ -70,7 +70,7 @@
     e.preventDefault();
     e.stopPropagation();
     try {
-      chrome.runtime.sendMessage({ type: 'gsc-click', action: e.ctrlKey ? 'reveal' : e.altKey ? 'open' : 'preview', path: hit.path });
+      Promise.resolve(chrome.runtime.sendMessage({ type: 'gsc-click', action: e.ctrlKey ? 'reveal' : e.altKey ? 'open' : 'preview', path: hit.path })).catch(() => {});
     } catch {}
     hideHint();
   }, true);
