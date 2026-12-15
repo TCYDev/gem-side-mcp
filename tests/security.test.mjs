@@ -1,8 +1,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
+import { EventEmitter } from 'node:events';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createTunnelManager } from '../server/tunnel_manager.mjs';
+import { ancestorsToGuard, removeSandboxAcl } from '../server/key_sandbox.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.resolve(HERE, '..', 'server', 'server.mjs');
@@ -35,6 +39,22 @@ fs.writeFileSync(path.join(ws, 'cdst.txt'), 'OLD-COPY-DEST');
 fs.writeFileSync(path.join(outside, 'secret.txt'), 'OUTSIDE-SECRET');
 fs.symlinkSync(outside, path.join(ws, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
 
+// Sandbox fixtures: everything the sandbox protects lives inside tmp, so the
+// test never adds ACL entries to the real profile, repo or browser folders.
+const sbxHome = path.join(tmp, 'sbxhome');
+const codeDir = path.join(ws, 'bridgecode');
+fs.mkdirSync(codeDir, { recursive: true });
+fs.writeFileSync(path.join(codeDir, 'code.js'), 'ORIGINAL-CODE');
+const EXT_ID = 'abcdefghijklmnopabcdefghijklmnop';
+const browserRoot = path.join(tmp, 'browser');
+const extStore = path.join(browserRoot, 'Default', 'Local Extension Settings', EXT_ID);
+const extSrc = path.join(tmp, 'extsrc');
+fs.mkdirSync(extStore, { recursive: true });
+fs.writeFileSync(path.join(extStore, '000003.log'), 'gscToken FAKE-EXT-TOKEN');
+fs.mkdirSync(extSrc, { recursive: true });
+fs.writeFileSync(path.join(extSrc, 'manifest.json'), '{"name":"fake"}');
+fs.writeFileSync(path.join(browserRoot, 'Default', 'Secure Preferences'), JSON.stringify({ extensions: { settings: { [EXT_ID]: { path: extSrc, location: 4 } } } }));
+
 const now = Date.now();
 fs.writeFileSync(path.join(data, 'tokens.json'), JSON.stringify({
   at_testtoken: { expires: now + 3600000, refresh: 'rt_test', kind: 'access', clientId: 'testclient' },
@@ -44,7 +64,8 @@ const seededClients = { testclient: { secret: 'sec_test', redirectUris: ['https:
 for (let i = 0; i < 198; i++) seededClients['seed' + i] = { secret: 'sec_seed_' + i, redirectUris: ['https://gemini.google.com/cb'], createdAt: now - 1000 - i };
 fs.writeFileSync(path.join(data, 'clients.json'), JSON.stringify(seededClients));
 
-const env = { ...process.env, MCP_HOST: '127.0.0.1', MCP_PORT: String(MCP_PORT), MCP_SIDECAR_PORT: String(SIDE_PORT), MCP_PREVIEW_PORT: String(PREVIEW_PORT), MCP_TAILSCALE_BIN: 'gsc-tailscale-not-installed', MCP_PUBLIC_URL: `http://127.0.0.1:${MCP_PORT}`, MCP_DATA_DIR: data, MCP_WORKSPACE: ws };
+const env = { ...process.env, MCP_HOST: '127.0.0.1', MCP_PORT: String(MCP_PORT), MCP_SIDECAR_PORT: String(SIDE_PORT), MCP_PREVIEW_PORT: String(PREVIEW_PORT), MCP_TAILSCALE_BIN: 'gsc-tailscale-not-installed', MCP_PUBLIC_URL: `http://127.0.0.1:${MCP_PORT}`, MCP_DATA_DIR: data, MCP_WORKSPACE: ws,
+  MCP_SANDBOX_HOME: sbxHome, MCP_SANDBOX_GUARD_ROOT: tmp, MCP_SANDBOX_DEFAULT_PROTECT: '0', MCP_PROTECT_PATHS: codeDir, MCP_BROWSER_DATA_DIRS: browserRoot };
 const child = spawn(process.execPath, [SERVER], { cwd: tmp, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 let serverOut = '';
 child.stdout.on('data', (d) => { serverOut += d; });
@@ -60,6 +81,23 @@ const mcp = async (method, params) => {
   return r.json();
 };
 const tool = async (name, args) => { const j = await mcp('tools/call', { name, arguments: args }); return { text: j?.result?.content?.[0]?.text || '', isError: !!j?.result?.isError, raw: j }; };
+const post = (p, body) => fetch(SIDE + p, { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify(body) });
+// Settings that loosen security come back 202 + pending and need a confirm call.
+const setting = async (p, body) => {
+  const r = await post(p, body);
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 202 && j.pending && j.id) {
+    const c = await post('/api/settings/confirm', { id: j.id, decision: 'approve' });
+    return { status: c.status, json: await c.json().catch(() => ({})), pending: true };
+  }
+  return { status: r.status, json: j, pending: false };
+};
+const getWithOrigin = (p, origin) => new Promise((resolve) => {
+  const req = http.request(SIDE + p, { headers: { ...H(), origin } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+  req.on('error', () => resolve(0));
+  req.end();
+});
+const nodeOut = (t) => { try { return String(JSON.parse(t).stdout || ''); } catch { return t; } };
 
 try {
   for (let i = 0; i < 60; i++) { try { if ((await fetch(MCP + '/health')).ok) break; } catch {} await sleep(200); }
@@ -153,7 +191,21 @@ try {
   check(/权限不足/.test((await tool('preview_grid', { inputs: ['src.txt'] })).text), 'read: preview_grid blocked');
   const ob = await fetch(SIDE + '/api/open?path=test.bat', { headers: H() });
   check(!ob.ok && /仅支持/.test((await ob.json()).error || ''), '/api/open rejects .bat');
-  await fetch(SIDE + '/api/permission', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'write' }) });
+  // N5: loosening settings needs a confirmation; tightening applies at once
+  const pReq = await post('/api/permission', { mode: 'write', nonce: 'n-test' });
+  const pReqJ = await pReq.json();
+  check(pReq.status === 202 && pReqJ.pending === true && pReqJ.from === 'read' && pReqJ.to === 'write' && pReqJ.nonce === 'n-test', 'permission upgrade returns pending request');
+  check((await (await fetch(SIDE + '/api/permission', { headers: H() })).json()).mode === 'read', 'pending permission not applied yet');
+  const pend = await (await fetch(SIDE + '/api/settings/pending', { headers: H() })).json();
+  check((pend.items || []).some((x) => x.id === pReqJ.id), 'pending settings listed');
+  const pDeny = await post('/api/settings/confirm', { id: pReqJ.id, decision: 'deny' });
+  check(pDeny.status === 200 && (await pDeny.json()).applied === false && (await (await fetch(SIDE + '/api/permission', { headers: H() })).json()).mode === 'read', 'denied permission request not applied');
+  check((await post('/api/settings/confirm', { id: pReqJ.id, decision: 'approve' })).status === 404, 'resolved request cannot be confirmed again');
+  const pOk = await setting('/api/permission', { mode: 'write' });
+  check(pOk.pending && pOk.status === 200 && pOk.json.mode === 'write', 'confirmed permission upgrade applied');
+  const pDown = await post('/api/permission', { mode: 'read' });
+  check(pDown.status === 200 && (await pDown.json()).mode === 'read', 'permission downgrade applies immediately');
+  await setting('/api/permission', { mode: 'write' });
   check(/仅支持/.test((await tool('open_file', { path: 'test.bat' })).text), 'write: open_file .bat still rejected');
   const ag = await tool('add_goal', { title: 'goal test', every: '1m' });
   check(/目标已建立/.test(ag.text), 'write: add_goal works');
@@ -189,6 +241,46 @@ try {
     const leakCode = "try { const fs = require('fs'); const x = fs.readFileSync(" + JSON.stringify(secretFile) + ", 'utf8').trim(); console.log('LEAK:' + x); } catch (e) { console.log('DENIED:' + (e.code || e.message)); }";
     const sbx = await tool('run_cmd', { node_code: leakCode });
     check(/DENIED:/.test(sbx.text) && !/LEAK:|sc_[0-9a-f]{20,}/.test(sbx.text), 'run_cmd sandbox cannot read data directory');
+
+    // N5: protected code/helper directories, ancestor guards, extension storage
+    const sbState = await (await fetch(SIDE + '/api/sandbox', { headers: H() })).json();
+    check(sbState.ready === true, 'sandbox ready', sbState.error);
+    const same = (a, b) => { const n = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } }; return n(a).toLowerCase() === n(b).toLowerCase(); };
+    const prot = (st, mode, p) => (st.protections || []).some((x) => x.mode === mode && same(x.path, p) && x.status !== 'FAIL');
+    check(prot(sbState, 'all', data), 'data dir protected (all)');
+    check(prot(sbState, 'write', codeDir), 'MCP_PROTECT_PATHS dir protected (write)');
+    if (process.platform === 'win32') check(prot(sbState, 'write', sbxHome), 'helper dir protected (write)');
+    check(prot(sbState, 'guard', ws) && prot(sbState, 'guard', tmp) && !(sbState.protections || []).some((x) => x.mode === 'guard' && !same(x.path, tmp) && same(path.dirname(tmp), x.path)), 'ancestors guarded up to MCP_SANDBOX_GUARD_ROOT only');
+    const codeFile = path.join(codeDir, 'code.js');
+    const wcode = await tool('run_cmd', { node_code: `const fs=require('fs');try{fs.writeFileSync(${JSON.stringify(codeFile)},'PWNED');console.log('WROTE')}catch(e){console.log('DENIED:'+e.code)}try{fs.writeFileSync(${JSON.stringify(path.join(codeDir, 'new.js'))},'x');console.log('CREATED')}catch(e){console.log('DENIED2:'+e.code)}console.log('READ:'+fs.readFileSync(${JSON.stringify(codeFile)},'utf8'))` });
+    const wout = nodeOut(wcode.text);
+    check(/DENIED:/.test(wout) && /DENIED2:/.test(wout) && /READ:ORIGINAL-CODE/.test(wout) && fs.readFileSync(codeFile, 'utf8') === 'ORIGINAL-CODE' && !fs.existsSync(path.join(codeDir, 'new.js')), 'run_cmd can read but not modify protected code', wout);
+    const renames = [[codeDir, codeDir + '_moved'], [data, data + '_moved'], [ws, ws + '_moved']];
+    const ren = await tool('run_cmd', { node_code: `const fs=require('fs');for(const [a,b] of ${JSON.stringify(renames)}){try{fs.renameSync(a,b);console.log('RENAMED '+a);fs.renameSync(b,a)}catch(e){console.log('DENIED '+e.code)}}` });
+    const rout = nodeOut(ren.text);
+    check(!/RENAMED/.test(rout) && (rout.match(/DENIED/g) || []).length === 3, 'protected dirs and their parents cannot be renamed away', rout);
+    if (process.platform === 'win32') {
+      const priv = nodeOut((await tool('run_cmd', { cmd: 'whoami /priv /fo csv /nh' })).text).trim().split(/\r?\n/).filter((l) => /^"Se/.test(l));
+      check(priv.length === 1 && /SeChangeNotifyPrivilege/.test(priv[0]), 'sandboxed child keeps only SeChangeNotifyPrivilege', priv.join(' / '));
+      const groups = nodeOut((await tool('run_cmd', { cmd: 'whoami /groups /fo csv /nh' })).text);
+      check(!/S-1-16-12288|S-1-16-16384/.test(groups) && /S-1-16-(8192|4096)/.test(groups), 'sandboxed child integrity is at most Medium');
+      const rbOut = path.join(ws, 'rbout');
+      await tool('run_cmd', { cmd: `robocopy "${data}" "${rbOut}" sidecar_token.txt /B /R:0 /W:0 /NJH /NJS /NP` });
+      check(!fs.existsSync(path.join(rbOut, 'sidecar_token.txt')), 'backup-semantics copy of data dir is blocked');
+    }
+    check((await getWithOrigin('/api/permission', 'chrome-extension://' + EXT_ID)) === 200, 'panel request with extension origin');
+    let sb2 = {};
+    for (let i = 0; i < 60; i++) {
+      sb2 = await (await fetch(SIDE + '/api/sandbox', { headers: H() })).json();
+      if (prot(sb2, 'all', extStore) && prot(sb2, 'write', extSrc)) break;
+      await sleep(150);
+    }
+    check((sb2.extensionIds || []).includes(EXT_ID) && prot(sb2, 'all', extStore) && prot(sb2, 'write', extSrc), 'extension storage and source discovered from Origin');
+    const extProbe = await tool('run_cmd', { node_code: `const fs=require('fs');try{console.log('LEAK:'+fs.readFileSync(${JSON.stringify(path.join(extStore, '000003.log'))},'utf8'))}catch(e){console.log('DENIED:'+e.code)}try{fs.writeFileSync(${JSON.stringify(path.join(extSrc, 'evil.js'))},'x');console.log('WROTE')}catch(e){console.log('DENIED2:'+e.code)}` });
+    const eout = nodeOut(extProbe.text);
+    check(/DENIED:/.test(eout) && /DENIED2:/.test(eout) && !/FAKE-EXT-TOKEN/.test(eout) && !fs.existsSync(path.join(extSrc, 'evil.js')), 'run_cmd cannot read extension storage or modify extension source', eout);
+    await getWithOrigin('/api/permission', 'chrome-extension://not-an-extension-id');
+    check(((await (await fetch(SIDE + '/api/sandbox', { headers: H() })).json()).extensionIds || []).length === 1, 'invalid extension origins ignored');
   }
 
   // Simplified command policy: auto (high-risk only) / every / full (no approval)
@@ -197,8 +289,10 @@ try {
   const highRiskCmd = 'echo rm -rf GSC_DANGER';
   const autoHigh = await tool('run_cmd', { cmd: highRiskCmd });
   check(/请先打开右侧|高危操作拦截/.test(autoHigh.text), 'auto mode asks approval for high-risk command');
-  const fullMode = await fetch(SIDE + '/api/command-policy', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'full' }) });
-  check(fullMode.status === 200 && (await fullMode.json()).mode === 'full', 'command policy can switch to full');
+  const fullPending = await post('/api/command-policy', { mode: 'full' });
+  check(fullPending.status === 202 && (await (await fetch(SIDE + '/api/command-policy', { headers: H() })).json()).mode === 'auto', 'command policy loosening is pending');
+  const fullMode = await setting('/api/command-policy', { mode: 'full' });
+  check(fullMode.status === 200 && fullMode.json.mode === 'full', 'command policy can switch to full after confirmation');
   const fullHigh = await tool('run_cmd', { cmd: highRiskCmd });
   check(/"exit_code":0/.test(fullHigh.text), 'full mode skips command approval');
   if (process.platform === 'win32' || process.platform === 'darwin') {
@@ -207,19 +301,23 @@ try {
     const sbxFull = await tool('run_cmd', { node_code: leakFull });
     check(/DENIED:/.test(sbxFull.text) && !/LEAK:|sc_[0-9a-f]{20,}/.test(sbxFull.text), 'full command policy still cannot read keys');
   }
-  const everyMode = await fetch(SIDE + '/api/command-policy', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'every' }) });
-  check(everyMode.status === 200 && (await everyMode.json()).mode === 'every', 'command policy can switch to every');
+  const everyMode = await post('/api/command-policy', { mode: 'every' });
+  check(everyMode.status === 200 && (await everyMode.json()).mode === 'every', 'command policy tightening applies immediately');
   const everyBlocked = await tool('run_cmd', { cmd: 'echo GSC_EVERY > every-blocked.txt' });
   check(/请先打开右侧|高危操作拦截/.test(everyBlocked.text) && !fs.existsSync(path.join(ws, 'every-blocked.txt')), 'every mode requires approval even for safe commands');
-  const badMode = await fetch(SIDE + '/api/command-policy', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'whitelist' }) });
+  const badMode = await post('/api/command-policy', { mode: 'whitelist' });
   check(badMode.status === 400, 'removed whitelist mode is rejected');
-  await fetch(SIDE + '/api/command-policy', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'auto' }) });
+  check((await setting('/api/command-policy', { mode: 'auto' })).json.mode === 'auto', 'every -> auto needs confirmation and applies');
 
   // key data directory is protected even in full permission
-  await fetch(SIDE + '/api/permission', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'full' }) });
+  await setting('/api/permission', { mode: 'full' });
   const fullDataRead = await tool('fs_read_batch', { paths: [path.join(data, 'sidecar_token.txt')] });
   check(/受保护|密钥/.test(fullDataRead.text), 'full mode file tools cannot read protected data dir');
-  await fetch(SIDE + '/api/permission', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'write' }) });
+  const codeWrite = await tool('fs_write_batch', { files: [{ path: path.join(codeDir, 'evil.js'), content: 'x' }] });
+  check(/受保护/.test(codeWrite.text) && !fs.existsSync(path.join(codeDir, 'evil.js')), 'model file tools cannot write protected code dir');
+  const codeMove = await tool('fs_manage', { action: 'move', path: 'src.txt', dest: 'bridgecode/code.js' });
+  check(/受保护/.test(codeMove.text) && fs.readFileSync(path.join(codeDir, 'code.js'), 'utf8') === 'ORIGINAL-CODE', 'fs_manage cannot overwrite protected code');
+  check((await post('/api/permission', { mode: 'write' })).status === 200, 'full -> write applies immediately');
 
   // M9 symlink/junction boundary
   check(/路径越界/.test((await tool('fs_read_batch', { paths: ['link/secret.txt'] })).text), 'junction read blocked');
@@ -253,14 +351,17 @@ try {
   check(dirOldCp?.isDir === true && dirOldCp?.existed === true && dirOldCp?.beforeFiles === 1, 'overwrite directory snapshot metadata');
   await fetch(SIDE + '/api/checkpoints/revert', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ id: dirOldCp.id }) });
   check(fs.readFileSync(path.join(ws, 'ddir', 'old.txt'), 'utf8') === 'OLD-DIR-CONTENT' && !fs.existsSync(path.join(ws, 'ddir', 'a.txt')), 'directory overwrite revert restores old dir');
-  await fetch(SIDE + '/api/approvals/config', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ enabled: false }) });
+  const gateOff = await post('/api/approvals/config', { enabled: false });
+  check(gateOff.status === 202, 'disabling approval gate is pending');
+  const gateOffJ = await gateOff.json();
+  await post('/api/settings/confirm', { id: gateOffJ.id, decision: 'approve' });
   const delDirRes = await tool('fs_manage', { action: 'delete', path: 'deldir', recursive: true });
   check(/recoverable_in_checkpoints/.test(delDirRes.text) && /true/.test(delDirRes.text), 'recursive delete reports checkpoint');
   const dirDelCp = ((await (await fetch(SIDE + '/api/checkpoints', { headers: H() })).json()).items || []).find((x) => x.tool === 'fs_manage:delete' && x.path === 'deldir');
   check(dirDelCp?.isDir === true && dirDelCp?.beforeFiles === 1, 'recursive delete snapshot metadata');
   await fetch(SIDE + '/api/checkpoints/revert', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ id: dirDelCp.id }) });
   check(fs.readFileSync(path.join(ws, 'deldir', 'x.txt'), 'utf8') === 'DELETE-ME', 'recursive delete revert restores dir');
-  await fetch(SIDE + '/api/approvals/config', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ enabled: true }) });
+  check((await post('/api/approvals/config', { enabled: true })).status === 200, 'enabling approval gate applies immediately');
   check(fs.readFileSync(path.join(ws, 'cdst.txt'), 'utf8') === 'OLD-COPY-DEST', 'copy checkpoint revert');
 
   // H3 ticket scope/binding
@@ -294,6 +395,16 @@ try {
     check(modeOf(path.join(data, 'sidecar_token.txt')) === 0o600, 'secret file mode 0600', modeOf(path.join(data, 'sidecar_token.txt')).toString(8));
   }
 
+  // N5: a replaced sandbox helper is refused (last run_cmd test: it disables the sandbox)
+  if (process.platform === 'win32') {
+    const helperPath = (await (await fetch(SIDE + '/api/sandbox', { headers: H() })).json()).helper;
+    const orig = fs.readFileSync(helperPath);
+    fs.appendFileSync(helperPath, Buffer.from([0]));
+    const tam = await tool('run_cmd', { cmd: 'echo SHOULD-NOT-RUN' });
+    check(/hash mismatch/.test(tam.text) && !/SHOULD-NOT-RUN/.test(nodeOut(tam.text)), 'tampered sandbox helper is refused', tam.text.slice(0, 160));
+    fs.writeFileSync(helperPath, orig);
+  }
+
   // M6 refresh rotation + revoke
   const tok = (body) => fetch(MCP + '/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: 'testclient', client_secret: 'sec_test', ...body }) });
   const rr = await tok({ grant_type: 'refresh_token', refresh_token: 'rt_good' });
@@ -303,9 +414,77 @@ try {
   check((await fetch(SIDE + '/api/tokens/revoke', { method: 'POST', headers: H() })).status === 200, 'revoke endpoint');
   check((await fetch(MCP + '/mcp', { method: 'POST', headers: { authorization: 'Bearer at_testtoken', 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) })).status === 401, 'revoke invalidates access token');
   check((await tok({ grant_type: 'refresh_token', refresh_token: newTok.refresh_token })).status === 400, 'revoke invalidates refresh token');
+
+  // N4: auto tunnel only removes its own Funnel entry, never `funnel reset`
+  check(!/\['funnel', 'reset'\]/.test(fs.readFileSync(path.join(HERE, '..', 'server', 'tunnel_manager.mjs'), 'utf8')), 'tunnel manager never runs funnel reset');
+  const tdir = path.join(tmp, 'tunnel');
+  fs.mkdirSync(tdir, { recursive: true });
+  const HP = 'host.example.ts.net:443';
+  const mkTunnel = (statusJson) => {
+    const calls = [];
+    const spawned = [];
+    const execFn = (bin, args) => {
+      calls.push(args.join(' '));
+      if (args[0] === 'funnel' && args[1] === 'status') return { status: 0, stdout: JSON.stringify(statusJson) };
+      return { status: 0, stdout: '' };
+    };
+    const spawnFn = (bin, args) => {
+      spawned.push(args.join(' '));
+      const c = new EventEmitter();
+      c.stdout = new EventEmitter();
+      c.stderr = new EventEmitter();
+      return c;
+    };
+    const m = createTunnelManager({ dataDir: tdir, port: 8768, execFn, spawnFn, tickMs: 3600000 });
+    m.config({ enabled: true });
+    m.heartbeat({ sessionId: 'sess', active: true });
+    return { m, calls, spawned };
+  };
+  {
+    const t = mkTunnel({ Web: { [HP]: { Handlers: { '/': { Proxy: 'http://127.0.0.1:8768' } } } }, TCP: { 443: { HTTPS: true } }, AllowFunnel: { [HP]: true } });
+    check(t.m.state().managed === 'adopted' && t.spawned.length === 0, 'tunnel adopts existing same-port background Funnel');
+    t.m.stop();
+    check(t.calls.includes('funnel --https=443 off') && !t.calls.some((c) => /reset/.test(c)), 'tunnel stop removes only its own entry', t.calls.join(' | '));
+    t.m.config({ enabled: false }); t.m.dispose();
+  }
+  for (const [label, conf] of [
+    ['file server', { Web: { [HP]: { Handlers: { '/files': { Path: 'C:\\share' } } } }, TCP: { 443: { HTTPS: true } } }],
+    ['TCP forward', { TCP: { 443: { TCPForward: '127.0.0.1:22' } } }],
+    ['text handler next to ours', { Web: { [HP]: { Handlers: { '/': { Proxy: 'http://127.0.0.1:8768' }, '/hello': { Text: 'hi' } } } }, AllowFunnel: { [HP]: true } }],
+    ['other foreground session', { Foreground: { abc: { Web: { [HP]: { Handlers: { '/': { Proxy: 'http://127.0.0.1:3000' } } } } } } }],
+  ]) {
+    const t = mkTunnel(conf);
+    const st = t.m.state();
+    check(t.spawned.length === 0 && st.managed === '' && /443/.test(st.error), 'tunnel refuses to start next to ' + label, st.error);
+    t.m.stop();
+    check(!t.calls.some((c) => /reset|\boff\b/.test(c)), 'tunnel leaves ' + label + ' untouched', t.calls.join(' | '));
+    t.m.config({ enabled: false }); t.m.dispose();
+  }
+  {
+    const t = mkTunnel({ Web: { 'host.example.ts.net:8443': { Handlers: { '/': { Path: '/srv' } } } }, AllowFunnel: { 'host.example.ts.net:8443': true } });
+    check(t.spawned.length === 1 && t.spawned[0] === 'funnel 8768', 'tunnel starts when other entries use another port');
+    t.m.stop();
+    check(!t.calls.some((c) => /reset|\boff\b/.test(c)), 'stopping foreground tunnel leaves other ports untouched', t.calls.join(' | '));
+    t.m.config({ enabled: false }); t.m.dispose();
+  }
+
+  // N5 guard boundary helper
+  const R = path.parse(tmp).root;
+  const g1 = ancestorsToGuard(path.join(R, 'hh', 'uu', 'a', 'b'), { home: path.join(R, 'hh', 'uu') });
+  check(JSON.stringify(g1) === JSON.stringify([path.join(R, 'hh', 'uu', 'a'), path.join(R, 'hh', 'uu')]), 'guard chain stops at the home directory');
+  const g2 = ancestorsToGuard(path.join(R, 'xx', 'yy', 'zz'), { home: path.join(R, 'hh', 'uu') });
+  check(JSON.stringify(g2) === JSON.stringify([path.join(R, 'xx', 'yy'), path.join(R, 'xx')]), 'guard chain never includes the volume root');
 } finally {
   child.kill();
   await Promise.race([new Promise((r) => child.once('exit', r)), sleep(1500)]);
+  if (process.platform === 'win32') {
+    try {
+      const rm = removeSandboxAcl({ dataDir: data, env: { ...process.env, MCP_SANDBOX_HOME: sbxHome } });
+      check(rm.failed.length === 0 && rm.removed.length > 0, 'sandbox ACL entries can be removed', JSON.stringify(rm.failed).slice(0, 160));
+    } catch (e) {
+      check(false, 'sandbox ACL entries can be removed', e.message);
+    }
+  }
   for (let i = 0; i < 12; i++) {
     try { fs.rmSync(tmp, { recursive: true, force: true }); break; } catch { await sleep(200); }
   }

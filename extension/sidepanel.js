@@ -404,21 +404,84 @@ async function loadPermission() {
   } catch (e) {}
 }
 
+// ---------- 设置变更确认 ----------
+// The bridge does not apply a looser permission / command policy / approval
+// gate directly: it answers 202 with a pending request. Requests this panel
+// started (identified by a random nonce) are confirmed right after the user's
+// own dialog; any other request is shown to the user separately.
+const ownSettingNonces = new Set();
+function newSettingNonce() {
+  const a = new Uint8Array(16);
+  crypto.getRandomValues(a);
+  const n = Array.from(a, (b) => b.toString(16).padStart(2, '0')).join('');
+  ownSettingNonces.add(n);
+  setTimeout(() => ownSettingNonces.delete(n), 180000);
+  return n;
+}
+async function postSetting(endpoint, body) {
+  const nonce = newSettingNonce();
+  const r = await fetch(API + endpoint, {
+    method: 'POST',
+    headers: authHeaders({ 'content-type': 'application/json' }),
+    body: JSON.stringify(Object.assign({}, body, { nonce })),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  if (r.status !== 202 || !j.pending || !j.id) return j;
+  const c = await fetch(API + '/settings/confirm', {
+    method: 'POST',
+    headers: authHeaders({ 'content-type': 'application/json' }),
+    body: JSON.stringify({ id: j.id, decision: 'approve' }),
+  });
+  const cj = await c.json().catch(() => ({}));
+  if (!c.ok || !cj.ok || !cj.applied) throw new Error(cj.error || ('confirm HTTP ' + c.status));
+  return cj;
+}
+window.__gscPostSetting = postSetting;
+
+const SETTING_KIND_LABEL = { permission: ['权限', 'permission'], 'command-policy': ['命令策略', 'command policy'], 'approval-gate': ['高危审批门', 'high-risk approval gate'] };
+function settingValueLabel(kind, v) {
+  if (kind === 'permission') return ({ read: L('只读', 'Read-only'), write: L('工作区可写', 'Workspace write'), full: L('完全', 'Full') })[v] || String(v);
+  if (kind === 'command-policy') return ({ auto: L('自动（仅高危）', 'Auto (high-risk only)'), every: L('逐条确认', 'Confirm every command'), full: L('完全（不审批）', 'Full (no approval)') })[v] || String(v);
+  if (kind === 'approval-gate') return v ? L('开启', 'on') : L('关闭', 'off');
+  return String(v);
+}
+const seenForeignSettings = new Set();
+async function onForeignSettingRequest(rec) {
+  if (!rec || !rec.id || ownSettingNonces.has(rec.nonce) || seenForeignSettings.has(rec.id)) return;
+  seenForeignSettings.add(rec.id);
+  // Give the panel that started it a moment to confirm its own request.
+  await new Promise((r) => setTimeout(r, 1500));
+  try {
+    const pj = await apiGet('/settings/pending');
+    if (!(pj.items || []).some((x) => x.id === rec.id)) return;
+  } catch (e) { return; }
+  const kl = SETTING_KIND_LABEL[rec.kind] || [rec.kind, rec.kind];
+  const ok = confirm(L(
+    '有一个不是在这个侧栏里发起的请求，要把' + kl[0] + '从「' + settingValueLabel(rec.kind, rec.from) + '」改为「' + settingValueLabel(rec.kind, rec.to) + '」。\n\n只有持有侧栏 token 的程序才能发出这个请求。如果不是你本人在另一个侧栏窗口里操作，请点「取消」拒绝，并检查本机是否有程序读取了 token。\n\n批准这个改动？',
+    'A request that did not come from this side panel wants to change the ' + kl[1] + ' from "' + settingValueLabel(rec.kind, rec.from) + '" to "' + settingValueLabel(rec.kind, rec.to) + '".\n\nOnly a program holding the side panel token can send it. If you did not make this change in another side panel window, click Cancel and check whether something on this machine read the token.\n\nApprove this change?'));
+  try {
+    const r = await fetch(API + '/settings/confirm', {
+      method: 'POST',
+      headers: authHeaders({ 'content-type': 'application/json' }),
+      body: JSON.stringify({ id: rec.id, decision: ok ? 'approve' : 'deny' }),
+    });
+    const j = await r.json().catch(() => ({}));
+    msg(j.ok ? (ok ? L('已批准外部设置请求', 'External settings request approved') : L('已拒绝外部设置请求', 'External settings request denied')) : L('设置请求已失效', 'Settings request expired'));
+  } catch (e) {}
+  loadPermission();
+  window.__gscReloadCommandPolicy?.();
+}
+
 async function setPermission(mode) {
   if (mode !== 'read') {
     const ok = confirm(mode === 'full'
-      ? L('注意：切换到「完全」后，文件工具和 run_cmd 也可访问工作区外路径；run_cmd 仍以你的系统用户身份运行。Windows/macOS 上命令无法读取桥的 data 密钥目录；Linux 无此隔离。权限档位不是通用沙箱。确定继续？', 'Warning: in Full mode, file tools and run_cmd can also access paths outside the workspace; run_cmd still runs as your OS user. On Windows/macOS commands cannot read the bridge data/ secret directory; Linux has no such isolation. Permission modes are not a general sandbox. Continue?')
-      : L('注意：切换到「工作区可写」后，文件工具仍限于工作区；run_cmd 以你的系统用户身份运行，可执行命令、访问网络和系统其他用户可读文件。Windows/macOS 上命令无法读取桥的 data 密钥目录；Linux 无此隔离。权限档位不是通用沙箱。确定继续？', 'Warning: in Workspace Write mode, file tools stay inside the workspace; run_cmd runs as your OS user and can execute commands and access the network and other files your user can read. On Windows/macOS commands cannot read the bridge data/ secret directory; Linux has no such isolation. Permission modes are not a general sandbox. Continue?'));
+      ? L('注意：「完全」下，文件工具和 run_cmd 还能访问工作区外的路径。run_cmd 以你的系统用户身份运行，等于把你的账户交给模型。桥会阻止命令读取密钥目录、改写桥和扩展的代码，但这不是沙箱：命令仍可能接管你的账户，进而接管桥本身。确定继续？', 'Warning: in Full mode file tools and run_cmd can also reach paths outside the workspace. run_cmd runs as your OS user, which hands your account to the model. The bridge stops commands from reading its key directory and from modifying the bridge and extension code, but this is not a sandbox: a command can still take over your account and through it the bridge. Continue?')
+      : L('注意：「工作区可写」下，文件工具仍限于工作区；但 run_cmd 以你的系统用户身份运行，可以执行任意命令、联网、改写你账户能写的任何文件，包括开机启动项、计划任务和其他程序。桥会阻止命令读取密钥目录、改写桥和扩展的代码，但这不是沙箱：写权限下的命令仍可能接管你的账户，进而接管桥本身。建议同时把命令策略设为「逐条确认」。确定继续？', 'Warning: in Workspace Write mode file tools stay inside the workspace, but run_cmd runs as your OS user: it can run any command, use the network and change any file your account can write, including startup items, scheduled tasks and other programs. The bridge stops commands from reading its key directory and from modifying the bridge and extension code, but this is not a sandbox: a command with write permission can still take over your account and through it the bridge. Consider setting the command policy to "Confirm every command". Continue?'));
     if (!ok) return;
   }
   try {
-    const r = await fetch(API + '/permission', {
-      method: 'POST',
-      headers: authHeaders({ 'content-type': 'application/json' }),
-      body: JSON.stringify({ mode }),
-    });
-    const j = await r.json();
-    if (!r.ok || !j.ok) throw new Error(j.error || 'HTTP ' + r.status);
+    const j = await postSetting('/permission', { mode });
     markPermission(j.mode);
     msg('权限已切换为「' + j.label + '」');
   } catch (e) {
@@ -592,6 +655,9 @@ async function connectPanelEvents() {
     });
     evtSource.addEventListener('command-policy', () => {
       try { window.__gscReloadCommandPolicy?.(); } catch (err) {}
+    });
+    evtSource.addEventListener('settings-request', (e) => {
+      try { onForeignSettingRequest(JSON.parse(e.data)); } catch (err) {}
     });
     evtSource.addEventListener('checkpoint', (e) => {
       try { window.__gscEnh?.onSseEvent('checkpoint', JSON.parse(e.data)); } catch (err) {}
@@ -1317,8 +1383,10 @@ window.__gscShowPath = showPath;
   const cfgRevoke = document.getElementById('cfgRevoke');
   const cfgCmdMode = document.getElementById('cfgCmdMode');
   const cmdPolicyBtns = Array.from(document.querySelectorAll('[data-cmd-mode]'));
+  let currentCmdMode = 'auto';
   function renderCommandPolicy(mode) {
     const m = ['auto', 'every', 'full'].includes(mode) ? mode : 'auto';
+    currentCmdMode = m;
     if (cfgCmdMode) cfgCmdMode.value = m;
     for (const btn of cmdPolicyBtns) btn.classList.toggle('on', btn.dataset.cmdMode === m);
   }
@@ -1333,15 +1401,16 @@ window.__gscShowPath = showPath;
     }
   }
   window.__gscReloadCommandPolicy = loadCommandPolicy;
+  const CMD_LOOSENESS = { every: 0, auto: 1, full: 2 };
   async function applyCommandPolicy(mode) {
+    if ((CMD_LOOSENESS[mode] ?? 1) > (CMD_LOOSENESS[currentCmdMode] ?? 1)) {
+      const ok = confirm(mode === 'full'
+        ? L('注意：「完全（不审批）」下，run_cmd 的每条命令都不再需要你确认。在写权限下，这等于让模型不经你同意、以你的身份做任何事，包括接管桥本身。密钥目录和代码目录的保护不改变这一点。确定继续？', 'Warning: with "Full (no approval)" no run_cmd command asks you first. With write permission this lets the model act as you without your consent, including taking over the bridge. Protecting the key and code directories does not change that. Continue?')
+        : L('切换到「自动（仅高危）」后，只有命中高危规则的命令才会要你确认；这些规则只是模式匹配，可以被绕过。确定继续？', 'With "Auto (high-risk only)" only commands that match the high-risk rules ask you first; the rules are pattern matches and can be bypassed. Continue?'));
+      if (!ok) { renderCommandPolicy(currentCmdMode); return; }
+    }
     try {
-      const r = await fetch(API + '/command-policy', {
-        method: 'POST',
-        headers: authHeaders({ 'content-type': 'application/json' }),
-        body: JSON.stringify({ mode }),
-      });
-      const jj = await r.json().catch(() => ({}));
-      if (!r.ok || !jj.ok) throw new Error(jj.error || ('HTTP ' + r.status));
+      const jj = await postSetting('/command-policy', { mode });
       renderCommandPolicy(jj.mode || mode);
       msg(mode === 'auto' ? L('命令策略：自动（仅高危）', 'Command policy: auto (high-risk only)') : mode === 'every' ? L('命令策略：逐条确认', 'Command policy: confirm every command') : L('命令策略：完全（不审批）', 'Command policy: full (no approval)'));
     } catch (e) {

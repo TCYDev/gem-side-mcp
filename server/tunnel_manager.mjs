@@ -4,9 +4,14 @@
 // has been opened in this browser session, and (c) heartbeats keep arriving
 // while that browser instance is alive.
 //
-// If Tailscale already has a Funnel for this exact port (for example from a
-// previous manual `tailscale funnel --bg`), the manager ADOPTS that config and
-// resets it when the browser closes. Other Funnel targets are never clobbered.
+// If Tailscale already has a background Funnel for this exact port (for example
+// from a previous manual `tailscale funnel --bg`), the manager ADOPTS it and
+// removes that entry (`tailscale funnel --https=<p> [--set-path=<m>] off`) when
+// the browser closes. It never runs `tailscale funnel reset`, which would clear
+// every Serve/Funnel entry on the machine; any other entry on the HTTPS port it
+// needs (file/text handlers, proxies to other ports, TCP forwards, other
+// foreground sessions) makes it refuse to start instead.
+const FUNNEL_HTTPS_PORT = 443;
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -65,10 +70,69 @@ export function createTunnelManager({
     try { pushEvent('tunnel', state()); } catch {}
   }
 
-  function resetFunnel() {
+  function readServeConfig() {
     try {
-      execFn(bin, ['funnel', 'reset'], { windowsHide: true, stdio: 'ignore', timeout: 5000 });
-    } catch {}
+      const r = execFn(bin, ['funnel', 'status', '--json'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
+      if (!r || r.status !== 0 || !r.stdout) return null;
+      return JSON.parse(String(r.stdout));
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Split a ServeConfig into our background entries (web proxies to our port)
+   * and everything else. TCP entries that only carry HTTPS for a web handler
+   * are not counted; TCP forwards / TLS-terminated forwards are.
+   */
+  function classify(j) {
+    const ours = [];
+    let oursForeground = false;
+    let othersOnPort = false;
+    let othersElsewhere = false;
+    const visit = (cfg, foreground) => {
+      const web = (cfg && cfg.Web) || {};
+      const allowFunnel = (cfg && cfg.AllowFunnel) || {};
+      for (const [hostPort, conf] of Object.entries(web)) {
+        const hp = String(hostPort);
+        const httpsPort = Number(hp.slice(hp.lastIndexOf(':') + 1)) || FUNNEL_HTTPS_PORT;
+        for (const [mount, h] of Object.entries((conf && conf.Handlers) || {})) {
+          const proxy = String((h && h.Proxy) || '').trim();
+          if (proxy && targetsOurPort(proxy)) {
+            if (foreground) oursForeground = true;
+            else ours.push({ hostPort: hp, httpsPort, mount: String(mount || '/'), funnel: !!allowFunnel[hp] });
+            continue;
+          }
+          if (httpsPort === FUNNEL_HTTPS_PORT) othersOnPort = true;
+          else othersElsewhere = true;
+        }
+      }
+      for (const [p, h] of Object.entries((cfg && cfg.TCP) || {})) {
+        if (!h || !(h.TCPForward || h.TerminateTLS)) continue;
+        if (Number(p) === FUNNEL_HTTPS_PORT) othersOnPort = true;
+        else othersElsewhere = true;
+      }
+    };
+    visit(j, false);
+    for (const fg of Object.values((j && j.Foreground) || {})) visit(fg, true);
+    return { ours, oursForeground, othersOnPort, othersElsewhere };
+  }
+
+  /** Remove only background entries that proxy to our port. */
+  function removeOurEntries() {
+    const j = readServeConfig();
+    if (!j) return 0;
+    let removed = 0;
+    for (const o of classify(j).ours) {
+      const args = ['funnel', '--https=' + o.httpsPort];
+      if (o.mount && o.mount !== '/') args.push('--set-path=' + o.mount);
+      args.push('off');
+      try {
+        const r = execFn(bin, args, { windowsHide: true, stdio: 'ignore', timeout: 5000 });
+        if (r && r.status === 0) removed++;
+      } catch {}
+    }
+    return removed;
   }
 
   function killChild({ sync = true } = {}) {
@@ -96,36 +160,24 @@ export function createTunnelManager({
     const had = !!(child || adopted);
     killChild();
     adopted = false;
-    if (had) resetFunnel();
+    // A foreground child's config disappears with the child; an adopted --bg
+    // entry for our port is removed entry by entry. Nothing else is touched.
+    if (had) removeOurEntries();
     return had;
   }
 
   /** Probe the current Tailscale Funnel/Serve config. Read-only. */
   function probeFunnel() {
-    try {
-      const r = execFn(bin, ['funnel', 'status', '--json'], { encoding: 'utf8', windowsHide: true, timeout: 5000 });
-      if (!r || r.status !== 0 || !r.stdout) return { state: 'unknown' };
-      let j;
-      try { j = JSON.parse(String(r.stdout)); } catch { return { state: 'unknown' }; }
-      const web = j.Web || {};
-      const allow = j.AllowFunnel && Object.values(j.AllowFunnel).some(Boolean);
-      let sawProxy = false;
-      let allOurs = true;
-      for (const conf of Object.values(web)) {
-        const handlers = conf?.Handlers || {};
-        for (const h of Object.values(handlers)) {
-          const proxy = String(h?.Proxy || '').trim();
-          if (!proxy) continue;
-          sawProxy = true;
-          if (!targetsOurPort(proxy)) allOurs = false;
-        }
-      }
-      if (!sawProxy) return { state: 'none' };
-      if (allOurs && allow) return { state: 'ours' };
-      return { state: 'other' };
-    } catch {
-      return { state: 'unknown' };
+    const j = readServeConfig();
+    if (!j) return { state: 'unknown' };
+    const c = classify(j);
+    if (c.othersOnPort) return { state: 'other', ...c };
+    if (c.oursForeground) return { state: 'external', ...c };
+    if (c.ours.length) {
+      if (c.ours.every((o) => o.funnel)) return { state: 'ours', ...c };
+      return { state: 'private', ...c };
     }
+    return { state: 'none', ...c };
   }
 
   function targetsOurPort(proxy) {
@@ -148,7 +200,17 @@ export function createTunnelManager({
       return;
     }
     if (probe.state === 'other') {
-      error = '现有 Tailscale Funnel/Serve 指向其他目标；请先运行 tailscale funnel reset，再启用自动隧道。';
+      error = 'Tailscale 的 443 端口上已有其他 Serve/Funnel 条目（文件、文本、TCP 转发或指向其他端口）；为避免改动它们，自动隧道不会启动。用 tailscale funnel status 查看并手动处理后再试。';
+      notify();
+      return;
+    }
+    if (probe.state === 'external') {
+      error = '已有另一个前台 tailscale funnel 指向本端口；自动隧道不接管它。请先结束那个进程。';
+      notify();
+      return;
+    }
+    if (probe.state === 'private') {
+      error = '已有指向本端口的 Tailscale Serve，但没有开启 Funnel（只在 tailnet 内可见）；自动隧道不改动它。';
       notify();
       return;
     }

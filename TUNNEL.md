@@ -15,12 +15,13 @@ Gemini Web 运行在云端，它需要能通过 **HTTPS** 访问你本机的桥�
 - 关闭浏览器实例后心跳停止，约 2–3 分钟后桥自动结束该子进程；
 - 重新打开浏览器并打开侧栏 → 重新启动；
 - 桥未运行或 PATH 中找不到 `tailscale` 时不会启动；按钮悬停提示会显示错误；Cloudflare 快速隧道地址每次会变，不适用；
-- 如果已有同端口的 Tailscale Funnel（例如手动 `--bg`），自动模式会**接管**它，并在关闭浏览器或关闭自动模式时 `tailscale funnel reset`；指向其他目标的 Funnel 不会被覆盖，会提示先手动 reset；
+- 如果已有指向桥端口的后台 Funnel（例如手动 `--bg`），自动模式会**接管**它，关闭浏览器或关闭自动模式时只删除这一条（`tailscale funnel --https=443 off`），**不会** `tailscale funnel reset`，其他 Serve/Funnel 配置保持不动；
+- 443 端口上若还有别的条目（文件/文本、指向其他端口的代理、TCP 转发、另一个前台会话），自动模式不会启动，按钮会提示，请先用 `tailscale funnel status` 查看并自行处理；
 - 也可以继续手动运行 `node scripts/tunnel.mjs --foreground`，两者互不影响（但不要同时占用同一 Funnel）。
 
 ## 一键脚本
 
-> `node scripts/tunnel.mjs --foreground` runs Tailscale Funnel attached to the current terminal (Ctrl+C stops it). The default remains `--bg` for convenience; stop a background funnel with `tailscale funnel reset`.
+> `node scripts/tunnel.mjs --foreground` runs Tailscale Funnel attached to the current terminal (Ctrl+C stops it). The default remains `--bg` for convenience; stop a background funnel with `tailscale funnel --https=443 off` (removes only that entry) or `tailscale funnel reset` (clears all Serve/Funnel config on this machine).
 
 ```bash
 node scripts/tunnel.mjs                     # 自动检测 tailscale / cloudflared
@@ -92,11 +93,13 @@ Windows 也可以直接双击 `scripts/windows/start-tunnel.bat`。
    - 认证方式：OAuth
    - 授权页输入 `setup.mjs` 输出的 Approval PIN。
 
-安全提醒：Funnel 是**对公网开放**的，Tailscale ACL 不会拦公网流量——访问控制靠 OAuth Approval PIN / Sidecar Token。不用时：
+安全提醒：Funnel 是**对公网开放**的，Tailscale ACL 不会拦公网流量——访问控制靠 OAuth Approval PIN / Sidecar Token。不用时只关掉这一条：
 
 ```bash
-tailscale funnel reset
+tailscale funnel --https=443 off
 ```
+
+（`tailscale funnel reset` 会清空本机全部 Serve/Funnel 配置，只在确定没有别的配置时用。）
 
 ---
 

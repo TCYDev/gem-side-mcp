@@ -23,6 +23,9 @@ jobs:
           node --check setup.mjs
           node --check server/server.mjs
           node --check server/enhancements.mjs
+          node --check server/key_sandbox.mjs
+          node --check server/tunnel_manager.mjs
+          node --check scripts/sandbox-acl.mjs
           node --check extension/background.js
           node --check extension/content.js
           node --check extension/sidepanel.js

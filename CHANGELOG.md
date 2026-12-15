@@ -4,6 +4,34 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.11] - 2026-12-15
+
+### Security
+- **Sandboxed commands are de-elevated (Windows).** When the bridge itself runs elevated (UAC off, or started as administrator), `run_cmd` children kept the Administrators group and SeBackup/SeRestore/SeTakeOwnership privileges, so a backup-semantics read such as `robocopy /B` bypassed the data-directory ACL. Children now keep only SeChangeNotifyPrivilege, administrator-equivalent groups are deny-only, integrity is capped at Medium, and the token owner / default DACL are the user. Commands that need administrator rights no longer work through `run_cmd`. When the bridge is elevated, children get `safe.directory=*` through `GIT_CONFIG_*` so git keeps working in Administrators-owned repositories.
+- **Key-isolation bypasses from the v1.0.10 review (N5):**
+  - The sandbox helper is pinned by SHA-256 (recorded in the data directory) and re-verified before every command; a replaced helper makes `run_cmd` fail closed. Its directory (`%LOCALAPPDATA%\GemSideMCP`) is write-protected for commands.
+  - Bridge code is write-protected for commands and refused by model file tools: `server/`, the repository root when the bridge runs from a checkout, the directory of the running Node runtime, and any paths in `MCP_PROTECT_PATHS`.
+  - The extension's browser storage (`Local Extension Settings/<id>`, which holds the side-panel token) is denied to commands, and the unpacked extension source directory is write-protected. Both are found from the side panel's `chrome-extension://` Origin and the Chrome / Edge / Brave / Vivaldi profile preferences.
+  - The parent folders of every protected directory get a this-folder-only guard entry, so a protected directory cannot be renamed away and replaced by a look-alike. The chain stops at the home directory and never touches the volume root.
+  - The macOS Seatbelt profile gets the same deny / write / guard rules (not tested on a Mac).
+  - The bundled Python helper (`preview_grid`) now runs inside the same sandbox; its temp files moved from `server/.tmp` to the run temp directory.
+- **Loosening a setting needs a confirmation in the side panel.** Raising the permission level, loosening the command policy or turning the approval gate off through the API returns `202` with a pending request, applied only after `POST /api/settings/confirm`. The panel confirms requests it started right after the user's dialog and asks separately about any request it did not start. Tightening applies at once. Anything holding the token can still call the confirm API, so this makes such a change visible; it is not a boundary.
+- The permission and command-policy dialogs, README and SECURITY.md say again that write permission lets commands take over the user account and through it the bridge. Switching to a looser command policy now asks first.
+
+### Fixed
+- **Auto tunnel no longer clears unrelated Tailscale config (N4).** Stopping removes only background entries that proxy to the bridge port (`tailscale funnel --https=<port> [--set-path=<mount>] off`) instead of running `tailscale funnel reset`. The start-up probe now also counts file and text handlers, TCP forwards, other foreground sessions and Serve-only entries on port 443, and refuses to start next to them.
+
+### Added
+- `GET /api/sandbox` (side-panel auth): sandbox status, protected paths and warnings.
+- `node scripts/sandbox-acl.mjs --list | --remove` lists or removes the ACL entries the bridge added (for uninstalling).
+- Environment variables `MCP_PROTECT_PATHS`, `MCP_SANDBOX_DEFAULT_PROTECT=0`, `MCP_SANDBOX_HOME`, `MCP_SANDBOX_GUARD_ROOT`, `MCP_BROWSER_DATA_DIRS`.
+
+### Removed
+- The leftover click handler of the removed high-risk gate toggle.
+
+### Known limitations
+- Commands still run as the user. They can add startup items, scheduled tasks or shell profiles, change other programs or the browser itself, and read the memory of other processes of the same user. With write permission and no approval this still amounts to control of the account. Linux has no isolation.
+
 ## [1.0.10] - 2026-12-15
 
 ### Changed

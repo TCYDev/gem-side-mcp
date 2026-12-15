@@ -808,24 +808,6 @@
     } catch {}
   }
 
-  if (gateToggle) {
-    gateToggle.onclick = async () => {
-      try {
-        const r = await fetch(`${API}/approvals/config`, {
-          method: 'POST',
-          headers: authHeaders({ 'content-type': 'application/json' }),
-          body: JSON.stringify({ enabled: !gateEnabled }),
-        });
-        const j = await r.json();
-        if (j.ok) {
-          gateEnabled = !!j.enabled;
-          renderGateToggle();
-          msg(gateEnabled ? '已开启高危操作审批' : '已关闭高危操作审批');
-        }
-      } catch (e) { msg('切换失败：' + e.message); }
-    };
-  }
-
   // 暴露给 sidepanel.js 的钩子
   
   // 8. 扩展直连 RPC（响应后端推图 / 收图 / 发送指令）

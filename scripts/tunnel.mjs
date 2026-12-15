@@ -90,7 +90,7 @@ Next steps:
        ${mcp}
      (OAuth; on the consent page enter the Approval PIN from setup.mjs / data/auth_pin.txt)
 
-Note: Tailscale Funnel starts with --bg and persists across restarts. Stop exposing it with: tailscale funnel reset
+Note: Tailscale Funnel starts with --bg and persists across restarts. Stop exposing it with: tailscale funnel --https=443 off  ("tailscale funnel reset" clears ALL Serve/Funnel config on this machine)
 
 Tip: first-time setup needs both sides to agree on this exact public URL.
 `);
@@ -129,7 +129,7 @@ function tailscaleFlow2() {
     console.log('  Funnel URL: ' + fgUrl);
     setEnv('MCP_PUBLIC_URL', fgUrl);
     showNextSteps(fgUrl);
-    console.log('\n  Foreground mode: running `tailscale funnel ' + port + '` (Ctrl+C stops). Use `tailscale funnel reset` if needed.');
+    console.log('\n  Foreground mode: running `tailscale funnel ' + port + '` (Ctrl+C stops). If a background entry remains, remove it with `tailscale funnel --https=443 off`.');
     const fg = spawnSync('tailscale', ['funnel', port], { stdio: 'inherit' });
     if (fg.status !== 0) {
       console.error('\n  ! tailscale funnel exited with code ' + (fg.status ?? 'unknown'));

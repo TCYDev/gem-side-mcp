@@ -60,3 +60,12 @@ GemSideMCP is running and verified! Complete these 3 clicks:
    (If prompted for OAuth credentials: read Client ID from data/client_id.txt and Client Secret from data/client_secret.txt)
    When the OAuth consent page opens, read the Approval PIN from data/auth_pin.txt and enter it
 ```
+
+## 5. Command Sandbox Notes (Windows / macOS)
+
+- `run_cmd` runs in a narrow sandbox. On first start (Windows) the bridge compiles `server/win-sandbox/GscSandbox.cs` with the system `csc.exe` into `%LOCALAPPDATA%\GemSideMCP\bin`; if that fails, `run_cmd` is refused. Check `GET /api/sandbox` (sidecar auth) for `ready`, protected paths and warnings.
+- Commands cannot read `data/` or the extension's browser storage, and cannot modify `server/`, the repository checkout the bridge runs from, the Node runtime directory or the unpacked extension source. **Do not use a workspace inside the GemSideMCP checkout**: commands could not write there.
+- If launcher scripts live outside the repository (for example a `run-bridge.cmd`), add their folder to `MCP_PROTECT_PATHS` (separated by `;` on Windows, `:` on macOS) so commands cannot rewrite them.
+- If the bridge runs elevated, commands still run de-elevated (no administrator rights). git gets `safe.directory=*` through `GIT_CONFIG_*` so Administrators-owned repositories keep working.
+- To uninstall, stop the bridge and run `node scripts/sandbox-acl.mjs --remove` to remove the ACL entries it added (Windows).
+- With write permission, commands can still change anything else the user can and take over the account. Recommend the **Confirm every command** policy when the user raises permissions.

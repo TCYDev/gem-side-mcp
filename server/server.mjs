@@ -81,9 +81,35 @@ function killTree(pid) {
 const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'gsc-run-'));
 const SERVER_NAME = 'gem-side-mcp';
 const PREVIEW_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; form-action 'self'; frame-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; sandbox allow-scripts allow-same-origin allow-forms allow-modals";
-const SERVER_VERSION = '1.0.10';
+const SERVER_VERSION = '1.0.11';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
-const keySandbox = createKeySandbox({ dataDir: DATA_DIR, log: (...a) => log('[key-sandbox]', ...a) });
+// Paths run_cmd children may read but never modify: the bridge code, the repo
+// it was started from, the Node runtime running it, plus MCP_PROTECT_PATHS
+// (e.g. a launcher script directory). The browser extension's own source and
+// storage directories are discovered from its Origin once the side panel
+// connects. Set MCP_SANDBOX_DEFAULT_PROTECT=0 to skip the built-in defaults.
+const SANDBOX_WRITE_PROTECT = (() => {
+  const out = [];
+  if (process.env.MCP_SANDBOX_DEFAULT_PROTECT !== '0') {
+    out.push(HERE);
+    try {
+      const pj = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+      if (pj && pj.name === 'gem-side-mcp' && path.resolve(ROOT, 'server') === HERE) out.push(ROOT);
+    } catch {}
+    out.push(path.dirname(process.execPath));
+  }
+  for (const p of String(process.env.MCP_PROTECT_PATHS || '').split(path.delimiter)) {
+    const t = p.trim();
+    if (t) out.push(path.resolve(expandHome(t)));
+  }
+  return out;
+})();
+const keySandbox = createKeySandbox({
+  dataDir: DATA_DIR,
+  writeProtect: SANDBOX_WRITE_PROTECT,
+  log: (...a) => log('[key-sandbox]', ...a),
+  onChange: (st) => { try { pushEvent('sandbox', { ready: st.ready, error: st.error, warnings: st.warnings.length }); } catch {} },
+});
 function cleanChildEnv() {
   const out = {};
   for (const [k, v] of Object.entries(process.env)) {
@@ -254,6 +280,12 @@ function insideWorkspace(p) {
   if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) return abs;
   throw new Error(`路径越界：${p}（当前权限「${PERM_LABEL[PERMISSION]}」，只允许 ${WORKSPACE} 内）`);
 }
+/** insideWorkspace + refuse the bridge's own code, helper and extension directories. */
+function insideWorkspaceWrite(p) {
+  const abs = insideWorkspace(p);
+  if (keySandbox.isWriteProtected(abs)) throw new Error('路径受保护：桥、扩展或沙箱助手的代码目录不可通过模型工具写入');
+  return abs;
+}
 function truncate(s, max = MAX_LOG) {
   s = String(s ?? '');
   if (s.length <= max) return s;
@@ -265,7 +297,11 @@ const fail = (msg) => ({ content: [{ type: 'text', text: String(msg).slice(0, 40
 
 function runPythonFile(script, args) {
   return new Promise((resolve) => {
-    const child = spawn(PYTHON, [path.join(HERE, script), ...args], { stdio: 'ignore', windowsHide: true });
+    // Bundled helper scripts run in the same key sandbox as run_cmd: their job
+    // files live in the user-writable temp directory.
+    const w = keySandbox.wrap(PYTHON, [path.join(HERE, script), ...args], RUN_TMP);
+    if (!w.ok) { log('python helper refused:', w.error); resolve(-1); return; }
+    const child = spawn(w.bin, w.args, { cwd: RUN_TMP, stdio: 'ignore', windowsHide: true, env: { ...cleanChildEnv(), ...keySandbox.childEnvExtras(process.env) } });
     child.on('error', () => resolve(-1));
     child.on('exit', (code) => resolve(code ?? -1));
   });
@@ -331,8 +367,8 @@ async function buildGrid(inputsRel, opts = {}) {
   const inputs = inputsRel.map((p) => insideWorkspace(p));
   const jobId = randomUUID().slice(0, 8);
   const outRel = path.join('previews', `grid-${Date.now()}-${jobId}.jpg`);
-  const out = insideWorkspace(outRel);
-  const tmpdir = path.join(HERE, '.tmp', 'pdf', jobId);
+  const out = insideWorkspaceWrite(outRel);
+  const tmpdir = path.join(RUN_TMP, 'pdf', jobId);
   try {
     const { code, res } = await pythonJob('preview_grid.py', {
       inputs,
@@ -440,7 +476,7 @@ async function toolFsWriteBatch({ files }) {
   if (files.length > 50) throw new Error('一次最多 50 个文件');
   const written = [];
   for (const f of files) {
-    const abs = insideWorkspace(f.path);
+    const abs = insideWorkspaceWrite(f.path);
     const cpTok = await checkpoints.snapshotBefore(abs, path.relative(WORKSPACE, abs) || f.path, 'fs_write_batch').catch(() => null);
     await fsp.mkdir(path.dirname(abs), { recursive: true });
     const data = String(f.content ?? '');
@@ -455,7 +491,7 @@ async function toolFsWriteBatch({ files }) {
 async function toolFsEditFile({ path: relPath, edits, dry_run = false }) {
   if (!relPath) throw new Error('path 不能为空');
   if (!Array.isArray(edits) || !edits.length) throw new Error('edits 不能为空');
-  const abs = insideWorkspace(relPath);
+  const abs = insideWorkspaceWrite(relPath);
   const st = await fsp.stat(abs).catch(() => null);
   if (!st || !st.isFile()) throw new Error('文件不存在：' + relPath);
   const raw = await fsp.readFile(abs, 'utf8');
@@ -496,7 +532,7 @@ async function toolFsManage({ action, path: relPath, dest = '', recursive = fals
     throw new Error('action 必须是 mkdir / move / copy / delete');
   }
   if (!relPath) throw new Error('path 不能为空');
-  const abs = insideWorkspace(relPath);
+  const abs = action === 'copy' ? insideWorkspace(relPath) : insideWorkspaceWrite(relPath);
 
   if (action === 'mkdir') {
     await fsp.mkdir(abs, { recursive: true });
@@ -508,7 +544,7 @@ async function toolFsManage({ action, path: relPath, dest = '', recursive = fals
 
   if (action === 'move' || action === 'copy') {
     if (!dest) throw new Error(action + ' 必须提供 dest 目标路径');
-    const dstAbs = insideWorkspace(dest);
+    const dstAbs = insideWorkspaceWrite(dest);
     await fsp.mkdir(path.dirname(dstAbs), { recursive: true });
     const dstSt = await fsp.stat(dstAbs).catch(() => null);
     const srcIsDir = st.isDirectory();
@@ -604,7 +640,8 @@ async function toolRunCmd({ cmd = '', python_code = '', node_code = '', cwd = '.
     detached: process.platform !== 'win32',
     env: {
       ...cleanChildEnv(),
-      PATH: ((path.isAbsolute(PYTHON) || PYTHON.includes(path.sep)) && path.dirname(PYTHON) !== '.' ? path.dirname(PYTHON) + path.delimiter : '') + (process.env.PATH || ''),
+      ...keySandbox.childEnvExtras(process.env),
+      PATH:((path.isAbsolute(PYTHON) || PYTHON.includes(path.sep)) && path.dirname(PYTHON) !== '.' ? path.dirname(PYTHON) + path.delimiter : '') + (process.env.PATH || ''),
       PYTHONIOENCODING: 'utf-8',
       PYTHONUTF8: '1',
     },
@@ -689,7 +726,7 @@ async function toolRunCmd({ cmd = '', python_code = '', node_code = '', cwd = '.
 async function toolCaptureScreenshot({ mode = 'desktop', out_path = '', push_to_gemini = false, prompt = '', auto_send = false }) {
   const m = mode === 'tab' ? 'tab' : 'desktop';
   const rel = out_path ? String(out_path) : `previews/screenshot-${m}-${Date.now()}.png`;
-  const abs = insideWorkspace(rel);
+  const abs = insideWorkspaceWrite(rel);
   await fsp.mkdir(path.dirname(abs), { recursive: true });
 
   if (m === 'tab') {
@@ -754,7 +791,7 @@ async function toolHarvestGeminiImages({ count = 1, out_dir = 'images/gemini', p
   if (!extRes || !extRes.ok) throw new Error((extRes && extRes.error) || '扩展收图失败');
   const images = Array.isArray(extRes.images) ? extRes.images : [];
   if (!images.length) throw new Error('当前对话没有可回收的大图（先让 Gemini 生成图并停在对话里）');
-  const outAbsDir = insideWorkspace(out_dir || 'images/gemini');
+  const outAbsDir = insideWorkspaceWrite(out_dir || 'images/gemini');
   await fsp.mkdir(outAbsDir, { recursive: true });
   const stamp = Date.now();
   const saved = [];
@@ -1005,6 +1042,91 @@ function setPermission(mode) {
   pushEvent('permission', { mode, at: new Date().toISOString() });
   log('permission ->', mode);
   return mode;
+}
+
+// ---------- 设置变更确认 ----------
+// Loosening the permission level, the command policy or the approval gate is
+// not applied by the API call itself: it becomes a pending request that the
+// side panel shows and that must be confirmed via /api/settings/confirm (the
+// panel confirms its own requests right after the user's dialog and asks
+// about any request it did not start). Tightening applies immediately.
+// This makes a change by any other holder of the sidecar token visible; it is
+// not a boundary against such a holder, which can call the confirm API too.
+const SETTINGS_TTL_MS = 120000;
+const pendingSettings = new Map();
+const CMD_LOOSENESS = { every: 0, auto: 1, full: 2 };
+function validateSetting(kind, value) {
+  if (kind === 'permission' && !['read', 'write', 'full'].includes(value)) throw new Error('未知权限模式：' + value);
+  if (kind === 'command-policy' && !CMD_POLICY_MODES.includes(value)) throw new Error('未知命令策略：' + value);
+  if (kind === 'approval-gate' && typeof value !== 'boolean') throw new Error('enabled 必须是布尔值');
+}
+function currentSetting(kind) {
+  if (kind === 'permission') return PERMISSION;
+  if (kind === 'command-policy') return CMD_POLICY.mode;
+  if (kind === 'approval-gate') return approvalGate.enabled;
+  return null;
+}
+function settingIsLoosening(kind, value) {
+  if (kind === 'permission') return PERM_RANK[value] > PERM_RANK[PERMISSION];
+  if (kind === 'command-policy') return CMD_LOOSENESS[value] > CMD_LOOSENESS[CMD_POLICY.mode];
+  if (kind === 'approval-gate') return value === false && approvalGate.enabled === true;
+  return false;
+}
+function applySetting(kind, value) {
+  if (kind === 'permission') { const mode = setPermission(value); return { mode, label: PERM_LABEL[mode] }; }
+  if (kind === 'command-policy') return setCommandPolicy({ mode: value });
+  if (kind === 'approval-gate') return { enabled: approvalGate.setEnabled(value) };
+  throw new Error('unknown setting ' + kind);
+}
+function prunePendingSettings() {
+  const now = Date.now();
+  for (const [id, rec] of pendingSettings) {
+    if (rec.expiresAt >= now) continue;
+    pendingSettings.delete(id);
+    pushEvent('settings-resolved', { id, kind: rec.kind, decision: 'expired' });
+  }
+}
+function publicSettingRequest(rec) {
+  return { id: rec.id, kind: rec.kind, from: rec.from, to: rec.to, nonce: rec.nonce, createdAt: rec.createdAt, expiresAt: rec.expiresAt };
+}
+function requestSetting(kind, value, nonce = '') {
+  validateSetting(kind, value);
+  prunePendingSettings();
+  if (!settingIsLoosening(kind, value)) return { applied: true, ...applySetting(kind, value) };
+  for (const [id, rec] of pendingSettings) {
+    if (rec.kind !== kind) continue;
+    pendingSettings.delete(id);
+    pushEvent('settings-resolved', { id, kind, decision: 'superseded' });
+  }
+  const now = Date.now();
+  const rec = {
+    id: 'sr_' + randomBytes(8).toString('hex'),
+    kind,
+    from: currentSetting(kind),
+    to: value,
+    nonce: String(nonce || '').slice(0, 64),
+    createdAt: now,
+    expiresAt: now + SETTINGS_TTL_MS,
+  };
+  pendingSettings.set(rec.id, rec);
+  pushEvent('settings-request', publicSettingRequest(rec));
+  log('settings change pending confirmation:', kind, String(rec.from), '->', String(value));
+  return { applied: false, pending: true, ...publicSettingRequest(rec) };
+}
+function decideSetting(id, decision) {
+  prunePendingSettings();
+  const rec = pendingSettings.get(String(id || ''));
+  if (!rec) return { ok: false, code: 'not_found', error: '请求不存在或已过期' };
+  pendingSettings.delete(rec.id);
+  if (decision !== 'approve') {
+    pushEvent('settings-resolved', { id: rec.id, kind: rec.kind, decision: 'deny' });
+    log('settings change denied:', rec.kind, '->', String(rec.to));
+    return { ok: true, applied: false, decision: 'deny', kind: rec.kind };
+  }
+  const out = applySetting(rec.kind, rec.to);
+  pushEvent('settings-resolved', { id: rec.id, kind: rec.kind, decision: 'approve' });
+  log('settings change confirmed:', rec.kind, '->', String(rec.to));
+  return { ok: true, applied: true, decision: 'approve', kind: rec.kind, ...out };
 }
 
 function assertToolAllowed(name) {
@@ -2269,6 +2391,8 @@ const baseHandler = async (req, res) => {
   if (p.startsWith('/api/')) {
     if (req.method === 'OPTIONS') { sidecarCors(res); res.writeHead(204); return res.end(); }
     if (!sidecarAuth(req, url, p)) { sidecarCors(res); return send(res, 401, { error: 'unauthorized' }); }
+    // The panel's Origin names the extension whose browser storage holds the token.
+    if (req.headers.origin) keySandbox.noteExtensionOrigin(String(req.headers.origin));
     try {
       if (p === '/api/ticket') {
         let binding = null;
@@ -2395,9 +2519,9 @@ const baseHandler = async (req, res) => {
           let obj = {};
           try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
           try {
-            const out = setCommandPolicy(obj);
+            const out = requestSetting('command-policy', String(obj.mode ?? CMD_POLICY.mode), obj.nonce);
             sidecarCors(res);
-            return send(res, 200, { ok: true, ...out });
+            return send(res, out.applied ? 200 : 202, { ok: true, ...out });
           } catch (e) {
             sidecarCors(res);
             return send(res, 400, { ok: false, error: String(e.message || e) });
@@ -2424,9 +2548,24 @@ const baseHandler = async (req, res) => {
       }
       if (p === '/api/approvals/config' && req.method === 'POST') {
         let obj = {}; try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
-        const en = approvalGate.setEnabled(!!obj.enabled);
+        const out = requestSetting('approval-gate', !!obj.enabled, obj.nonce);
         sidecarCors(res);
-        return send(res, 200, { ok: true, enabled: en });
+        return send(res, out.applied ? 200 : 202, { ok: true, ...out });
+      }
+      if (p === '/api/settings/pending') {
+        prunePendingSettings();
+        sidecarCors(res);
+        return send(res, 200, { ok: true, items: [...pendingSettings.values()].map(publicSettingRequest) });
+      }
+      if (p === '/api/settings/confirm' && req.method === 'POST') {
+        let obj = {}; try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
+        const r = decideSetting(String(obj.id || ''), String(obj.decision || 'deny'));
+        sidecarCors(res);
+        return send(res, r.ok ? 200 : 404, r);
+      }
+      if (p === '/api/sandbox') {
+        sidecarCors(res);
+        return send(res, 200, { ok: true, ...keySandbox.state() });
       }
       if (p === '/api/running/tail') {
         const id = url.searchParams.get('id') || '';
@@ -2518,9 +2657,9 @@ const baseHandler = async (req, res) => {
         if (req.method === 'POST') {
           let obj = {};
           try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
-          const mode = setPermission(String(obj.mode || ''));
+          const out = requestSetting('permission', String(obj.mode || ''), obj.nonce);
           sidecarCors(res);
-          return send(res, 200, { ok: true, mode, label: PERM_LABEL[mode] });
+          return send(res, out.applied ? 200 : 202, { ok: true, ...out });
         }
         sidecarCors(res);
         return send(res, 200, { ok: true, mode: PERMISSION, label: PERM_LABEL[PERMISSION], preview_port: PREVIEW_PORT });

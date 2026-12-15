@@ -1,15 +1,38 @@
 # Security Policy
 
+## Write permission means control of your account
+
+With **Workspace (`write`)** or **Full** permission, `run_cmd` runs any command as your OS user. It can use the network, change any file your account can write, add startup items, scheduled tasks or shell profiles, and change other programs, including the browser. Through any of these it can take over your account and, through the account, the bridge itself. The protections below remove the cheap, direct ways to take over the bridge; they do not change this. If you raise the permission level, set the command policy to **Confirm every command** and read each command before allowing it. Do not choose **Full (no approval)** because of the key isolation.
+
+## Command sandbox (Windows / macOS)
+
+Every `run_cmd` (foreground, background, inline Python/Node) and the bundled Python helper run in a sandbox, in every permission mode and command policy.
+
+- **Windows**: a small helper (built from `server/win-sandbox/GscSandbox.cs` with the system .NET Framework `csc.exe` into `%LOCALAPPDATA%\GemSideMCP\bin`) starts the command under a restricted token. The child is de-elevated even when the bridge runs as administrator: only SeChangeNotifyPrivilege is kept, administrator-equivalent groups are deny-only, integrity is at most Medium. The token carries a per-install capability SID, and Deny entries for that SID protect:
+  - **no access**: the bridge `data/` directory (tokens, PIN, client secret) and this extension's browser storage (`Local Extension Settings/<id>`, which holds the side-panel token);
+  - **read-only**: the helper directory, `server/`, the repository root when the bridge runs from a checkout, the running Node runtime directory, the unpacked extension source directory, and paths listed in `MCP_PROTECT_PATHS` (for example a launcher script folder);
+  - **no rename / delete**: every parent folder of the above (this folder only, up to the home directory, never the volume root), so a protected folder cannot be moved away and replaced.
+  The helper is pinned by SHA-256 and re-checked before every command; if it changed, `run_cmd` is refused until the bridge restarts. If the helper cannot be built or the data directory cannot be protected, `run_cmd` is refused. `GET /api/sandbox` shows the status and every protected path; `node scripts/sandbox-acl.mjs --list | --remove` lists or removes the entries.
+- **macOS**: a Seatbelt (`sandbox-exec`) profile with the same three classes of rules. It has not been tested on a Mac.
+- **Linux**: no sandbox; commands can read the data directory.
+- Model file tools refuse the data directory and the read-only directories above in every mode.
+
+What it does not cover: anything else your account can change (see above), reading the memory of other processes of the same user (including the browser), and tampering with the browser profile or other programs to run code later.
+
+## Settings changes need the side panel
+
+Raising the permission level, loosening the command policy or turning the approval gate off through the sidecar API does not apply directly: the API answers `202` with a pending request, which takes effect only after `POST /api/settings/confirm`. The side panel confirms changes it started after your own dialog and asks you separately about any request it did not start. Tightening applies at once. Anything holding the side-panel token can also call the confirm API, so this makes such a change visible rather than preventing it; keeping the token unreadable (see above) is what matters.
+
 ## Preview, tunnel lifecycle and runtime hardening
 
 - Preview HTML is served only by the local-only preview listener (default 8770); the sidecar port no longer serves `/preview`. Preview HTML responses carry a CSP (`connect-src 'self'`, self-only media/images/forms, inline scripts/styles allowed) plus a sandbox with scripts + same-origin for the preview origin; root-level HTML previews can still read the workspace and show a warning.
-- The opt-in auto tunnel (toolbar Tunnel switch) is a foreground `tailscale funnel <port>` child managed by the bridge. Extension heartbeats activate it after the side panel is opened in a browser session and keep it alive; it stops about 2–3 minutes after the browser closes. Closing only the side panel does not stop it. A same-port existing Funnel is adopted and reset when auto mode stops; other Funnel targets are not clobbered. Tailscale only; manual `tunnel.mjs --foreground` remains available.
+- The opt-in auto tunnel (toolbar Tunnel switch) is a foreground `tailscale funnel <port>` child managed by the bridge. Extension heartbeats activate it after the side panel is opened in a browser session and keep it alive; it stops about 2–3 minutes after the browser closes. Closing only the side panel does not stop it. A same-port existing background Funnel is adopted, and only that entry is removed when auto mode stops (`tailscale funnel --https=<port> off`); the bridge never runs `tailscale funnel reset`. If anything else uses port 443 (file or text handlers, other proxies, TCP forwards, another foreground session), auto mode refuses to start and leaves it alone. Tailscale only; manual `tunnel.mjs --foreground` remains available.
 - DCR clients that never completed authorization are evicted after a 5-minute grace period when the 200-client cap is reached.
 - Background goal wakes now select one Gemini tab (`wake_target`; default `@latest` = active or most recently accessed Gemini tab). macOS `.app` bundles are rejected by open; POSIX command timeouts terminate the process group.
 
 ## Command policy and snapshots
 
-- The Side Panel connection card offers three command policies: **Auto (high-risk only)** (default), **Confirm every command**, and **Full (no approval)**. There is no allowlist and no always-allow action; approvals are one-shot. The policy applies to foreground, background, and inline Python/Node `run_cmd` calls; the OS-level key read isolation (Windows/macOS) is separate and applies in every mode.
+- The Side Panel connection card offers three command policies: **Auto (high-risk only)** (default), **Confirm every command**, and **Full (no approval)**. There is no allowlist and no always-allow action; approvals are one-shot. The policy applies to foreground, background, and inline Python/Node `run_cmd` calls; the command sandbox (Windows/macOS) is separate and applies in every mode. Switching to a looser policy asks for confirmation.
 - Directory `move`/`copy`/`delete` snapshots are bounded (2000 files / 50 MB); over-limit results are reported explicitly and are not fully recoverable. `run_cmd` changes are not snapshotted.
 - These controls are approval-layer guardrails, not OS sandboxing. `run_cmd` still runs with the bridge user's privileges.
 
@@ -24,7 +47,7 @@
 GemSideMCP runs a local MCP server on your machine and exposes an OAuth 2.1 (PKCE) endpoint through your own HTTPS tunnel:
 
 - **Authentication**: Access to `/mcp` is protected by OAuth 2.1 + PKCE; local Side Panel control APIs require the generated Sidecar Token stored in `data/`. Sidecar APIs are served on one local-only port and previews on another local-only port (defaults 8769 and 8770) (default 8769); the public port serves only `/mcp` and OAuth endpoints.
-- **Workspace Boundaries**: File-tool operations and `run_cmd` working directories are confined to the workspace via the 3-level permission switch. `run_cmd` runs with the user's OS privileges. On Windows and macOS it is key-isolated from the bridge `data/` directory at the OS level (Windows restricted token + Deny ACE; macOS Seatbelt), in every permission mode; it is not a general OS sandbox. On Linux there is no key-isolation fallback.
+- **Workspace Boundaries**: File-tool operations and `run_cmd` working directories are confined to the workspace via the 3-level permission switch. `run_cmd` runs with the user's OS privileges (de-elevated on Windows). On Windows and macOS it cannot read the bridge `data/` directory or the extension's token storage and cannot modify the bridge, helper or extension code (see "Command sandbox"); it is not a general OS sandbox, and write permission still means control of your account. On Linux there is no sandbox.
 - **High-Risk Approval Gate**: Pattern-matched high-risk commands, recursive directory deletion and out-of-workspace writes pause for Side Panel confirmation. This is a best-effort guard, not a complete policy engine.
 - **Extension Scope**: `extension/manifest.json` restricts `host_permissions` to `https://gemini.google.com/*`, `http://127.0.0.1/*`, and `http://localhost/*`.
 
@@ -57,6 +80,6 @@ The OAuth, sidecar, approval and permission flows were hardened in response to a
 
 ### Known limitations (by design)
 
-- `run_cmd` executes with the OS user's privileges. On Windows/macOS the bridge `data/` directory is protected by an OS-level key-read sandbox in every permission mode (Windows helper is built from `server/win-sandbox/GscSandbox.cs`; macOS uses `sandbox-exec`); it remains a narrow key sandbox, not a general OS sandbox. `write` / `full` modes and the high-risk approval gate are guardrails for other resources, not a general security boundary. Linux has no key-isolation fallback.
-- The high-risk approval gate is a pattern-based guard (best-effort), not a complete policy engine. Command policy `auto`/`every` keep the gate on; `full` skips approval prompts while permission boundaries and OS-level key isolation still apply.
+- `run_cmd` executes with the OS user's privileges. The Windows/macOS command sandbox protects the bridge's keys, its code and the extension's token storage; it is a narrow sandbox, not a general one. With `write` / `full` a command can still take over the account and, through it, the bridge. Linux has no sandbox.
+- The high-risk approval gate is a pattern-based guard (best-effort), not a complete policy engine. Command policy `auto`/`every` keep the gate on; `full` skips approval prompts entirely, so with write permission the model can act as you without asking.
 - Exposing the bridge through a tunnel makes `/register`, `/authorize`, `/approve` and `/token` reachable from the internet; authorization is protected by the Approval PIN and redirect allowlist. Keep the tunnel off when not in use.
