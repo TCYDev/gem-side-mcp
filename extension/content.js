@@ -19,6 +19,8 @@
     if (!range || !range.startContainer || range.startContainer.nodeType !== 3) return null;
     const node = range.startContainer;
     if (node.parentElement && node.parentElement.closest('.ql-editor, input, textarea')) return null;
+    if (node.parentElement && !node.parentElement.closest('model-response')) return null;
+    if (node.parentElement && node.parentElement.closest('a')) return null;
     const text = node.nodeValue || '';
     const pos = range.startOffset;
     const isPathChar = (ch) => !/[\s"'<>|，。；：、（）【】《》,;]/.test(ch);
@@ -51,7 +53,11 @@
   }
   function hideHint() { if (hint) hint.style.opacity = '0'; }
 
+  let lastHitAt = 0;
   document.addEventListener('mousemove', (e) => {
+    const now = Date.now();
+    if (now - lastHitAt < 80) return;
+    lastHitAt = now;
     const hit = tokenAtPoint(e.clientX, e.clientY);
     if (hit) showHint('点击跳转侧栏 · Ctrl 定位 · Alt 打开：' + hit.path, e.clientX, e.clientY);
     else hideHint();

@@ -50,13 +50,13 @@ If the tunnel URL is not known yet, start the tunnel first with `node scripts/tu
 
 ## 4. Hand Off the Final 3 Manual Clicks to the User
 
-Never ask the user to edit config files. Present this exact 3-step summary:
+Never ask the user to edit config files. **Do not print secrets (Sidecar Token, OAuth Client Secret, Approval PIN) in chat** — point the user to the files under `data/` (`sidecar_token.txt`, `client_secret.txt`, `auth_pin.txt`) and present this 3-step summary:
 
 ```text
 GemSideMCP is running and verified! Complete these 3 clicks:
 1. Chrome: open chrome://extensions -> enable Developer mode -> Load unpacked -> select: <extension_dir>
-2. Side Panel: open GemSideMCP side panel on gemini.google.com -> set Sidecar API URL: <sidecar_url> (default http://127.0.0.1:8769) -> paste Sidecar Token: <token> -> Test & Save
+2. Side Panel: open GemSideMCP side panel on gemini.google.com -> set Sidecar API URL: <sidecar_url> (default http://127.0.0.1:8769) -> paste the Sidecar Token from data/sidecar_token.txt -> Test & Save
 3. Gemini Web: add Remote MCP server URL -> <mcp_url>
-   (If prompted for OAuth credentials: Client ID = <oauth_client_id>, Client Secret = <oauth_client_secret>)
-   When the OAuth consent page opens, enter the local OAuth Approval PIN: <oauth_approval_pin>
+   (If prompted for OAuth credentials: read Client ID from data/client_id.txt and Client Secret from data/client_secret.txt)
+   When the OAuth consent page opens, read the Approval PIN from data/auth_pin.txt and enter it
 ```

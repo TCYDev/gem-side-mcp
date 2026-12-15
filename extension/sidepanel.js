@@ -395,6 +395,10 @@ async function loadPermission() {
 }
 
 async function setPermission(mode) {
+  if (mode !== 'read') {
+    const ok = confirm(L('注意：切换到「工作区可写 / 完全权限」后，run_cmd 会以你的系统用户身份运行，可读取本机密钥并绕过权限档位（写权限≈完全控制）。确定继续？', 'Warning: in Write/Full mode, run_cmd runs as your OS user, can read local secrets and change permission modes (write ≈ full control). Continue?'));
+    if (!ok) return;
+  }
   try {
     const r = await fetch(API + '/permission', {
       method: 'POST',

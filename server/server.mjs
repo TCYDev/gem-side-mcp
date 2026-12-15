@@ -17,7 +17,7 @@ import { createCheckpointManager, createPanelFocus, buildHandoff, createApproval
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const DATA_DIR = path.resolve(process.env.MCP_DATA_DIR || path.join(ROOT, 'data'));
-fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
 
 try {
   const envFile = path.join(ROOT, '.env');
@@ -75,9 +75,12 @@ function killTree(pid) {
   } catch {}
 }
 
+const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'gsc-run-'));
 const SERVER_NAME = 'gem-side-mcp';
-const SERVER_VERSION = '0.5.0';
+const SERVER_VERSION = '1.0.2';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
+process.on('uncaughtException', (e) => log('uncaughtException:', e?.stack || e));
+process.on('unhandledRejection', (e) => log('unhandledRejection:', e?.stack || e));
 
 // ---------- 凭据 ----------
 function loadOrCreate(file, prefix) {
@@ -86,7 +89,7 @@ function loadOrCreate(file, prefix) {
     if (t) return t;
   } catch {}
   const t = prefix + randomBytes(24).toString('hex');
-  fs.writeFileSync(path.join(DATA_DIR, file), t + '\n');
+  fs.writeFileSync(path.join(DATA_DIR, file), t + '\n', { encoding: 'utf8', mode: 0o600 });
   return t;
 }
 const CLIENT_ID = process.env.MCP_CLIENT_ID || loadOrCreate('client_id.txt', 'gemini-local-');
@@ -99,7 +102,7 @@ function loadOrCreatePin() {
     if (t) return t;
   } catch {}
   const t = 'p_' + randomBytes(6).toString('hex');
-  fs.writeFileSync(path.join(DATA_DIR, 'auth_pin.txt'), t + '\n');
+  fs.writeFileSync(path.join(DATA_DIR, 'auth_pin.txt'), t + '\n', { encoding: 'utf8', mode: 0o600 });
   return t;
 }
 const AUTH_PIN = process.env.MCP_AUTH_PIN || loadOrCreatePin();
@@ -111,7 +114,7 @@ try {
   for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(CLIENTS_FILE, 'utf8')))) clients.set(k, v);
 } catch {}
 function saveClients() {
-  try { fs.writeFileSync(CLIENTS_FILE, JSON.stringify(Object.fromEntries(clients)), 'utf8'); } catch {}
+  try { fs.writeFileSync(CLIENTS_FILE, JSON.stringify(Object.fromEntries(clients)), { encoding: 'utf8', mode: 0o600 }); } catch {}
 }
 function clientSecretOf(cid) {
   if (!cid) return null;
@@ -147,11 +150,23 @@ function secretEquals(a, b) {
   if (ba.length !== bb.length) return false;
   try { return timingSafeEqual(ba, bb); } catch { return false; }
 }
-const pinFailures = [];
-function pinRateLimited() {
+const pinFailures = new Map();
+function pinFailuresFor(cid) {
+  const key = String(cid || 'unknown').slice(0, 160);
   const now = Date.now();
-  while (pinFailures.length && now - pinFailures[0] > 10 * 60 * 1000) pinFailures.shift();
-  return pinFailures.length >= 10;
+  const arr = (pinFailures.get(key) || []).filter((t) => now - t < 10 * 60 * 1000);
+  if (arr.length) pinFailures.set(key, arr); else pinFailures.delete(key);
+  return { key, arr };
+}
+function pinRateLimited(cid) { return pinFailuresFor(cid).arr.length >= 10; }
+function recordPinFailure(cid) {
+  const { key, arr } = pinFailuresFor(cid);
+  arr.push(Date.now());
+  pinFailures.set(key, arr);
+  if (pinFailures.size > 500) {
+    const now = Date.now();
+    for (const [k, v] of pinFailures) if (!v.some((t) => now - t < 10 * 60 * 1000)) pinFailures.delete(k);
+  }
 }
 
 // ---------- 令牌持久化（重启不掉线） ----------
@@ -177,7 +192,7 @@ function pruneTokens() {
 function saveTokens() {
   try {
     pruneTokens();
-    fs.writeFileSync(TOKEN_FILE, JSON.stringify(Object.fromEntries(tokens)), 'utf8');
+    fs.writeFileSync(TOKEN_FILE, JSON.stringify(Object.fromEntries(tokens)), { encoding: 'utf8', mode: 0o600 });
   } catch {}
 }
 function issueToken(clientId) {
@@ -236,8 +251,7 @@ function runPythonFile(script, args) {
 }
 
 async function pythonJob(script, job, suffix = '.json') {
-  const tmpDir = path.join(os.tmpdir(), 'gsc-run');
-  await fsp.mkdir(tmpDir, { recursive: true });
+  const tmpDir = RUN_TMP;
   const id = randomUUID();
   const jobPath = path.join(tmpDir, `${id}${suffix}`);
   const resPath = path.join(tmpDir, `${id}.out.json`);
@@ -510,32 +524,37 @@ async function toolRunCmd({ cmd = '', python_code = '', node_code = '', cwd = '.
   const st = await fsp.stat(dir).catch(() => null);
   if (!st?.isDirectory()) throw new Error(`cwd 不存在：${cwd}`);
   const timeoutMs = Math.max(1, Math.min(300, Number(timeout) || 45)) * 1000;
-  const tmpDir = path.join(os.tmpdir(), 'gsc-run');
-  await fsp.mkdir(tmpDir, { recursive: true });
+  const tmpDir = RUN_TMP;
   const id = randomUUID();
   const outF = path.join(tmpDir, `${id}.out`);
   const errF = path.join(tmpDir, `${id}.err`);
   let inlineScript = null;
-  let bin = process.env.COMSPEC || 'cmd.exe';
+  let bin = '';
   let args = [];
   if (python_code) {
     inlineScript = path.join(tmpDir, `${id}.py`);
-    await fsp.writeFile(inlineScript, String(python_code), 'utf8');
+    await fsp.writeFile(inlineScript, String(python_code), { encoding: 'utf8', mode: 0o600 });
     bin = PYTHON;
     args = [inlineScript];
   } else if (node_code) {
     const src = String(node_code);
     const isEsm = /^\s*(?:import\s|export\s)/m.test(src);
     inlineScript = path.join(tmpDir, `${id}.${isEsm ? 'mjs' : 'cjs'}`);
-    await fsp.writeFile(inlineScript, src, 'utf8');
+    await fsp.writeFile(inlineScript, src, { encoding: 'utf8', mode: 0o600 });
     bin = process.execPath;
     args = [inlineScript];
-  } else {
+  } else if (process.platform === 'win32') {
     // 写进临时 .cmd 再执行：避免 cmd /c 的引号转义被破坏
     inlineScript = path.join(tmpDir, `${id}.cmd`);
     const body = '@echo off\r\nchcp 65001 >nul\r\n' + hidePowerShell(cmd) + '\r\n';
     await fsp.writeFile(inlineScript, body, 'utf8');
+    bin = process.env.COMSPEC || 'cmd.exe';
     args = ['/d', '/s', '/c', inlineScript];
+  } else {
+    inlineScript = path.join(tmpDir, `${id}.sh`);
+    await fsp.writeFile(inlineScript, '#!/bin/sh\n' + String(cmd) + '\n', { encoding: 'utf8', mode: 0o700 });
+    bin = '/bin/sh';
+    args = [inlineScript];
   }
   const outFd = fs.openSync(outF, 'w');
   const errFd = fs.openSync(errF, 'w');
@@ -548,7 +567,7 @@ async function toolRunCmd({ cmd = '', python_code = '', node_code = '', cwd = '.
     detached: false,
     env: {
       ...process.env,
-      PATH: `${path.dirname(PYTHON)};${process.env.PATH || ''}`,
+      PATH: ((path.isAbsolute(PYTHON) || PYTHON.includes(path.sep)) && path.dirname(PYTHON) !== '.' ? path.dirname(PYTHON) + path.delimiter : '') + (process.env.PATH || ''),
       PYTHONIOENCODING: 'utf-8',
       PYTHONUTF8: '1',
     },
@@ -686,7 +705,7 @@ $g.Dispose(); $bmp.Dispose()
   return ok({ ok: true, mode: m, path: relOut, bytes: st.size, pushed_to_gemini: pushed });
 }
 
-async function toolHarvestGeminiImages({ count = 1, out_dir = 'images/3d', prefix = 'gemini-3d' }) {
+async function toolHarvestGeminiImages({ count = 1, out_dir = 'images/gemini', prefix = 'gemini' }) {
   const n = Math.max(1, Math.min(10, Number(count) || 1));
   if (panelSubs.size <= 0) throw new Error(PANEL_REQUIRED);
   let extRes;
@@ -698,7 +717,7 @@ async function toolHarvestGeminiImages({ count = 1, out_dir = 'images/3d', prefi
   if (!extRes || !extRes.ok) throw new Error((extRes && extRes.error) || '扩展收图失败');
   const images = Array.isArray(extRes.images) ? extRes.images : [];
   if (!images.length) throw new Error('当前对话没有可回收的大图（先让 Gemini 生成图并停在对话里）');
-  const outAbsDir = insideWorkspace(out_dir || 'images/3d');
+  const outAbsDir = insideWorkspace(out_dir || 'images/gemini');
   await fsp.mkdir(outAbsDir, { recursive: true });
   const stamp = Date.now();
   const saved = [];
@@ -832,11 +851,11 @@ async function desktopRequest(payload) {
   }
 }
 
-async function toolOpenFile({ path: relPath, wait_ms = 6000 }) {
+async function toolOpenFile({ path: relPath }) {
   if (!relPath) throw new Error('path 不能为空');
   const abs = insideWorkspace(relPath);
   await fsp.access(abs).catch(() => { throw new Error(`文件不存在：${relPath}`); });
-  const res = await desktopRequest({ action: 'open', path: abs, root: WORKSPACE }, wait_ms);
+  const res = await desktopRequest({ action: 'open', path: abs, root: WORKSPACE });
   if (!res.ok) throw new Error(String(res.error || '打开失败'));
   return ok({ ok: true, opened: true, path: path.relative(WORKSPACE, abs) });
 }
@@ -909,7 +928,6 @@ const TOOL_PERM = {
   wake_gemini: 'write',
   add_goal: 'write',
   update_goal: 'write',
-  update_plan: 'write',
 };
 
 function setPermission(mode) {
@@ -1313,8 +1331,8 @@ const TOOLS = [
       type: 'object',
       properties: {
         count: { type: 'number', description: '1-10，默认 1' },
-        out_dir: { type: 'string', description: '默认 images/3d' },
-        prefix: { type: 'string', description: '文件名前缀，默认 gemini-3d' },
+        out_dir: { type: 'string', description: '默认 images/gemini' },
+        prefix: { type: 'string', description: '文件名前缀，默认 gemini' },
       },
       additionalProperties: false,
     },
@@ -1327,7 +1345,6 @@ const TOOLS = [
       type: 'object',
       properties: {
         path: { type: 'string', description: '工作区内的文件路径' },
-        wait_ms: { type: 'number', description: '等待打开器回执的毫秒数，默认 6000' },
       },
       required: ['path'],
       additionalProperties: false,
@@ -1463,9 +1480,7 @@ const HANDLERS = {
   complete_goal: toolCompleteGoal,
   list_goals: toolListGoals,
   sidecar_guide: toolSidecarGuide,
-  update_plan: toolUpdatePlan,
   search_files: toolSearchFiles,
-  get_status: async () => ok({ server: SERVER_NAME, version: SERVER_VERSION, workspace: WORKSPACE, permission: PERMISSION, permission_label: PERM_LABEL[PERMISSION], now: new Date().toISOString(), tools: TOOLS.map((t) => t.name) }),
   get_panel_state: async () => ok({ ok: true, workspace: WORKSPACE, permission: PERMISSION, focus: panelFocus.get(), panel_clients: panelSubs.size, running_jobs: [...runningJobs.values()].map(jobSummary), recent_bg_jobs: recentBgJobs.slice(0, 5), pending_approvals: approvalGate.list(), approval_gate_enabled: approvalGate.enabled }),
 };
 
@@ -1476,10 +1491,10 @@ async function handleRpc(msg) {
     return {
       jsonrpc: '2.0', id,
       result: {
-        protocolVersion: params?.protocolVersion || '2025-06-18',
+        protocolVersion: ['2024-11-05', '2025-03-26', '2025-06-18'].includes(params?.protocolVersion) ? params.protocolVersion : '2025-06-18',
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
-        instructions: 'GemSideMCP 本地工作区桥（扩展直连 扩展直连版）。优先使用原生原子工具：fs_read_batch / fs_write_batch / fs_edit_file（局部精准替换并自动记录 Checkpoint）/ fs_manage / search_files / run_cmd（支持后台托管与完成自动唤醒）/ capture_screenshot / preview_grid / push_image_to_gemini（支持图片、短视频、PDF、音频直传）/ show_in_panel（支持工作区文件与本地网站预览）。',
+        instructions: 'GemSideMCP 本地工作区桥（Chrome 侧栏扩展直连）。优先使用原生原子工具：fs_read_batch / fs_write_batch / fs_edit_file（局部精准替换并自动记录 Checkpoint）/ fs_manage / search_files / run_cmd（支持后台托管与完成自动唤醒）/ capture_screenshot / preview_grid / push_image_to_gemini（支持图片、短视频、PDF、音频直传）/ show_in_panel（支持工作区文件与本地网站预览）。',
       },
     };
   }
@@ -1565,10 +1580,10 @@ li{margin:4px 0}.warn{border:1px solid #d93025;background:#fce8e6;color:#a50e0e;
 ${redirectWarn}
 <p>授权后，Gemini 可在 <code>${esc(WORKSPACE)}</code> 内：</p>
 <ul>
-  <li>批量读取/写入文件，列出目录树</li>
-  <li>运行构建命令（Python 转 PDF、python-docx 生成等）</li>
-  <li>检索并裁切实景图、生成预览九宫格</li>
-  <li>从网页对话取回生成的图片（只读）</li>
+  <li>读取、创建、修改工作区内的文件（批量读写、搜索、Checkpoint 快照）</li>
+  <li>以当前系统用户身份执行任意命令与 Python/Node 脚本（run_cmd；<b>没有 OS 沙箱</b>，写权限下可读取本机密钥并改权限）</li>
+  <li>在右侧栏预览交付物、生成预览拼图/截图、从对话回传图片</li>
+  <li>按侧栏权限档位操作；匹配到规则的高危操作会请求侧栏确认（兜底，不是完整策略）</li>
 </ul>
 <div class="card"><b>客户端</b>：<code>${esc(params.client_id)}</code><br><b>回调</b>：<code>${esc(params.redirect_uri)}</code></div>
 <form method="POST" action="/approve">
@@ -1691,7 +1706,7 @@ const SIDECAR_TOKEN = (() => {
     if (t) return t;
   } catch {}
   const t = 'sc_' + randomBytes(16).toString('hex');
-  try { fs.writeFileSync(f, t + '\n'); } catch {}
+  try { fs.writeFileSync(f, t + '\n', { encoding: 'utf8', mode: 0o600 }); } catch {}
   return t;
 })();
 
@@ -1831,7 +1846,7 @@ const baseHandler = async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || HOST}`);
   const p = url.pathname;
   const role = req.__gscRole || 'mcp';
-  const sidecarOnly = p === '/api' || p.startsWith('/api/') || p === '/preview' || p.startsWith('/preview/') || p === '/sidecar.user.js';
+  const sidecarOnly = p === '/api' || p.startsWith('/api/') || p === '/preview' || p.startsWith('/preview/');
   if (role === 'sidecar' && !sidecarOnly) return send(res, 404, { error: 'not found' });
   if (role === 'mcp' && sidecarOnly) return send(res, 404, { error: 'not found' });
   if (p !== '/health') {
@@ -1887,13 +1902,12 @@ const baseHandler = async (req, res) => {
     while (registerTimes.length && nowReg - registerTimes[0] > 10 * 60 * 1000) registerTimes.shift();
     if (registerTimes.length >= 20) return send(res, 429, { error: 'too_many_requests' });
     registerTimes.push(nowReg);
+    if (clients.size >= 200) {
+      return send(res, 429, { error: 'client_limit_reached', error_description: 'too many registered clients; remove old entries from data/clients.json or reuse an existing client' });
+    }
     const cid = 'gemini-local-' + randomBytes(8).toString('hex');
     const secret = 'sec_' + randomBytes(20).toString('hex');
     clients.set(cid, { secret, redirectUris: ruris, createdAt: nowReg });
-    if (clients.size > 200) {
-      const old = [...clients.entries()].sort((a, b) => (a[1].createdAt || 0) - (b[1].createdAt || 0));
-      for (let i = 0; i < old.length - 200; i++) clients.delete(old[i][0]);
-    }
     saveClients();
     log('DCR', cid, 'redirects=' + ruris.length);
     return send(res, 201, {
@@ -1933,12 +1947,12 @@ const baseHandler = async (req, res) => {
       return send(res, 400, { error: 'invalid_request', error_description: 'redirect_uri not allowed' });
     }
     if (form.code_challenge_method !== 'S256') return send(res, 400, { error: 'invalid_request' });
-    if (pinRateLimited()) {
+    if (pinRateLimited(form.client_id)) {
       res.writeHead(429, { 'content-type': 'text/html; charset=utf-8' });
       return res.end('<h3>尝试过多</h3><p>请 10 分钟后再试。</p>');
     }
     if (!secretEquals(form.auth_pin, AUTH_PIN)) {
-      pinFailures.push(Date.now());
+      recordPinFailure(form.client_id);
       log('approve reject: bad auth_pin');
       res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' });
       return res.end('<h3>授权码错误</h3><p>请输入本机 <code>data/auth_pin.txt</code> 中的授权码（或 <code>setup.mjs</code> 输出的 <code>oauth_approval_pin</code>）。</p>');
@@ -2023,23 +2037,30 @@ const baseHandler = async (req, res) => {
     try { body = JSON.parse(rb.text); } catch {
       return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } });
     }
-    if (body && body.id === undefined) { res.writeHead(202); return res.end(); }
-    const out = await handleRpc(body);
-    const headers = { 'content-type': 'application/json' };
-    if (body?.method === 'initialize') headers['mcp-session-id'] = randomUUID();
-    log('mcp', body?.method || '?', out?.error ? 'ERR' : 'ok');
-    return send(res, 200, out, headers);
-  }
-
-  // 浏览器可直接安装/更新侧边栏脚本
-  if (p === '/sidecar.user.js') {
-    try {
-      const txt = await fsp.readFile(path.join(WORKSPACE, 'scripts', 'gemini-sidecar.user.js'), 'utf8');
-      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
-      return res.end(txt);
-    } catch {
-      res.writeHead(404); return res.end('not found');
+    if (Array.isArray(body)) {
+      if (!body.length) return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } });
+      const outs = [];
+      for (const item of body) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) {
+          outs.push({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } });
+          continue;
+        }
+        if (item.id === undefined) { try { await handleRpc(item); } catch {} continue; }
+        outs.push(await handleRpc(item));
+      }
+      log('mcp', 'batch(' + body.length + ')');
+      if (!outs.length) { res.writeHead(202); return res.end(); }
+      return send(res, 200, outs);
     }
+    if (!body || typeof body !== 'object') return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } });
+    if (body.id === undefined) {
+      try { await handleRpc(body); } catch {}
+      res.writeHead(202);
+      return res.end();
+    }
+    const out = await handleRpc(body);
+    log('mcp', body?.method || '?', out?.error ? 'ERR' : 'ok');
+    return send(res, 200, out, { 'content-type': 'application/json' });
   }
 
   // ---------- Sidecar 路由（给浏览器侧边栏用，仅本机 + 指定来源） ----------
@@ -2096,7 +2117,7 @@ const baseHandler = async (req, res) => {
 
   if (p === '/api/health') {
     sidecarCors(res);
-    return send(res, 200, { ok: true, name: 'GemSideMCP', version: '1.0.0', port: SIDECAR_PORT });
+    return send(res, 200, { ok: true, name: 'GemSideMCP', version: SERVER_VERSION, port: SIDECAR_PORT });
   }
   if (p.startsWith('/api/')) {
     if (req.method === 'OPTIONS') { sidecarCors(res); res.writeHead(204); return res.end(); }
@@ -2401,7 +2422,6 @@ server.listen(PORT, HOST, () => {
   console.log('  MCP 端点   ' + PUBLIC_URL + '/mcp');
   console.log('  侧栏接口   http://127.0.0.1:' + SIDECAR_PORT + '/api');
   console.log('  客户端 ID  ' + CLIENT_ID);
-  console.log('  客户端密钥 ' + CLIENT_SECRET);
   console.log('  工作区     ' + WORKSPACE);
   console.log('  工具       ' + TOOLS.map((t) => t.name).join(', '));
   console.log('');

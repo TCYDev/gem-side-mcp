@@ -88,6 +88,8 @@ Next steps:
        ${mcp}
      (OAuth; on the consent page enter the Approval PIN from setup.mjs / data/auth_pin.txt)
 
+Note: Tailscale Funnel starts with --bg and persists across restarts. Stop exposing it with: tailscale funnel reset
+
 Tip: first-time setup needs both sides to agree on this exact public URL.
 `);
 }

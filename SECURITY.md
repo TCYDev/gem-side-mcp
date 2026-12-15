@@ -10,9 +10,9 @@
 
 GemSideMCP runs a local MCP server on your machine and exposes an OAuth 2.1 (PKCE) endpoint through your own HTTPS tunnel:
 
-- **Authentication**: Access to `/mcp` is protected by OAuth 2.1 + PKCE; local Side Panel control APIs require the generated Sidecar Token stored in `data/`. Sidecar APIs, `/preview` and `/sidecar.user.js` are served on a separate local-only port (default 8769); the public port serves only `/mcp` and OAuth endpoints.
-- **Workspace Sandbox**: File operations and commands are confined to the configured workspace directory unless explicitly elevated via the 3-level permission switch.
-- **High-Risk Approval Gate**: Destructive or out-of-workspace operations require explicit confirmation in the Side Panel.
+- **Authentication**: Access to `/mcp` is protected by OAuth 2.1 + PKCE; local Side Panel control APIs require the generated Sidecar Token stored in `data/`. Sidecar APIs and `/preview` are served on a separate local-only port (default 8769); the public port serves only `/mcp` and OAuth endpoints.
+- **Workspace Boundaries**: File-tool operations and `run_cmd` working directories are confined to the workspace via the 3-level permission switch. `run_cmd` itself runs with the user's OS privileges and is not OS-sandboxed; write permission is effectively full control.
+- **High-Risk Approval Gate**: Pattern-matched high-risk commands, recursive directory deletion and out-of-workspace writes pause for Side Panel confirmation. This is a best-effort guard, not a complete policy engine.
 - **Extension Scope**: `extension/manifest.json` restricts `host_permissions` to `https://gemini.google.com/*`, `http://127.0.0.1/*`, and `http://localhost/*`.
 
 ## Reporting a Vulnerability
@@ -30,9 +30,9 @@ Please include:
 
 We will acknowledge receipt within 72 hours and work with you to verify and release a fix before public disclosure.
 
-## Security Hardening (v1.0.1)
+## Security Hardening (v1.0.1–1.0.2)
 
-The OAuth and approval flows were hardened after an independent audit:
+The OAuth, sidecar, approval and permission flows were hardened in response to a security review:
 
 - **OAuth consent requires a local Approval PIN** (`data/auth_pin.txt`); approval attempts are rate-limited (10 failures / 10 minutes).
 - **Dynamic client registration** now issues a per-client secret, stores registered `redirect_uris`, requires redirect URIs to be Gemini/Google HTTPS hosts (`gemini.google.com`, `oauth-redirect.googleusercontent.com`) or loopback, and is rate-limited.

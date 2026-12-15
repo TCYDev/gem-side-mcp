@@ -4,7 +4,6 @@ data/
 *.bak-*
 server/.tmp/
 .open-queue/
-.chrome-debug-profile/
 node_modules/
 __pycache__/
 *.pyc

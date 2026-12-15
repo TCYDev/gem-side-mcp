@@ -4,6 +4,21 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.2] - 2026-12-15
+
+### Security
+- Corrected MCP tool annotations; `open_file` now requires write permission and only opens document/media extensions (scripts and executables are rejected); `preview_grid` and `add_goal` require write.
+- Workspace HTML previews run in a sandboxed iframe; preview tickets are bound to the previewed file's directory and tickets are accepted only by `/api/events` and `/preview`.
+- Sidecar API moved to a separate local-only port (default `MCP_PORT+1`); the public tunnel port serves only `/mcp` and OAuth; `/api/health` no longer exposes paths.
+- OAuth redirect allowlist narrowed to `gemini.google.com`, `oauth-redirect.googleusercontent.com` and loopback; consent page warns on non-official redirect hosts.
+- OAuth refresh tokens rotate on use, expiry is enforced, expired tokens are pruned, and `POST /api/tokens/revoke` (plus a Side Panel button) revokes all grants.
+- Request body limits (64 KB unauthenticated OAuth endpoints, 32 MB authenticated); realpath boundary checks for symlinks/junctions; `fs_manage` move/copy file snapshots; spawn error handling; cross-platform `run_cmd` shell/PATH; per-client PIN failure limits; DCR client cap no longer evicts existing clients.
+- Removed hidden `get_status` / `update_plan` handlers and the legacy `/sidecar.user.js` route; server startup no longer logs the client secret; secret files are written with 0600 on POSIX.
+
+### Changed
+- `setup.mjs` now outputs `sidecar_url`, `sidecar_port` and `sidecar_health_url`; the extension defaults to `http://127.0.0.1:8769` and migrates the old 8768 default.
+- Added `tests/security.test.mjs` and a CI step running it.
+
 ## [1.0.1] - 2026-12-15
 
 ### Security

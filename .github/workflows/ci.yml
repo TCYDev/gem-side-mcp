@@ -39,6 +39,9 @@ jobs:
             console.log('JSON validation passed:', manifest.name, manifest.version);
           "
 
+      - name: Run security regression tests
+        run: node tests/security.test.mjs
+
       - name: Setup Python 3.12
         uses: actions/setup-python@v5
         with:
