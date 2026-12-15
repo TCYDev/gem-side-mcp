@@ -62,7 +62,7 @@ Windows 也可以直接双击 `scripts/windows/start-tunnel.bat`。
 
    ```bash
    node server/server.mjs
-   curl https://your-pc.tailxxxx.ts.net/api/health
+   curl https://your-pc.tailxxxx.ts.net/health
    ```
 
 6. `.env` 里确认：
@@ -145,7 +145,7 @@ MCP_PUBLIC_URL=https://mcp.example.com
 Caddy / Nginx / ngrok / frp 都行，要求：
 
 - 必须提供 **HTTPS**（Gemini Web 要求）；
-- 外网路径 `/mcp` 转发到本机 `8768`，其余路径同源转发；
+- 外网只需要转发本机 **MCP 端口 8768**（`/mcp` 与 OAuth 端点）；侧栏接口在独立的本机端口 `8769`，**不要暴露**；
 - `MCP_PUBLIC_URL` 必须等于你从公网看到的 origin（不要带 `/mcp`，不要带尾斜杠）；
 - 不要缓存 `/mcp` 和 `/api/events`（SSE 长连接）。
 
@@ -170,7 +170,7 @@ server {
 
 ## 配好隧道后的检查清单
 
-- [ ] `https://<你的地址>/api/health` 返回 `{"ok":true,...}`
+- [ ] `https://<你的地址>/health` 返回 `{"ok":true,...}`（侧栏接口 `/api/health` 只在 `127.0.0.1:8769`）
 - [ ] `.env` 的 `MCP_PUBLIC_URL` 与公网 origin 完全一致（无尾斜杠）
 - [ ] 桥已重启（读取新的 `MCP_PUBLIC_URL`）
 - [ ] Gemini Web 的 MCP 地址是 `https://<你的地址>/mcp`
@@ -180,9 +180,9 @@ server {
 
 | 现象 | 原因 / 处理 |
 |---|---|
-| 404 / 502 | 隧道指向的端口不对，或桥没启动；先开 `node server/server.mjs`，检查 `http://127.0.0.1:8768/api/health` |
+| 404 / 502 | 隧道指向的端口不对，或桥没启动；先开 `node server/server.mjs`，检查 `http://127.0.0.1:8768/health` |
 | Gemini 添加 MCP 时报错 / OAuth 回调失败 | `MCP_PUBLIC_URL` 与 Gemini 里填的地址不一致（协议/http/https/域名/端口要完全一致）；改完 `.env` 后重启桥并重新添加连接器 |
-| 授权页一直 400 `redirect_uri not allowed` | 回调地址只能是 `https://gemini.google.com/...` 或本机回环；检查是否用了别的客户端/自建回调 |
+| 授权页一直 400 `redirect_uri not allowed` | 回调地址只能是 `https://gemini.google.com/...`、`https://oauth-redirect.googleusercontent.com/...` 或本机回环；检查是否用了别的客户端/自建回调 |
 | 授权页提示 PIN 错误 | 从 `data/auth_pin.txt` 复制完整值（`p_` 开头），不是 Sidecar Token；错 10 次会锁 10 分钟 |
 | 侧栏一直 MCP 在线但 Gemini 调工具没反应 | 确认 Gemini 自定义 MCP 已启用；在对话里输入 `@GemSideMCP 列目录`；看桥终端日志有没有 `POST /mcp` |
 | 隧道 URL 每次变 | 用 Tailscale Funnel 或 Cloudflare Named Tunnel 固定 URL |

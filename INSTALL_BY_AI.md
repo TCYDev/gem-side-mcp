@@ -29,7 +29,7 @@ node setup.mjs \
   --non-interactive --json
 ```
 
-Capture `token`, `oauth_approval_pin`, `mcp_url`, `health_url`, and `extension_dir` from the JSON output.
+Capture `token`, `oauth_approval_pin`, `mcp_url`, `health_url`, `sidecar_url`, `sidecar_health_url`, and `extension_dir` from the JSON output.
 
 If the tunnel URL is not known yet, start the tunnel first with `node scripts/tunnel.mjs` (it writes `MCP_PUBLIC_URL` into `.env`), then re-run `setup.mjs` with the resulting URL or edit `MCP_PUBLIC_URL` before starting the server.
 
@@ -40,11 +40,12 @@ If the tunnel URL is not known yet, start the tunnel first with `node scripts/tu
    - macOS / Linux: `nohup node server/server.mjs > data/server.log 2>&1 &`
 2. Assert local health returns HTTP 200 with `"ok": true`:
    ```bash
-   curl -s http://127.0.0.1:8768/api/health
+   curl -s http://127.0.0.1:8768/health
+   curl -s http://127.0.0.1:8769/api/health   # sidecar API (local only; sidecar_port may differ)
    ```
 3. Assert public tunnel reaches the same server:
    ```bash
-   curl -s <PUBLIC_HTTPS_URL>/api/health
+   curl -s <PUBLIC_HTTPS_URL>/health
    ```
 
 ## 4. Hand Off the Final 3 Manual Clicks to the User
@@ -54,7 +55,7 @@ Never ask the user to edit config files. Present this exact 3-step summary:
 ```text
 GemSideMCP is running and verified! Complete these 3 clicks:
 1. Chrome: open chrome://extensions -> enable Developer mode -> Load unpacked -> select: <extension_dir>
-2. Side Panel: open GemSideMCP side panel on gemini.google.com -> paste Sidecar Token: <token> -> Test & Save
+2. Side Panel: open GemSideMCP side panel on gemini.google.com -> set Sidecar API URL: <sidecar_url> (default http://127.0.0.1:8769) -> paste Sidecar Token: <token> -> Test & Save
 3. Gemini Web: add Remote MCP server URL -> <mcp_url>
    (If prompted for OAuth credentials: Client ID = <oauth_client_id>, Client Secret = <oauth_client_secret>)
    When the OAuth consent page opens, enter the local OAuth Approval PIN: <oauth_approval_pin>

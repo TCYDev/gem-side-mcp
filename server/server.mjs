@@ -37,6 +37,7 @@ try {
 
 const HOST = process.env.MCP_HOST || '127.0.0.1';
 const PORT = Number(process.env.MCP_PORT || 8768);
+const SIDECAR_PORT = Number(process.env.MCP_SIDECAR_PORT || PORT + 1);
 const PYTHON = process.env.MCP_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 
 const expandHome = (p) => String(p || '').replace(/^~(?=$|[\\/])/, os.homedir());
@@ -128,7 +129,7 @@ function isAllowedRedirectUri(uri) {
   try { u = new URL(String(uri || '')); } catch { return false; }
   if (u.username || u.password) return false;
   const host = u.hostname.toLowerCase();
-  if (u.protocol === 'https:' && (host === 'gemini.google.com' || host.endsWith('.google.com') || host === 'oauth-redirect.googleusercontent.com')) return true;
+  if (u.protocol === 'https:' && (host === 'gemini.google.com' || host === 'oauth-redirect.googleusercontent.com')) return true;
   if ((u.protocol === 'http:' || u.protocol === 'https:') && (host === '127.0.0.1' || host === 'localhost' || host === '[::1]' || host === '::1')) return true;
   return false;
 }
@@ -169,8 +170,13 @@ for (const [, rec] of tokens) {
   if (rec.kind === 'refresh' && !rec.clientId) { rec.clientId = CLIENT_ID; rec.legacy = true; }
 }
 
+function pruneTokens() {
+  const now = Date.now();
+  for (const [k, rec] of tokens) if (!rec || (rec.expires || 0) < now) tokens.delete(k);
+}
 function saveTokens() {
   try {
+    pruneTokens();
     fs.writeFileSync(TOKEN_FILE, JSON.stringify(Object.fromEntries(tokens)), 'utf8');
   } catch {}
 }
@@ -190,10 +196,25 @@ function validToken(t) {
 }
 
 // ---------- 通用 ----------
+function realpathOrResolve(absPath) {
+  try { return fs.realpathSync.native(absPath); } catch {}
+  let cur = absPath;
+  const parts = [];
+  while (true) {
+    const parent = path.dirname(cur);
+    if (parent === cur) return absPath;
+    parts.unshift(path.basename(cur));
+    cur = parent;
+    try { return path.join(fs.realpathSync.native(cur), ...parts); } catch {}
+  }
+}
+function workspaceRealRoot() {
+  try { return fs.realpathSync.native(WORKSPACE); } catch { return path.resolve(WORKSPACE); }
+}
 function insideWorkspace(p) {
   const abs = path.resolve(WORKSPACE, p || '.');
   if (PERMISSION === 'full') return abs;
-  const rel = path.relative(WORKSPACE, abs);
+  const rel = path.relative(workspaceRealRoot(), realpathOrResolve(abs));
   if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) return abs;
   throw new Error(`路径越界：${p}（当前权限「${PERM_LABEL[PERMISSION]}」，只允许 ${WORKSPACE} 内）`);
 }
@@ -454,11 +475,17 @@ async function toolFsManage({ action, path: relPath, dest = '', recursive = fals
     if (!dest) throw new Error(action + ' 必须提供 dest 目标路径');
     const dstAbs = insideWorkspace(dest);
     await fsp.mkdir(path.dirname(dstAbs), { recursive: true });
-    if (action === 'move') {
-      await fsp.rename(abs, dstAbs);
-    } else {
-      await fsp.cp(abs, dstAbs, { recursive: true });
-    }
+    const dstSt = await fsp.stat(dstAbs).catch(() => null);
+    const srcCp = (action === 'move' && st.isFile())
+      ? await checkpoints.snapshotBefore(abs, path.relative(WORKSPACE, abs) || relPath, 'fs_manage:move').catch(() => null)
+      : null;
+    const dstCp = (dstSt && dstSt.isFile())
+      ? await checkpoints.snapshotBefore(dstAbs, path.relative(WORKSPACE, dstAbs) || dest, 'fs_manage:' + action).catch(() => null)
+      : null;
+    if (action === 'move') await fsp.rename(abs, dstAbs);
+    else await fsp.cp(abs, dstAbs, { recursive: true });
+    if (srcCp) await checkpoints.commitAfter(srcCp).catch(() => null);
+    if (dstCp) await checkpoints.commitAfter(dstCp).catch(() => null);
     return ok({ ok: true, action, from: relPath, to: dest });
   }
 
@@ -1523,13 +1550,19 @@ const metadata = () => ({
 
 function consentPage(params, rawState) {
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let rHost = '';
+  try { rHost = new URL(String(params.redirect_uri || '')).hostname.toLowerCase(); } catch {}
+  const redirectWarn = rHost && rHost !== 'gemini.google.com' && rHost !== 'oauth-redirect.googleusercontent.com'
+    ? `<div class="warn">注意：回调地址 <code>${esc(params.redirect_uri)}</code> 不是 Gemini / Google OAuth 官方域名。仅在你信任该客户端时授权。</div>`
+    : '';
   return `<!doctype html><html lang="zh"><meta charset="utf-8"><title>授权 Gemini 访问本地桥</title>
 <style>body{font:15px/1.7 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:640px;margin:8vh auto;padding:0 20px;color:#222}
 h1{font-size:20px}code{background:#f4f4f5;padding:2px 6px;border-radius:4px;font-size:13px}
 .card{border:1px solid #e5e5e5;border-radius:10px;padding:16px 20px;background:#fafafa;margin:16px 0}
 button{background:#1a73e8;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:15px;cursor:pointer}
-li{margin:4px 0}</style>
+li{margin:4px 0}.warn{border:1px solid #d93025;background:#fce8e6;color:#a50e0e;border-radius:8px;padding:10px 14px;margin:12px 0;font-weight:600}</style>
 <h1>Authorize Gemini to access GemSideMCP</h1>
+${redirectWarn}
 <p>授权后，Gemini 可在 <code>${esc(WORKSPACE)}</code> 内：</p>
 <ul>
   <li>批量读取/写入文件，列出目录树</li>
@@ -1701,20 +1734,23 @@ const MIME = {
 };
 
 const sidecarTickets = new Map();
-function issueTicket() {
+function issueTicket(binding = null) {
   const tk = 'tk_' + randomBytes(16).toString('hex');
-  sidecarTickets.set(tk, Date.now() + 10 * 60 * 1000);
+  sidecarTickets.set(tk, { exp: Date.now() + 10 * 60 * 1000, binding: binding || null });
   if (sidecarTickets.size > 200) {
     const now = Date.now();
-    for (const [k, exp] of sidecarTickets) if (exp < now) sidecarTickets.delete(k);
+    for (const [k, rec] of sidecarTickets) if (!rec || rec.exp < now) sidecarTickets.delete(k);
   }
   return tk;
 }
+function ticketRecord(tk) {
+  const rec = sidecarTickets.get(tk);
+  if (!rec) return null;
+  if (rec.exp < Date.now()) { sidecarTickets.delete(tk); return null; }
+  return rec;
+}
 function validTicket(tk) {
-  const exp = sidecarTickets.get(tk);
-  if (!exp) return false;
-  if (exp < Date.now()) { sidecarTickets.delete(tk); return false; }
-  return true;
+  return !!ticketRecord(tk);
 }
 function sidecarAuth(req, url, pathname = '') {
   const h = String(req.headers['x-gsc-token'] || '');
@@ -1725,7 +1761,8 @@ function sidecarAuth(req, url, pathname = '') {
   // 短时 ticket 只用于 SSE 事件流（EventSource 不能带请求头）；其它 /api/* 一律要求长期 token 请求头。
   if (pathname !== '/api/events') return false;
   const tk = url.searchParams.get('ticket') || '';
-  return !!tk && validTicket(tk);
+  const rec = ticketRecord(tk);
+  return !!rec && !rec.binding;
 }
 
 function sidecarCors(res) {
@@ -1790,16 +1827,41 @@ async function sidecarServeRaw(req, res, relPath) {
 }
 
 // ---------- HTTP ----------
-const server = http.createServer(async (req, res) => {
+const baseHandler = async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || HOST}`);
   const p = url.pathname;
+  const role = req.__gscRole || 'mcp';
+  const sidecarOnly = p === '/api' || p.startsWith('/api/') || p === '/preview' || p.startsWith('/preview/') || p === '/sidecar.user.js';
+  if (role === 'sidecar' && !sidecarOnly) return send(res, 404, { error: 'not found' });
+  if (role === 'mcp' && sidecarOnly) return send(res, 404, { error: 'not found' });
   if (p !== '/health') {
     log('REQ', req.method, p, 'ua=' + String(req.headers['user-agent'] || '').slice(0, 40), 'ip=' + String(req.socket.remoteAddress || ''));
   }
-  const readBody = async () => {
+  const readBody = async (limit = 32 * 1024 * 1024) => {
     const chunks = [];
-    for await (const c of req) chunks.push(c);
+    let total = 0;
+    for await (const c of req) {
+      total += c.length;
+      if (total > limit) {
+        const err = new Error('request body too large');
+        err.code = 'BODY_TOO_LARGE';
+        err.statusCode = 413;
+        throw err;
+      }
+      chunks.push(c);
+    }
     return Buffer.concat(chunks).toString('utf8');
+  };
+  const readBodySafe = async (limit) => {
+    try {
+      return { ok: true, text: await readBody(limit) };
+    } catch (e) {
+      if (e && (e.code === 'BODY_TOO_LARGE' || e.statusCode === 413)) {
+        send(res, 413, { error: 'payload_too_large' });
+        return { ok: false };
+      }
+      throw e;
+    }
   };
 
   if (req.method === 'GET' && p === '/health') return send(res, 200, { ok: true, server: SERVER_NAME, version: SERVER_VERSION });
@@ -1808,8 +1870,10 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, { resource: `${PUBLIC_URL}/mcp`, authorization_servers: [PUBLIC_URL] });
 
   if (req.method === 'POST' && p === '/register') {
+    const rb = await readBodySafe(64 * 1024);
+    if (!rb.ok) return;
     let meta = {};
-    try { meta = JSON.parse((await readBody()) || '{}'); } catch {}
+    try { meta = JSON.parse(rb.text || '{}'); } catch {}
     const ruris = Array.isArray(meta.redirect_uris)
       ? meta.redirect_uris.filter((x) => typeof x === 'string')
       : (typeof meta.redirect_uris === 'string' ? [meta.redirect_uris] : []);
@@ -1817,7 +1881,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 400, { error: 'invalid_redirect_uri', error_description: 'redirect_uris is required' });
     }
     if (ruris.some((u) => !isAllowedRedirectUri(u))) {
-      return send(res, 400, { error: 'invalid_redirect_uri', error_description: 'redirect_uris must be https://gemini.google.com/..., https://oauth-redirect.googleusercontent.com/..., or loopback http://127.0.0.1 / http://localhost' });
+      return send(res, 400, { error: 'invalid_redirect_uri', error_description: 'redirect_uris must be https://gemini.google.com/..., https://oauth-redirect.googleusercontent.com/..., or loopback http://127.0.0.1 / http://localhost (other *.google.com hosts are not allowed)' });
     }
     const nowReg = Date.now();
     while (registerTimes.length && nowReg - registerTimes[0] > 10 * 60 * 1000) registerTimes.shift();
@@ -1859,7 +1923,9 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && p === '/approve') {
-    const form = Object.fromEntries(new URLSearchParams(await readBody()));
+    const rb = await readBodySafe(64 * 1024);
+    if (!rb.ok) return;
+    const form = Object.fromEntries(new URLSearchParams(rb.text));
     const stateRaw = form.state_raw ?? '';
     if (!form.redirect_uri || !form.code_challenge || !form.client_id) return send(res, 400, { error: 'invalid_request' });
     if (!clientSecretOf(form.client_id)) return send(res, 400, { error: 'invalid_client', error_description: 'unknown client_id' });
@@ -1890,7 +1956,9 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && (p === '/token' || p === '/oauth/token')) {
-    const form = Object.fromEntries(new URLSearchParams(await readBody()));
+    const rb = await readBodySafe(64 * 1024);
+    if (!rb.ok) return;
+    const form = Object.fromEntries(new URLSearchParams(rb.text));
     let clientId = form.client_id;
     let clientSecret = form.client_secret;
     const auth = req.headers['authorization'] || '';
@@ -1906,19 +1974,22 @@ const server = http.createServer(async (req, res) => {
     if (form.grant_type === 'refresh_token') {
       const rec = tokens.get(form.refresh_token);
       if (!rec || rec.kind !== 'refresh') { log('refresh reject'); return send(res, 400, { error: 'invalid_grant' }); }
+      if ((rec.expires || 0) < Date.now()) { tokens.delete(form.refresh_token); log('refresh reject: expired'); return send(res, 400, { error: 'invalid_grant' }); }
       if (!rec.clientId) { log('refresh reject: legacy token'); return send(res, 400, { error: 'invalid_grant' }); }
       if (rec.legacy) {
         if (!secretEquals(clientSecret, CLIENT_SECRET)) { log('refresh reject: bad secret (legacy)'); return send(res, 401, { error: 'invalid_client' }); }
-        const t = issueToken(clientId || rec.clientId);
-        log('refresh issued (legacy)');
+        tokens.delete(form.refresh_token);
+        const t = issueToken(rec.clientId);
+        log('refresh issued (legacy, rotated)');
         return send(res, 200, { access_token: t.access, token_type: 'Bearer', expires_in: 86400, refresh_token: t.refresh, scope: 'mcp' });
       }
       if (!verifyClient(rec.clientId, clientSecret) || (clientId && clientId !== rec.clientId)) {
         log('refresh reject: bad client');
         return send(res, 401, { error: 'invalid_client' });
       }
+      tokens.delete(form.refresh_token);
       const t = issueToken(rec.clientId);
-      log('refresh issued');
+      log('refresh issued (rotated)');
       return send(res, 200, { access_token: t.access, token_type: 'Bearer', expires_in: 86400, refresh_token: t.refresh, scope: 'mcp' });
     }
     log('token request', { client: String(clientId || '(none)').slice(0, 26), hasSecret: !!clientSecret, hasVerifier: !!form.code_verifier, hasCode: !!form.code });
@@ -1946,8 +2017,10 @@ const server = http.createServer(async (req, res) => {
       });
     }
     if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }); return res.end('use POST'); }
+    const rb = await readBodySafe(32 * 1024 * 1024);
+    if (!rb.ok) return;
     let body;
-    try { body = JSON.parse(await readBody()); } catch {
+    try { body = JSON.parse(rb.text); } catch {
       return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } });
     }
     if (body && body.id === undefined) { res.writeHead(202); return res.end(); }
@@ -1974,12 +2047,14 @@ const server = http.createServer(async (req, res) => {
     const qTicket = url.searchParams.get('ticket') || '';
     const cMatch = String(req.headers.cookie || '').match(/(?:^|;\s*)gsc_t=([^;]+)/);
     const cTok = cMatch ? decodeURIComponent(cMatch[1]) : '';
-    const authedByTicket = !!qTicket && validTicket(qTicket);
-    const authedByCookie = !!cTok && validTicket(cTok);
-    if (!authedByTicket && !authedByCookie) {
+    const qRec = qTicket ? ticketRecord(qTicket) : null;
+    const cRec = (!qRec && cTok) ? ticketRecord(cTok) : null;
+    const tRec = qRec || cRec;
+    if (!tRec) {
       res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });
       return res.end('unauthorized');
     }
+    const authedByTicket = !!qRec;
     try {
       let rel = decodeURIComponent(p.slice('/preview/'.length));
       if (!rel || rel.endsWith('/')) rel += 'index.html';
@@ -1992,6 +2067,16 @@ const server = http.createServer(async (req, res) => {
       if (!st || !st.isFile()) {
         res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
         return res.end('not found');
+      }
+      const previewRoot = tRec.binding && typeof tRec.binding.root === 'string' ? tRec.binding.root : null;
+      if (previewRoot === null) {
+        res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+        return res.end('preview ticket required');
+      }
+      const servedRel = path.relative(WORKSPACE, abs).split(path.sep).join('/');
+      if (previewRoot !== '' && servedRel !== previewRoot && !servedRel.startsWith(previewRoot + '/')) {
+        res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+        return res.end('forbidden');
       }
       const ext = extOf(path.basename(abs));
       const cleanExt = String(ext || '').replace(/^\./, '').toLowerCase();
@@ -2011,15 +2096,32 @@ const server = http.createServer(async (req, res) => {
 
   if (p === '/api/health') {
     sidecarCors(res);
-    return send(res, 200, { ok: true, name: 'GemSideMCP', version: '1.0.0', port: PORT, workspace: WORKSPACE, panel_clients: panelSubs.size });
+    return send(res, 200, { ok: true, name: 'GemSideMCP', version: '1.0.0', port: SIDECAR_PORT });
   }
   if (p.startsWith('/api/')) {
     if (req.method === 'OPTIONS') { sidecarCors(res); res.writeHead(204); return res.end(); }
     if (!sidecarAuth(req, url, p)) { sidecarCors(res); return send(res, 401, { error: 'unauthorized' }); }
     try {
       if (p === '/api/ticket') {
+        let binding = null;
+        const pv = url.searchParams.get('preview') || '';
+        if (pv) {
+          const abs = insideWorkspace(pv);
+          const st = await fsp.stat(abs).catch(() => null);
+          if (!st || !st.isFile()) throw new Error('预览文件不存在：' + pv);
+          const relDir = path.relative(WORKSPACE, path.dirname(abs)).split(path.sep).join('/');
+          binding = { root: relDir || '' };
+        }
         sidecarCors(res);
-        return send(res, 200, { ok: true, ticket: issueTicket(), expires_in: 600 });
+        return send(res, 200, { ok: true, ticket: issueTicket(binding), expires_in: 600 });
+      }
+      if (p === '/api/tokens/revoke' && req.method === 'POST') {
+        const revoked = tokens.size;
+        tokens.clear();
+        codes.clear();
+        saveTokens();
+        sidecarCors(res);
+        return send(res, 200, { ok: true, revoked });
       }
       if (p === '/api/workspace') {
         if (req.method === 'POST') {
@@ -2251,7 +2353,7 @@ const server = http.createServer(async (req, res) => {
         });
       }
       if (p === '/api/raw') {
-        return sidecarServeRaw(req, res, url.searchParams.get('path') || '');
+        return await sidecarServeRaw(req, res, url.searchParams.get('path') || '');
       }
       if (p === '/api/open' || p === '/api/reveal') {
         const target = insideWorkspace(url.searchParams.get('path') || '');
@@ -2264,6 +2366,9 @@ const server = http.createServer(async (req, res) => {
       }
     } catch (e) {
       sidecarCors(res);
+      if (e && (e.code === 'BODY_TOO_LARGE' || e.statusCode === 413)) {
+        return send(res, 413, { ok: false, error: '请求体过大' });
+      }
       return send(res, 400, { ok: false, error: String(e.message || e) });
     }
     sidecarCors(res);
@@ -2273,16 +2378,35 @@ const server = http.createServer(async (req, res) => {
 
   res.writeHead(404, { 'content-type': 'text/plain' });
   res.end('not found');
-});
+};
 
 startFsWatch();
+
+function makeServer(role) {
+  return http.createServer((req, res) => {
+    req.__gscRole = role;
+    baseHandler(req, res).catch((e) => {
+      try {
+        if (!res.headersSent) send(res, 500, { error: String(e?.message || e) });
+        else res.end();
+      } catch {}
+    });
+  });
+}
+const server = makeServer('mcp');
+const sidecarServer = makeServer('sidecar');
 
 server.listen(PORT, HOST, () => {
   console.log('');
   console.log('  MCP 端点   ' + PUBLIC_URL + '/mcp');
+  console.log('  侧栏接口   http://127.0.0.1:' + SIDECAR_PORT + '/api');
   console.log('  客户端 ID  ' + CLIENT_ID);
   console.log('  客户端密钥 ' + CLIENT_SECRET);
   console.log('  工作区     ' + WORKSPACE);
   console.log('  工具       ' + TOOLS.map((t) => t.name).join(', '));
   console.log('');
+});
+sidecarServer.on('error', (e) => console.error('Sidecar listener error:', e.message));
+sidecarServer.listen(SIDECAR_PORT, '127.0.0.1', () => {
+  console.log('  Sidecar (local only) http://127.0.0.1:' + SIDECAR_PORT + '/api');
 });

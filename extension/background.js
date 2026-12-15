@@ -2,10 +2,11 @@
 async function getBridgeCfg() {
   try {
     const s = await chrome.storage.local.get(['gscApiBase', 'gscToken']);
-    const base = String(s.gscApiBase || 'http://127.0.0.1:8768').replace(/\/$/, '');
+    let base = String(s.gscApiBase || 'http://127.0.0.1:8769').replace(/\/$/, '');
+    if (base === 'http://127.0.0.1:8768') base = 'http://127.0.0.1:8769';
     return { api: base + '/api', token: String(s.gscToken || '').trim() };
   } catch {
-    return { api: 'http://127.0.0.1:8768/api', token: '' };
+    return { api: 'http://127.0.0.1:8769/api', token: '' };
   }
 }
 

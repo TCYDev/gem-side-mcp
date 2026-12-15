@@ -72,7 +72,7 @@ const installHints = {
 
 async function bridgeAlive() {
   try {
-    const r = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(3000) });
+    const r = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(3000) });
     return r.ok;
   } catch { return false; }
 }
@@ -83,7 +83,7 @@ function showNextSteps(publicUrl) {
 Next steps:
   1. Restart the bridge so it picks up the new MCP_PUBLIC_URL (if it was already running):
        node server/server.mjs
-  2. Verify:  ${publicUrl.replace(/\/$/, '')}/api/health
+  2. Verify:  ${publicUrl.replace(/\/$/, '')}/health
   3. In Gemini Web → custom Remote MCP server → add:
        ${mcp}
      (OAuth; on the consent page enter the Approval PIN from setup.mjs / data/auth_pin.txt)

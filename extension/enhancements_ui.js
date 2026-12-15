@@ -1048,7 +1048,7 @@
     const encPath = it.path.split('/').map(encodeURIComponent).join('/');
     let prevUrl;
     try {
-      const ticket = await fetchSidecarTicket();
+      const ticket = await fetchSidecarTicket(it.path);
       prevUrl = `${API.replace(/\/api\/?$/, '')}/preview/${encPath}?ticket=${encodeURIComponent(ticket)}`;
     } catch (err) {
       return msg('预览失败：' + err.message);

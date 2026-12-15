@@ -10,7 +10,7 @@
 
 GemSideMCP runs a local MCP server on your machine and exposes an OAuth 2.1 (PKCE) endpoint through your own HTTPS tunnel:
 
-- **Authentication**: Access to `/mcp` is protected by OAuth 2.1 + PKCE; local Side Panel control APIs require the generated Sidecar Token stored in `data/`.
+- **Authentication**: Access to `/mcp` is protected by OAuth 2.1 + PKCE; local Side Panel control APIs require the generated Sidecar Token stored in `data/`. Sidecar APIs, `/preview` and `/sidecar.user.js` are served on a separate local-only port (default 8769); the public port serves only `/mcp` and OAuth endpoints.
 - **Workspace Sandbox**: File operations and commands are confined to the configured workspace directory unless explicitly elevated via the 3-level permission switch.
 - **High-Risk Approval Gate**: Destructive or out-of-workspace operations require explicit confirmation in the Side Panel.
 - **Extension Scope**: `extension/manifest.json` restricts `host_permissions` to `https://gemini.google.com/*`, `http://127.0.0.1/*`, and `http://localhost/*`.
@@ -35,10 +35,10 @@ We will acknowledge receipt within 72 hours and work with you to verify and rele
 The OAuth and approval flows were hardened after an independent audit:
 
 - **OAuth consent requires a local Approval PIN** (`data/auth_pin.txt`); approval attempts are rate-limited (10 failures / 10 minutes).
-- **Dynamic client registration** now issues a per-client secret, stores registered `redirect_uris`, requires redirect URIs to be Gemini/Google HTTPS hosts (`gemini.google.com`, `*.google.com`, `oauth-redirect.googleusercontent.com`) or loopback, and is rate-limited.
+- **Dynamic client registration** now issues a per-client secret, stores registered `redirect_uris`, requires redirect URIs to be Gemini/Google HTTPS hosts (`gemini.google.com`, `oauth-redirect.googleusercontent.com`) or loopback, and is rate-limited.
 - **Authorization** validates the client, the redirect URI (registered allowlist) and PKCE (S256). Authorization codes are single-use, bound to client + redirect, and expire in 10 minutes.
-- **Token endpoint** requires client authentication for both `authorization_code` and `refresh_token` grants; legacy refresh tokens are migrated to the pre-registered client.
-- **Sidecar auth** moved out of URLs: `x-gsc-token` / `Authorization: Bearer` header comparison is constant-time; SSE and inline preview iframes use 10-minute tickets. Debug dumps (`last-authorize.json`, `last-approve-url.txt`) were removed.
+- **Token endpoint** requires client authentication for both `authorization_code` and `refresh_token` grants; legacy refresh tokens are migrated to the pre-registered client. Refresh tokens are rotated on use, expired tokens are pruned, and `/api/tokens/revoke` (also a Side Panel button) revokes all OAuth grants.
+- **Sidecar auth** moved out of URLs: `x-gsc-token` / `Authorization: Bearer` header comparison is constant-time; SSE and inline preview iframes use 10-minute tickets. Tickets are accepted only by `/api/events` (SSE) and `/preview` (bound to the previewed file's directory); workspace HTML preview iframes are sandboxed without same-origin access. Debug dumps (`last-authorize.json`, `last-approve-url.txt`) were removed.
 - **Approval gate**: the card shows the full command (no truncation); one-time grants are fingerprinted from the full tool arguments; commands over 2000 characters require an explicit confirmation; commands over 20000 characters are rejected.
 - Fresh installs default to **Read-only** permission.
 

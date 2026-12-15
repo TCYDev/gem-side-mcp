@@ -40,7 +40,7 @@ GemSideMCP combines a zero-dependency Node.js Remote MCP server (Streamable HTTP
 1. `node setup.mjs` — generates the Sidecar Token, OAuth Client ID / Secret and OAuth Approval PIN in `data/`.
 2. Expose port 8768 over HTTPS (e.g., `tailscale funnel 8768` or `cloudflared tunnel --url http://127.0.0.1:8768`).
 3. `node server/server.mjs`
-4. Load `extension/` as an unpacked Chrome extension; open the GemSideMCP Side Panel on `gemini.google.com` and paste the Sidecar Token.
+4. Load `extension/` as an unpacked Chrome extension; open the GemSideMCP Side Panel on `gemini.google.com`, set Sidecar API URL to `http://127.0.0.1:8769` (local-only) and paste the Sidecar Token.
 5. Add `<YOUR_HTTPS_URL>/mcp` as a custom Remote MCP server in Gemini Web (OAuth); enter the OAuth Approval PIN on the consent page.
 
 ## Keywords

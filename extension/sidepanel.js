@@ -1,10 +1,11 @@
 // 侧栏：文件浏览 + 预览 + 资源管理器定位 + 额度（每分钟拉数据、每 10 秒更新倒计时）
-let API = 'http://127.0.0.1:8768/api';
+let API = 'http://127.0.0.1:8769/api';
 let TOKEN = '';
 
 const authHeaders = (extra) => Object.assign({ 'x-gsc-token': TOKEN }, extra || {});
-async function fetchSidecarTicket() {
-  const r = await fetch(`${API}/ticket`, { headers: { 'x-gsc-token': TOKEN } });
+async function fetchSidecarTicket(previewPath) {
+  const q = previewPath ? ('?preview=' + encodeURIComponent(previewPath)) : '';
+  const r = await fetch(`${API}/ticket${q}`, { headers: { 'x-gsc-token': TOKEN } });
   if (!r.ok) throw new Error('ticket HTTP ' + r.status);
   return (await r.json()).ticket;
 }
@@ -1138,7 +1139,7 @@ window.__gscShowPath = showPath;
       cat_content: '内容', btn_copy_reply: '复制回复', btn_save_img: '保存新图', btn_copy_code: '复制代码',
       cat_tools: '协作', btn_call_mcp: '调用 MCP', btn_retry_at: '补 @ 重发', btn_open_dir: '打开目录',
       tab_tools: '工具', tab_running: '运行中', tab_artifacts: '交付', tab_changes: '变更', tab_goals: '目标',
-      ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', cfg_url: '本地桥地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_close: '取消',
+      ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '取消',
     },
     en: {
       ws_switch: 'Switch', ws_ph: 'Workspace path, e.g. D:\\Projects\\my-app',
@@ -1148,7 +1149,7 @@ window.__gscShowPath = showPath;
       cat_content: 'Data', btn_copy_reply: 'Copy Reply', btn_save_img: 'Save Img', btn_copy_code: 'Copy Code',
       cat_tools: 'MCP', btn_call_mcp: 'Call MCP', btn_retry_at: 'Retry @', btn_open_dir: 'Open Dir',
       tab_tools: 'Tools', tab_running: 'Active', tab_artifacts: 'Outputs', tab_changes: 'Diffs', tab_goals: 'Goals',
-      ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', cfg_url: 'Local Bridge URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_close: 'Close',
+      ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
     },
   };
 
@@ -1192,6 +1193,7 @@ window.__gscShowPath = showPath;
   const cfgMention = document.getElementById('cfgMention');
   const cfgSave = document.getElementById('cfgSave');
   const cfgClose = document.getElementById('cfgClose');
+  const cfgRevoke = document.getElementById('cfgRevoke');
 
   function openCfg() {
     if (!cfgCard) return;
@@ -1204,9 +1206,23 @@ window.__gscShowPath = showPath;
   if (cfgToggle) cfgToggle.onclick = () => cfgCard?.classList.toggle('on') ? openCfg() : null;
   if (cfgClose) cfgClose.onclick = () => cfgCard?.classList.remove('on');
 
+  if (cfgRevoke) {
+    cfgRevoke.onclick = async () => {
+      if (!confirm(L('撤销后 Gemini 需要重新授权才能继续调用工具。确定撤销全部 OAuth access/refresh token？', 'This revokes all OAuth access and refresh tokens; Gemini must re-authorize to use tools. Continue?'))) return;
+      try {
+        const r = await fetch(API + '/tokens/revoke', { method: 'POST', headers: authHeaders() });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const jj = await r.json().catch(() => ({}));
+        msg(L('已撤销全部 OAuth 授权（' + (jj.revoked || 0) + ' 条令牌）；请在 Gemini 里重新连接', 'Revoked all OAuth tokens (' + (jj.revoked || 0) + '); reconnect in Gemini'));
+      } catch (e) {
+        msg(L('撤销失败：', 'Revoke failed: ') + (e.message || e));
+      }
+    };
+  }
+
   if (cfgSave) {
     cfgSave.onclick = async () => {
-      const base = (cfgUrl?.value || 'http://127.0.0.1:8768').trim().replace(/\/$/, '');
+      const base = (cfgUrl?.value || 'http://127.0.0.1:8769').trim().replace(/\/$/, '');
       const tok = (cfgToken?.value || '').trim();
       const men = (cfgMention?.value || '@GemSideMCP').trim() || '@GemSideMCP';
       if (!tok) { msg(L('请先填写 Sidecar Token', 'Please enter Sidecar Token')); return; }
@@ -1227,7 +1243,11 @@ window.__gscShowPath = showPath;
   }
 
   chrome.storage.local.get(['gscApiBase', 'gscToken', 'gscMention']).then((s) => {
-    const base = String(s.gscApiBase || 'http://127.0.0.1:8768').replace(/\/$/, '');
+    let base = String(s.gscApiBase || 'http://127.0.0.1:8769').replace(/\/$/, '');
+    if (base === 'http://127.0.0.1:8768') {
+      base = 'http://127.0.0.1:8769';
+      try { chrome.storage.local.set({ gscApiBase: base }, () => {}); } catch (e) {}
+    }
     API = base + '/api';
     TOKEN = String(s.gscToken || '').trim();
     MCP_MENTION = String(s.gscMention || '@GemSideMCP').trim() || '@GemSideMCP';

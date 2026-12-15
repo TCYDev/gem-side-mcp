@@ -20,7 +20,7 @@ Gemini Web connects to the server through its native custom Remote MCP connector
 
 - Node.js >= 20
 - Chrome (Manifest V3, side panel)
-- A public HTTPS tunnel forwarding to the local port (default 8768)
+- A public HTTPS tunnel forwarding to the local MCP port (default 8768); the sidecar API listens on a separate local-only port (default 8769)
 - Optional: Python 3 with `pillow` and `pypdfium2` (`requirements-optional.txt`) for PDF contact sheets via `preview_grid`
 
 ## Installation
@@ -36,7 +36,7 @@ node server/server.mjs
 
 Then:
 1. Open `chrome://extensions` → Developer mode → Load unpacked → select `extension/`.
-2. Open `https://gemini.google.com`, open the GemSideMCP Side Panel, paste the Sidecar Token.
+2. Open `https://gemini.google.com`, open the GemSideMCP Side Panel, set Sidecar API URL to `http://127.0.0.1:8769` (or `sidecar_url` from setup; default is MCP port + 1) and paste the Sidecar Token.
 3. In Gemini Web: add custom Remote MCP server `<PUBLIC_URL>/mcp` with OAuth; on the consent page enter the OAuth Approval PIN.
 
 ### Setup outputs (JSON mode)
@@ -44,11 +44,11 @@ Then:
 - `token` — Sidecar Token (also `data/sidecar_token.txt`)
 - `oauth_client_id`, `oauth_client_secret`
 - `oauth_approval_pin` — required on the OAuth consent page (`data/auth_pin.txt`)
-- `mcp_url`, `health_url`, `extension_dir`, `workspace`, `port`, `mention`
+- `mcp_url`, `health_url`, `sidecar_url`, `sidecar_port`, `sidecar_health_url`, `extension_dir`, `workspace`, `port`, `mention`
 
 ### Environment variables
 
-- `MCP_HOST` (default 127.0.0.1), `MCP_PORT` (default 8768)
+- `MCP_HOST` (default 127.0.0.1), `MCP_PORT` (default 8768), `MCP_SIDECAR_PORT` (default MCP_PORT + 1, bound to 127.0.0.1 only)
 - `MCP_PUBLIC_URL` (https URL used in OAuth metadata)
 - `MCP_WORKSPACE` (workspace root; also `data/workspace.txt`)
 - `MCP_DATA_DIR` (default `<repo>/data`)
@@ -59,11 +59,11 @@ Then:
 ## OAuth / security model
 
 - Authorization code + PKCE (S256 required).
-- `/register` (dynamic client registration): per-client secret; `redirect_uris` required and restricted to `https://gemini.google.com` / `*.google.com` / `https://oauth-redirect.googleusercontent.com` or loopback (`http://127.0.0.1`, `http://localhost`, `[::1]`); 20 registrations / 10 min; up to 200 clients stored.
+- `/register` (dynamic client registration): per-client secret; `redirect_uris` required and restricted to `https://gemini.google.com` / `https://oauth-redirect.googleusercontent.com` or loopback (`http://127.0.0.1`, `http://localhost`, `[::1]`); 20 registrations / 10 min; up to 200 clients stored.
 - `/authorize` and `/approve`: validate client id, redirect URI (registered for DCR clients / allowlist for the pre-registered client), PKCE method.
 - `/approve` requires the **local OAuth Approval PIN** (`data/auth_pin.txt`); 10 failures / 10 min → 429.
 - `/token`: requires client authentication for both authorization_code and refresh_token grants; codes are single-use, bound to client + redirect, 10-minute lifetime.
-- Sidecar API auth: `x-gsc-token` header or `Authorization: Bearer <Sidecar Token>`. Long-lived token is not accepted in URL query. SSE (`/api/events`) and inline preview iframes use short-lived (10 min) tickets issued by `/api/ticket`.
+- Sidecar API auth: `x-gsc-token` header or `Authorization: Bearer <Sidecar Token>`. Long-lived token is not accepted in URL query. SSE (`/api/events`) and inline preview iframes use short-lived (10 min) tickets (preview tickets are path-bound to the previewed file's directory and iframes are sandboxed without same-origin); sidecar APIs are bound to a local-only sidecar port (default 8769), not the tunnel port issued by `/api/ticket`.
 - Debug dumps were removed; `data/` is gitignored.
 
 ### Permission modes (Side Panel)
@@ -140,7 +140,7 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 
 - Workspace switch bar (path + Switch) changes the active workspace immediately (persisted in data/workspace.txt); file tree resets, watcher follows; recent workspaces are remembered as input suggestions.
 - File browser: breadcrumb navigation, filter box for 6+ items, per-row send (images/PDF/video) and cite (insert relative path) buttons.
-- Connection card: bridge URL, Sidecar Token, MCP mention prefix + Test & Save (validates against /api/permission, stores in chrome.storage.local, reloads panel); custom ports supported.
+- Connection card: sidecar API URL (default http://127.0.0.1:8769), Sidecar Token, MCP mention prefix + Test & Save / Revoke all grants; sidecar APIs bind to a local-only port, the tunnel port serves only MCP + OAuth.
 - Preview toolbar: Back, Locate (reveal in file manager), Open (OS default app); Escape closes preview/web bar. Direct OS commands: explorer /select, cmd start, open -R, xdg-open.
 - Web bar: URL + Go (localhost/127.0.0.1 only), Refresh, open in new browser tab, Page/Source toggle for workspace HTML (source up to 30k chars), Insert URL into chat.
 - Bottom dock: drag splitter to resize (height remembered), collapse button; Tools rows expand to full args/result; Active Jobs rows tail log live (1.5 s) + Kill; recent jobs show done/failed badges (hover for tail); Changes: Diff view with line numbers, Undo, reverted badge, Live File Watcher rows preview on click; Outputs preview on click; Goals Done button.

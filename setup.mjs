@@ -64,6 +64,7 @@ async function main() {
     publicUrl = publicUrl || `http://127.0.0.1:${port}`;
   }
 
+  let sidecarPort = Number(args['sidecar-port'] || 0) || (port + 1);
   workspace = path.resolve(String(workspace).replace(/^~(?=$|[\\/])/, os.homedir()));
   fs.mkdirSync(workspace, { recursive: true });
   publicUrl = publicUrl.replace(/\/$/, '');
@@ -76,6 +77,7 @@ async function main() {
 
   const envContent = [
     `MCP_PORT=${port}`,
+    `MCP_SIDECAR_PORT=${sidecarPort}`,
     `MCP_PUBLIC_URL=${publicUrl}`,
     `MCP_WORKSPACE=${workspace}`,
     `MCP_MENTION=${mention}`,
@@ -87,8 +89,10 @@ async function main() {
     workspace,
     port,
     mcp_url: `${publicUrl}/mcp`,
-    health_url: `http://127.0.0.1:${port}/api/health`,
-    sidecar_url: `http://127.0.0.1:${port}`,
+    health_url: `http://127.0.0.1:${port}/health`,
+    sidecar_url: `http://127.0.0.1:${sidecarPort}`,
+    sidecar_port: sidecarPort,
+    sidecar_health_url: `http://127.0.0.1:${sidecarPort}/api/health`,
     token: sidecarToken,
     oauth_client_id: clientId,
     oauth_client_secret: clientSecret,
@@ -105,6 +109,7 @@ async function main() {
   console.log('\nSetup complete!\n');
   console.log('  MCP URL:       ', result.mcp_url);
   console.log('  Health URL:    ', result.health_url);
+  console.log('  Sidecar URL:   ', result.sidecar_url);
   console.log('  Sidecar Token: ', result.token);
   console.log('  OAuth Client ID:     ', result.oauth_client_id);
   console.log('  OAuth Client Secret: ', result.oauth_client_secret);
@@ -113,7 +118,7 @@ async function main() {
   console.log('\nNext 3 steps:');
   console.log('  1. Start server: node server/server.mjs');
   console.log('  2. Open chrome://extensions -> Enable Developer Mode -> Load unpacked -> select extension/');
-  console.log('  3. Open GemSideMCP side panel, paste the Sidecar Token above, and add MCP URL in Gemini.');
+  console.log('  3. Open GemSideMCP side panel, set the sidecar URL to ' + result.sidecar_url + ', paste the Sidecar Token above, and add the MCP URL in Gemini.');
 
   if (!args.nonInteractive && process.platform === 'win32') {
     try { spawn('explorer.exe', [EXT_DIR], { detached: true, stdio: 'ignore' }).unref(); } catch {}

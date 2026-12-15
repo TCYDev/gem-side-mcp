@@ -23,7 +23,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 > **Install with your AI assistant (copy & paste to Claude Code / Cursor / Codex):**
 >
 > ```text
-> Clone this repo, read INSTALL_BY_AI.md, detect my Node.js and Tailscale/Cloudflare tunnel environment, run setup.mjs in non-interactive mode, start and verify /api/health, then give me the final 3 manual clicks.
+> Clone this repo, read INSTALL_BY_AI.md, detect my Node.js and Tailscale/Cloudflare tunnel environment, run setup.mjs in non-interactive mode, start and verify the health endpoint, then give me the final 3 manual clicks.
 > ```
 
 > 🤖 **For AI agents**: machine-readable summary at [llms.txt](llms.txt) · non-interactive install steps at [INSTALL_BY_AI.md](INSTALL_BY_AI.md).
@@ -89,14 +89,14 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 **Panel UX & configuration details**
 - **Workspace switch bar**: type a folder path and click Switch — the bridge switches its active workspace immediately (persisted to `data/workspace.txt`), the file tree resets to the new root and the file watcher follows. Recent workspaces are remembered as input suggestions.
 - **File browser**: breadcrumb navigation, a filter box when a folder has 6+ items, and per-row buttons to send the file (images / PDF / video) or cite its relative path into the chat.
-- **Connection card**: bridge URL, Sidecar Token and MCP mention prefix, with **Test & Save** (probes `/api/permission` with the token, stores in `chrome.storage.local`, reloads the panel) — works with any local port.
+- **Connection card**: sidecar API URL (default `http://127.0.0.1:8769`), Sidecar Token and MCP mention prefix, with **Test & Save** (probes `/api/permission` with the token, stores in `chrome.storage.local`, reloads the panel) and **Revoke all grants** (OAuth access/refresh tokens). The sidecar API is served on a local-only port (default 8769); the tunnel exposes only MCP + OAuth.
 - **Preview toolbar**: Back, **Locate** (reveal in the file manager) and **Open** (OS default app) — direct OS commands (`explorer /select`, `cmd start`, `open -R`, `xdg-open`), no helper process. Escape closes the preview / web bar.
 - **Web bar**: URL field + Go (`localhost` / `127.0.0.1` only), Refresh, ↗ open in a new browser tab, Page/Source toggle for workspace HTML (source view up to 30k chars), and Insert URL into the chat.
 - **Bottom dock**: drag the splitter to resize (height remembered), ⌄ to collapse. **Tools** rows click to expand full args/result; **Active Jobs** rows click to tail the log live (1.5 s) and have a Kill button; recent background jobs show done/failed badges (hover for output tail); **Changes** — Diff opens a line-numbered diff view, Undo reverts, reverted rows are marked, and Live File Watcher rows open previews on click; **Outputs** rows preview on click; **Goals** have a Done button.
 - **Header**: MCP online/offline pill, EN/中文 toggle, light/dark toggle (first run follows the system preference, then remembers), quota update time and ↻ refresh.
 - **Path tokens**: hovering shows a hint (click = panel preview, Ctrl = locate, Alt = open). If the side panel is closed, clicking a path opens it automatically and then shows the file.
 - **Save Img**: the 3×3 deck button downloads the latest generated image via the browser (Downloads folder); the MCP tool `harvest_gemini_images` writes images into the workspace instead.
-- **Tool caveats**: `capture_screenshot` desktop mode is Windows-only (PowerShell, DPI-aware primary screen); `mode="tab"` requires the side panel open. `open_file` / Locate / Open call OS commands directly — no extra helper needed.
+- **Tool caveats**: `capture_screenshot` desktop mode is Windows-only (PowerShell, DPI-aware primary screen); `mode="tab"` requires the side panel open. `open_file` / Open only allow document/media extensions (PDF, images, Office, text, common audio/video); executables and scripts are rejected — use `run_cmd` for those. Locate and folder opens are unrestricted. Workspace HTML previews run in a sandboxed iframe without same-origin access; localhost dev-server previews stay unsandboxed.
 
 ### 6. Goals, Reminders & Auto-Wake
 
@@ -126,7 +126,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 ### Step 1 — Setup & Start Local Bridge
 1. Require **Node.js >= 20** (optional: `pip install -r requirements-optional.txt` for PDF grids via `preview_grid`).
-2. Expose port `8768` over HTTPS (default `8768`; customizable via `node setup.mjs --port <PORT>` — the extension permits any local port). **One-click helper** (auto-detects Tailscale / cloudflared, starts the tunnel and writes `MCP_PUBLIC_URL` into `.env`):
+2. Expose port `8768` over HTTPS (default `8768`; customizable via `node setup.mjs --port <PORT>` — the extension permits any local port). The Sidecar API is served on `127.0.0.1:8769` (MCP port + 1) and is **not** exposed by the tunnel. **One-click helper** (auto-detects Tailscale / cloudflared, starts the tunnel and writes `MCP_PUBLIC_URL` into `.env`):
    ```bash
    node scripts/tunnel.mjs
    ```
@@ -149,7 +149,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 2. Turn ON **Developer mode** (top-right).
 3. Click **Load unpacked** (top-left) and select the `extension/` folder in this repo.
 4. Pin **GemSideMCP** to your Chrome toolbar.
-5. Open `https://gemini.google.com`, open the **GemSideMCP** Side Panel, paste your **Sidecar Token** from `setup.mjs`, and click **Test & Save** until the header shows `● MCP Online`.
+5. Open `https://gemini.google.com`, open the **GemSideMCP** Side Panel, set the **Sidecar API URL** to the `sidecar_url` printed by `setup.mjs` (default `http://127.0.0.1:8769`; an old `http://127.0.0.1:8768` default is migrated automatically), paste your **Sidecar Token**, and click **Test & Save** until the header shows `● MCP Online`.
 
 ### Step 3 — Add Custom Remote MCP Server in Gemini Web
 1. On `https://gemini.google.com`, open **Settings / Extensions / MCP Connectors** and click **Add custom MCP server**.
@@ -162,10 +162,11 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 > **Security notes**
 > - OAuth consent requires the local Approval PIN; dynamic clients get their own secret, and `/token` verifies client credentials + PKCE. Keep `data/` private (it is gitignored).
-> - OAuth redirect URIs are restricted to Gemini/Google HTTPS hosts — `gemini.google.com`, `*.google.com`, and Google's OAuth relay `oauth-redirect.googleusercontent.com` — plus loopback (`http://127.0.0.1` / `http://localhost`); `/authorize` and `/approve` re-check the redirect against the client's registered allowlist.
+> - OAuth redirect URIs are restricted to Gemini/Google HTTPS hosts — `gemini.google.com` and Google's OAuth relay `oauth-redirect.googleusercontent.com` — plus loopback (`http://127.0.0.1` / `http://localhost`); `/authorize` and `/approve` re-check the redirect against the client's registered allowlist.
 > - Fresh installs start in **Read-only** mode. **Workspace (`write`)** allows file edits and `run_cmd`; **Full** additionally allows paths outside the workspace. `run_cmd` executes with your OS user privileges and is **not OS-sandboxed** — the high-risk approval card is a best-effort guard, not a sandbox. Only raise permissions when you trust the client.
 > - Your bridge is exposed through your own HTTPS tunnel; anyone who can reach it can call `/mcp` only with a valid OAuth token.
-> - The Sidecar Token is sent in an `x-gsc-token` request header; SSE and inline preview iframes use short-lived (10 min) tickets, so the long-lived token never appears in URLs.
+> - The Sidecar Token is sent in an `x-gsc-token` request header; SSE and inline preview iframes use short-lived (10 min) tickets, so the long-lived token never appears in URLs. Tickets are accepted only by `/api/events` and path-bound `/preview` URLs; preview iframes are sandboxed without same-origin access.
+> - Sidecar APIs, `/preview` and `/sidecar.user.js` are bound to a local-only port (`127.0.0.1:8769`); the public tunnel port serves only MCP + OAuth. OAuth refresh tokens rotate on use and can be revoked from the panel.
 
 ## FAQ
 
@@ -177,7 +178,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 **Which MCP clients work?** Any client that supports Streamable HTTP + OAuth 2.1 (Gemini Web custom MCP connectors, Claude Code, Cursor, …). The Side Panel UI is tailored for Gemini Web.
 
-**Is it safe to expose through a tunnel?** Defaults to Read-only; OAuth consent requires a local Approval PIN; dynamic clients get per-client secrets; redirect URIs are allowlisted; high-risk commands require side-panel approval with the full command shown. `run_cmd` runs with your OS privileges and is **not** an OS sandbox — only raise permissions for clients you trust.
+**Is it safe to expose through a tunnel?** Defaults to Read-only; OAuth consent requires a local Approval PIN; dynamic clients get per-client secrets; redirect URIs are allowlisted; high-risk commands require side-panel approval with the full command shown. `run_cmd` runs with your OS privileges and is **not** an OS sandbox — only raise permissions for clients you trust. Sidecar APIs are served on a local-only port (default 8769) and are not exposed by the tunnel.
 
 **What are the requirements?** Node.js >= 20, Chrome (Manifest V3), an HTTPS ingress for the local bridge (Tailscale Funnel, Cloudflare Tunnel, or your own Caddy/Nginx tunnel), and optionally Python + `requirements-optional.txt` for `preview_grid` PDF contact sheets.
 
@@ -248,14 +249,14 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 **侧栏细节与配置**
 - **工作区切换**：输入目录路径点「切换」立即切换桥的活动工作区（写入 `data/workspace.txt`），文件树回到新根目录，文件监听跟随；最近用过的工作区会记成输入建议。
 - **文件浏览**：面包屑导航；文件夹有 6 项以上出现筛选框；每行有「发送」按钮（图片 / PDF / 视频）和「引用路径」按钮（把相对路径插入对话）。
-- **连接设置卡片**：本地桥地址、Sidecar Token、MCP 唤醒前缀 + 「测试并保存」（用 token 探测 `/api/permission`，存入 `chrome.storage.local` 后重载面板）；支持自定义端口。
+- **连接设置卡片**：侧栏接口地址（默认 `http://127.0.0.1:8769`，仅本机；旧默认 8768 会自动迁移）、Sidecar Token、MCP 唤醒前缀 + 「测试并保存」/「撤销全部授权」；隧道端口只暴露 MCP + OAuth，不转发侧栏接口。
 - **预览工具栏**：返回、**定位**（资源管理器选中）、**打开**（系统默认程序）——直接用系统命令（Windows `explorer /select` / `cmd start`，macOS `open -R` / `open`，Linux `xdg-open`），不需要额外 helper；Esc 关闭预览 / 网页栏。
 - **网页栏（Web）**：URL 输入 + 访问（仅 `localhost` / `127.0.0.1`）、刷新、↗ 浏览器新标签打开、工作区 HTML 的「看源码 / 看网页」切换（源码最多 30k 字符）、「插网址」到对话。
 - **底部面板**：拖动分隔条调高（高度记忆）、⌄ 折叠；**工具** 行点击展开完整参数 / 返回；**运行中** 行点击实时看日志尾（1.5 秒刷新）+ 终止；最近后台任务显示完成 / 失败标签（悬停看输出尾）；**变更** —— Diff 打开带行号的对比视图，撤回后该行标记「已撤回」，实时文件监听行点击即可预览；**交付** 行点击预览；**目标** 卡片有「完成」按钮。
 - **顶栏**：MCP 在线 / 离线状态灯、中 / EN 切换、浅 / 深主题（首次跟随系统，之后记住选择）、额度更新时间与 ↻ 刷新。
 - **路径点击**：悬停有提示（点击 = 侧栏预览，Ctrl = 定位，Alt = 打开）；侧栏没开时点击路径会自动打开侧栏再定位到该文件。
 - **保存新图**：3×3 的「保存新图」通过浏览器下载最新生成图（进浏览器下载目录）；MCP 工具 `harvest_gemini_images` 则是把图存进工作区。
-- **工具注意**：`capture_screenshot` 的 desktop 模式仅 Windows（PowerShell，DPI 感知主屏全屏）；`mode="tab"` 需要侧栏打开。`open_file` / 定位 / 打开直接调系统命令，不需要额外 helper。
+- **工具注意**：`capture_screenshot` 的 desktop 模式仅 Windows（PowerShell，DPI 感知主屏全屏）；`mode="tab"` 需要侧栏打开。`open_file` / 「打开」只允许 PDF、图片、Office、纯文本与常见音视频，脚本/可执行文件会被拒绝（请用 `run_cmd`）；定位和打开文件夹不受限。工作区 HTML 预览在无 same-origin 沙箱中运行；localhost 开发服务器预览不受影响。
 
 ### 6. 目标、提醒与自动唤醒
 
@@ -276,17 +277,17 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 ### 快速上手（三步完成）
 1. **初始化并启动本地桥**
    - 安装 **Node.js >= 20**（如需大 PDF 按页拼图可选装 `pip install -r requirements-optional.txt`）；
-   - 暴露端口（默认 `8768`，可通过 `node setup.mjs --port <端口>` 自定义，扩展已允许任意本地端口）。一键脚本 `node scripts/tunnel.mjs` 会自动检测 Tailscale / cloudflared 并把公网地址写入 `.env`；详细步骤见 [TUNNEL.md](TUNNEL.md)（Tailscale Funnel（`tailscale funnel 8768`）/ Cloudflare Tunnel（`cloudflared tunnel --url http://127.0.0.1:8768`）等）；
+   - 暴露 **MCP 端口**（默认 `8768`，可通过 `node setup.mjs --port <端口>` 自定义）。侧栏接口走独立的本机端口 `127.0.0.1:8769`（MCP 端口 + 1），**不要随隧道暴露**。一键脚本 `node scripts/tunnel.mjs` 会自动检测 Tailscale / cloudflared 并把公网地址写入 `.env`；详细步骤见 [TUNNEL.md](TUNNEL.md)（Tailscale Funnel（`tailscale funnel 8768`）/ Cloudflare Tunnel（`cloudflared tunnel --url http://127.0.0.1:8768`）等）；
    - 运行 `node setup.mjs`（自动随机生成 Sidecar Token 与 OAuth Client ID / Secret，无需去任何平台申请），然后运行 `node server/server.mjs`（Windows 可双击 `scripts/windows/start-hidden.vbs` 无黑窗后台启动）。
 2. **Chrome 开启开发者模式并安装扩展**
    - 打开 `chrome://extensions` → 开启右上角 **「开发者模式」** → 点击左上角 **「加载已解压的扩展程序」** 选中 `extension/` 文件夹 → 将 **GemSideMCP** 固定到工具栏；
-   - 打开 `https://gemini.google.com`，点开右侧边栏，粘贴 `Sidecar Token` 点击 **「测试并保存」**，看到顶栏亮绿灯 `● MCP 在线` 即可。
+   - 打开 `https://gemini.google.com`，点开右侧边栏，填入侧栏接口地址（`setup.mjs` 输出的 `sidecar_url`，默认 `http://127.0.0.1:8769`；旧默认 8768 会自动迁移）并粘贴 `Sidecar Token`，点击 **「测试并保存」**，看到顶栏亮绿灯 `● MCP 在线` 即可。
 3. **在 Gemini 网页版添加自定义 Remote MCP**
    - 打开 `https://gemini.google.com` → 进入设置/工具里的 **添加自定义 MCP 服务器**；
    - 名称填 `GemSideMCP`，服务器地址填 `<公网HTTPS地址>/mcp`，认证选 **OAuth**（如要求填写 Client ID / Secret 直接粘贴 `setup.mjs` 生成的值）；
    - 保存后在跳转的本机授权页输入 **本机授权码**（`setup.mjs` 输出的 `oauth_approval_pin`，也存于 `data/auth_pin.txt`）再点 **允许**，回到对话输入 `@GemSideMCP 列出当前工作区文件` 验证连通即可。
 
-   > **安全说明**：OAuth 授权页必须输入本机授权码，别人即使知道你的公网地址也无法自助授权；动态注册客户端各自持有独立密钥，`/token` 会校验客户端凭据 + PKCE；回调地址只允许 Gemini/Google HTTPS（`gemini.google.com`、`*.google.com`、Google OAuth 回调 `oauth-redirect.googleusercontent.com`）或本机回环（127.0.0.1 / localhost），`/authorize` 与 `/approve` 会再次核对。全新安装默认 **只读** 权限；`run_cmd` 以当前系统用户身份执行、**没有 OS 沙箱**，高危审批只是模式匹配兜底，请在信任客户端时才调高权限。`data/` 已被 gitignore，请勿手动提交。
+   > **安全说明**：OAuth 授权页必须输入本机授权码，别人即使知道你的公网地址也无法自助授权；动态注册客户端各自持有独立密钥，`/token` 会校验客户端凭据 + PKCE；回调地址只允许 Gemini/Google HTTPS（`gemini.google.com` 与 Google OAuth 回调 `oauth-redirect.googleusercontent.com`）或本机回环（127.0.0.1 / localhost），`/authorize` 与 `/approve` 会再次核对。全新安装默认 **只读** 权限；`run_cmd` 以当前系统用户身份执行、**没有 OS 沙箱**，高危审批只是模式匹配兜底，请在信任客户端时才调高权限。`data/` 已被 gitignore，请勿手动提交。侧栏接口、`/preview`、`/sidecar.user.js` 只监听本机独立端口（默认 8769）；隧道端口只提供 MCP + OAuth。预授权 ticket 只用于 `/api/events` 与绑定目录的预览 iframe（iframe 无 same-origin 沙箱）。OAuth refresh token 使用时轮换，可在侧栏「撤销全部授权」。
 
 ### 常见问题（FAQ）
 
