@@ -25,9 +25,13 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 ## Preview
 
-![GemSideMCP Side Panel — Light & Dark themes](assets/preview-themes.png)
+![GemSideMCP Side Panel alongside the full Gemini Web interface](assets/preview-overview.png)
 
-![Checkpoints Diff / Undo and Live File Watcher](assets/preview-diffs.png)
+![GemSideMCP end-to-end workflow (animated)](assets/gemside-mcp-readme.gif)
+
+![Interactive gallery: pick assets, save the page, and auto-wake Gemini with the saved state](assets/preview-gallery-auto-wake.png)
+
+![Checkpoint diff showing a single-line change in red and green](assets/preview-checkpoint-diff.png)
 
 > **Install with your AI assistant (copy & paste to Claude Code / Cursor / Codex):**
 >
@@ -74,6 +78,9 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 **Chat → Side Panel**
 - **Push deliverables to the panel**: `show_in_panel` sends files, folders or a localhost URL straight into the Side Panel (images / PDF / video / text open immediately; Office shows Locate/Open). Rapid pushes become numbered chips you can switch between; reopening the panel replays the last push (within 3 minutes).
 - **Clickable path tokens**: local paths and filenames in Gemini's reply are clickable — click opens the item in the panel, Ctrl+click reveals it in the file manager, Alt+click opens it with the OS default app. Detection supports both the legacy `<user-query>` / `<model-response>` markup and Gemini's current `main.chat-app article` UI, plus open Shadow DOM fallback. Bare filenames are resolved in the current Side Panel folder first, then as a unique workspace subdirectory match; ambiguous names report candidates instead of guessing.
+
+  ![Clicking a path token opens the image in the Side Panel](assets/optional-path-preview.png)
+
 - **Panel state for the model**: the panel reports what you're viewing (directory / file / kind) to the bridge; `get_panel_state` lets Gemini read the current view, permission mode, active jobs and pending approvals.
 - **Zero-token harvest**: `harvest_gemini_images` saves generated images from the chat into the workspace (listed under **Outputs**); the **Save Img** deck button downloads the latest image through the browser instead.
 - **Live file watcher**: the **Changes** tab lists live filesystem events; Checkpoints with red/green diff and Undo are created by the file tools above.
