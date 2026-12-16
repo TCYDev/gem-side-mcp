@@ -15,11 +15,11 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 [English Overview](#what-it-can-do) · [Quick Start](#quick-start-step-by-step) · [中文完整介绍与使用指南](#中文完整介绍与使用指南) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases)
 
-> **Latest — v1.0.25 (December 2026)**
+> **Latest — v1.0.29 (December 2026)**
 >
-> - Path clicks work with Gemini's current plain-markup chat UI and open Shadow DOM variants: hover hint, click to preview in the Side Panel, Ctrl+click to locate, Alt+click to open.
-> - A bare filename in chat now resolves in the Side Panel's current folder first, then as an unambiguous recursive match inside the workspace; duplicate names return candidates instead of guessing.
-> - Content scripts force-reload and verify their version after an extension update, so an open Gemini tab does not retain stale path handlers.
+> - Approval decisions are single-submit and idempotent: Allow/Deny lock while a decision is in flight, and a double click can no longer replace the result with "approval not found or expired." Side Panel localization now covers approval banners, message-bar/server error details, tool logs, native confirmations, quota and local-preview labels, and server-generated wake text.
+> - Tool logs translate bridge notes, hints and errors without altering file paths or command output; nested bridge errors (paths, permissions, checkpoints, preview saves, approvals, goals) follow the selected language in Side Panel messages.
+> - The Preview section and bilingual website use the refreshed overview screenshot, end-to-end workflow GIF, gallery/auto-wake screenshot and checkpoint-diff screenshot.
 >
 > Full history: [CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases).
 
@@ -218,12 +218,12 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 **把日常 Chrome 里的官方网页版 Gemini（`gemini.google.com`）变成能读写本机文件、跑脚本、收发多模态素材、预览本地网页的桌面级 AI 工作台。**  
 无需逆向反代抠 Cookie、无需等官方桌面客户端、无需开启 `9222` 调试端口，纯 Node.js（≥ 20）零 npm 依赖。
 
-> 界面预览：见上方 [Preview](#preview)（浅色 / 深色主题与 Checkpoint Diff 面板）。
+> 界面预览：见上方 [Preview](#preview)（完整界面、操作流程 GIF、画廊保存/自动唤醒与 Checkpoint Diff）。
 >
-> **最近更新（v1.0.25，2026-12）：**
-> - 路径点击适配 Gemini 当前的无语义标签聊天 UI（`main.chat-app article`）及 open Shadow DOM 变体：悬停提示、点击侧栏预览、Ctrl 定位、Alt 打开。
-> - 对话里只出现文件名时，会先在侧栏当前目录解析，再在工作区内递归查找唯一匹配；遇到重名会列出候选，不猜测打开。
-> - 扩展更新后内容脚本会强制重载并校验版本，已打开的 Gemini 标签页不会残留旧路径处理器。
+> **最近更新（v1.0.29，2026-12）：**
+> - 审批操作改为单次提交并支持幂等：处理中按钮锁定，双击不会再出现“审批单不存在或已过期”并覆盖成功结果。侧栏中英文覆盖审批横幅、消息栏与服务端错误详情、工具日志、原生确认弹窗、配额与本地预览提示，以及服务端生成的唤醒文案。
+> - 工具日志会翻译桥返回的备注、提示和错误，同时保留路径与命令输出；路径、权限、Checkpoint、预览保存、审批与目标等嵌套服务端错误在侧栏消息中也会跟随语言。
+> - Preview 与中英文官网配图已更新为新版总览、完整流程 GIF、画廊/自动唤醒和 Checkpoint Diff 素材。
 >
 > 完整历史：[CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases)。
 
