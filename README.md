@@ -14,7 +14,7 @@
 
 GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable HTTP + OAuth 2.1 PKCE) with a **Chrome Manifest V3 Side Panel Extension**. Without leaving your everyday Chrome browser, Gemini can safely read/edit local files, run background scripts, inspect multimodal outputs, preview local web apps, and hand off long conversations automatically.
 
-[English Overview](#what-it-can-do) · [Quick Start](#quick-start-step-by-step) · [中文完整介绍与使用指南](#中文完整介绍与使用指南) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases)
+[English Overview](#what-it-can-do) · [Quick Start](#quick-start-step-by-step) · [Behind the Project](#behind-the-project) · [中文完整介绍与使用指南](#中文完整介绍与使用指南) · [项目背后的故事](#项目背后的故事) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases)
 
 > **Latest — v1.0.30 (December 2026)**
 >
@@ -211,6 +211,26 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 **What does "zero reverse proxy" mean?** It means GemSideMCP does not reverse-proxy Gemini's web API or scrape cookies — Gemini reaches the local bridge through its official MCP connector. Exposing the local bridge over HTTPS still needs a tunnel (Tailscale Funnel, Cloudflare Tunnel, Caddy/Nginx, …).
 
+## Behind the Project
+
+GemSideMCP began as a personal project. I wanted a more seamless way to use Gemini Web on Windows, make better use of my existing quota, and give Gemini the ability to work directly with my local environment.
+
+The entire project was developed in **four days, entirely through natural language**, in collaboration with several AI models.
+
+| Contributor | Responsibility |
+|---|---|
+| **Author** | Product direction, technical ideas, solution design, workflow decisions, and final validation |
+| **DeepSeek V4.1-1214** | Primary development and implementation |
+| **Claude Opus 5.5** | Security reviews and vulnerability analysis |
+| **Gemini 4 Neon** | Real-world functional testing and validation |
+| **OpenAI Codex** | Visual identity, demo production, and README presentation |
+
+Throughout development, I proposed ideas and implementation approaches, while the AI models helped translate them into working software. Each model contributed its own strengths to the process.
+
+Most core features were completed within the first two days. The remaining time was dedicated to refining user interactions, strengthening security boundaries, and improving reliability.
+
+Google may eventually bring similar native capabilities to Gemini on Windows. In the meantime, I built something that meets my own needs today and decided to share it with anyone who might find it useful.
+
 ---
 
 ## 中文完整介绍与使用指南
@@ -339,6 +359,26 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 - **支持哪些 MCP 客户端？** 任何支持 Streamable HTTP + OAuth 2.1 的客户端（Gemini Web 自定义连接器、Claude Code、Cursor 等），侧栏 UI 主要面向 Gemini Web。
 - **环境要求？** Node.js ≥ 20（Windows / macOS / Linux 均可）、Chrome（Manifest V3）、一个把 MCP 端口暴露成 HTTPS 的公网入口（Tailscale Funnel / Cloudflare Tunnel，或 Caddy、Nginx 等隧道）；PDF 拼图可选装 Python 依赖；桌面截图模式仅支持 Windows。
 - **「零反代」是什么意思？** 指不反代 Gemini 网页接口、不抠 Cookie（Gemini 通过官方 MCP 连接器连本机桥）；把本机桥暴露给 Gemini Web 仍然需要一个 HTTPS 入口——Tailscale Funnel、Cloudflare Tunnel 或 Caddy / Nginx 都可以。
+
+### 项目背后的故事
+
+我最初做 GemSideMCP，是为了让自己在 Windows 上用网页版 Gemini 时更顺手。我想充分利用已有的额度，也希望 Gemini 能直接在我的本地环境中工作。
+
+我和多个 AI 模型一起，**全程用自然语言沟通，花了四天完成开发**。
+
+| 参与者 | 主要分工 |
+|---|---|
+| **作者** | 确定产品方向，提出技术思路，设计解决方案和工作流程，负责最终验收 |
+| **DeepSeek V4.1-1214** | 承担主要开发工作，负责功能实现 |
+| **Claude Opus 5.5** | 安全审查与漏洞分析 |
+| **Gemini 4 Neon** | 在实际使用场景中测试和验证功能 |
+| **OpenAI Codex** | 视觉设计、演示制作与 README 排版优化 |
+
+开发过程中，我经常会提出自己的想法和具体的实现思路。几个 AI 模型各有所长，帮我把这些想法变成了可以实际使用的软件。
+
+前两天，我们完成了大部分核心功能。剩下的时间主要用来打磨交互细节、完善安全边界、提高可靠性。
+
+将来，Google 或许会让 Windows 上的 Gemini 原生支持类似的功能。我想先解决自己眼下的需求，于是做了 GemSideMCP，也决定把它开源，分享给有需要的人。
 
 ## License & Disclaimer
 
