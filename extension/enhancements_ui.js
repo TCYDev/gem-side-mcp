@@ -808,11 +808,14 @@
         const text = data.text || '';
         try { await navigator.clipboard.writeText(text); } catch {}
         const s = data.summary || {};
-        const openNew = confirm(
+        const openNew = confirm(L(
           '项目级交接包已复制到剪贴板！\n\n' +
           `包含：${s.statusDocs || 0} 份项目状态文档摘录、${s.recentFiles || 0} 个近期活跃文件、${s.openGoals || 0} 个目标、${s.recentChanges || 0} 处工具改动、${s.chatTurns || 0} 条近期对话脉络。\n\n` +
-          '点击「确定」直接新开一个 Gemini 对话标签页（Ctrl+V 粘贴即可）；点击「取消」则插入到当前对话框预览。'
-        );
+          '点击「确定」直接新开一个 Gemini 对话标签页（Ctrl+V 粘贴即可）；点击「取消」则插入到当前对话框预览。',
+          'Project handoff copied to clipboard!\n\n' +
+          `Includes: ${s.statusDocs || 0} project status doc excerpt(s), ${s.recentFiles || 0} recently active file(s), ${s.openGoals || 0} goal(s), ${s.recentChanges || 0} tool change(s), ${s.chatTurns || 0} recent chat turn(s).\n\n` +
+          'Click OK to open a new Gemini chat tab (paste with Ctrl+V); click Cancel to insert it into the current chat preview.'
+        ));
         if (openNew) {
           chrome.tabs.create({ url: 'https://gemini.google.com/app' });
           msg('已复制项目级交接包并打开新对话，按 Ctrl+V 粘贴');
@@ -849,12 +852,14 @@
       if (!d.isText) {
         const p = document.createElement('div');
         p.style.padding = '16px';
-        p.textContent = d.note || '二进制文件无法展示行级 Diff。';
+        p.textContent = d.isDir
+          ? L('目录快照暂不展示行级 Diff，可直接点击「撤回」恢复目录改前内容。', 'Directory snapshots do not show a line diff; click Undo to restore the directory.')
+          : L('二进制或超大文件，暂不展示行级 Diff，可直接点击「撤回」恢复改前版本。', 'Binary or oversized files do not show a line diff; click Undo to restore the previous version.');
         box.appendChild(p);
       } else if (!d.lines || !d.lines.length) {
         const p = document.createElement('div');
         p.style.padding = '16px';
-        p.textContent = '文件内容无行级差异。';
+        p.textContent = L('文件内容无行级差异。', 'No line-level changes.');
         box.appendChild(p);
       } else {
         for (const l of d.lines) {
@@ -884,7 +889,10 @@
   }
 
   async function revertCheckpoint(cp) {
-    if (!confirm(`确定撤回对「${cp.path}」的此次修改吗？\n${cp.existed ? '将恢复为改前版本。' : '该文件是新建的，撤回将删除它。'}`)) return;
+    if (!confirm(L(
+      `确定撤回对「${cp.path}」的此次修改吗？\n${cp.existed ? '将恢复为改前版本。' : '该文件是新建的，撤回将删除它。'}`,
+      `Undo this change to "${cp.path}"?\n${cp.existed ? 'The file will be restored to its pre-change version.' : 'The file is newly created; undoing will delete it.'}`
+    ))) return;
     try {
       const r = await fetch(`${API}/checkpoints/revert`, {
         method: 'POST',

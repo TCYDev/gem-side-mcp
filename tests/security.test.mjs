@@ -158,6 +158,12 @@ try {
   check(/approvalBusyIds/.test(enhSrc) && /High-risk block:/.test(enhSrc) && /'Allow'/.test(enhSrc) && /'Deny'/.test(enhSrc) && /refreshApprovalsLang/.test(enhSrc), 'approval UI localizes labels and prevents duplicate decisions');
   check(panelSrc4.includes('refreshApprovalsLang') && panelSrc4.includes('refreshPreviewPageLang') && panelSrc4.includes('x-gsc-lang') && serverSrc.includes('setUiLang') && serverSrc.includes('uiT('), 'language selection syncs to approval UI and server wake text');
   check(serverSrc.includes('Saved current page content') && serverSrc.includes('lang: gscLang') && serverSrc.includes("x-gsc-lang"), 'preview save helper localizes page-save feedback and wake text');
+  check(
+    enhSrc.includes('Project handoff copied to clipboard!') && enhSrc.includes('Undo this change to') && enhSrc.includes('Directory snapshots do not show a line diff')
+      && !/confirm\(\s*(?:`|'|")[^`'"]*[\u4e00-\u9fa5]/.test(enhSrc + panelSrc4),
+    'checkpoint undo and handoff confirmations follow the UI language'
+  );
+  check(/syncActionTitle/.test(bgSrc) && /chrome\.action\.setTitle/.test(bgSrc) && /storage\.onChanged/.test(bgSrc), 'extension action tooltip follows the UI language');
   check(/function tokenFromPointElement/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')) && /function deepElementAtPoint/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')), 'shadow DOM selectors and path fallback');
   check((manifest.optional_host_permissions || []).includes('<all_urls>'), 'optional tab screenshot host permission declared');
   check(panelHtml.includes('id="cfgShotPerm"') && panelJs2.includes('chrome.permissions.request'), 'side panel offers opt-in screenshot permission');

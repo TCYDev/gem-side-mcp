@@ -12,6 +12,22 @@ async function getBridgeCfg() {
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 
+function syncActionTitle(lang) {
+  try {
+    const title = lang === 'en' ? 'Open GemSideMCP local workspace' : '打开 GemSideMCP 本地工作区';
+    const p = chrome.action.setTitle({ title });
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch (e) {}
+}
+try {
+  chrome.storage.local.get(['gscLang']).then((s) => syncActionTitle(s && s.gscLang === 'en' ? 'en' : 'zh')).catch(() => {});
+} catch (e) {}
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes && changes.gscLang) {
+    syncActionTitle(changes.gscLang.newValue === 'en' ? 'en' : 'zh');
+  }
+});
+
 // —— Tailscale 隧道的浏览器生命周期心跳 ——
 // 只有当前浏览器会话里用户打开过侧栏（active=true）且心跳持续时，桥才会托管隧道。
 const TUNNEL_ALARM = 'tunnel-heartbeat';
