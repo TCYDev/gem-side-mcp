@@ -131,6 +131,10 @@ try {
   const enhSrc = fs.readFileSync(path.join(HERE, '..', 'extension', 'enhancements_ui.js'), 'utf8');
   const selSrc2 = fs.readFileSync(path.join(HERE, '..', 'extension', 'gemini-selectors.js'), 'utf8');
   check(selSrc2.includes('gscRoots') && /shadowRoot/.test(selSrc2) && /function gscClosest/.test(selSrc2) && /getRootNode/.test(selSrc2), 'selectors pierce Shadow DOM and closest follows hosts');
+  const selSrc3 = fs.readFileSync(path.join(HERE, '..', 'extension', 'gemini-selectors.js'), 'utf8');
+  const contentSrc3 = fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8');
+  check(/main\.chat-app article/.test(selSrc3) && /\barticle\b/.test(selSrc3), 'new chat DOM fallback');
+  check(/function isPathContext/.test(contentSrc3) && /main\.chat-app/.test(contentSrc3), 'path clicks no longer require old message tags');
   check(/function tokenFromPointElement/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')) && /function deepElementAtPoint/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')), 'shadow DOM selectors and path fallback');
   check((manifest.optional_host_permissions || []).includes('<all_urls>'), 'optional tab screenshot host permission declared');
   check(panelHtml.includes('id="cfgShotPerm"') && panelJs2.includes('chrome.permissions.request'), 'side panel offers opt-in screenshot permission');

@@ -4,6 +4,13 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.24] - 2026-12-16
+
+### Fixed
+- **New Gemini chat DOM (December 2026)**: the conversation no longer renders `<user-query>` / `<model-response>`; it uses `main.chat-app article` with plain section/div/p markup. Model detection now falls back to that article, clearing the false "conversation messages not detected" notice and restoring path clicks in the new UI.
+- Path hover/click detection no longer depends on the old semantic message tags. Local path tokens are accepted inside the chat region (`main.chat-app` / `main`), while links, navigation, buttons and the composer are still excluded.
+- Reply/code extraction and image harvest inherit the new article fallback.
+
 ## [1.0.23] - 2026-12-16
 
 ### Fixed

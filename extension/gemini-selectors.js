@@ -6,7 +6,7 @@
 (function (root) {
   const GEMINI_SELECTORS = {
     user: ['user-query', '.user-query-container', '.user-query'],
-    model: ['model-response', '.model-response-container', '.response-content', 'message-content', '.message-content'],
+    model: ['model-response', '.model-response-container', '.response-content', 'message-content', '.message-content', 'main.chat-app article', 'article'],
     queryText: ['.query-text', '.query-text-line'],
     modelText: ['.model-response-text', '.response-content', 'message-content'],
     editor: [

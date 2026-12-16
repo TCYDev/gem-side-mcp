@@ -17,11 +17,25 @@
   const PATH_TOKEN_RE = /[^\s"'<>|，。；：、（）【】《》,;]+/g;
   const SINGLE_FILE_RE = /^[A-Za-z0-9_\-\u4e00-\u9fa5][A-Za-z0-9._\-\u4e00-\u9fa5]*\.(md|txt|json|jsonl|csv|tsv|js|mjs|cjs|ts|tsx|jsx|css|scss|html|htm|py|sh|bat|ps1|yaml|yml|toml|ini|sql|pdf|png|jpe?g|webp|gif|svg|mp4|webm|mov|mp3|wav|docx|xlsx|pptx|zip)$/i;
 
+  const PATH_BLOCKED = ['a', 'nav', 'aside', 'header', 'footer', 'button', '[role="navigation"]', '[role="button"]', '[role="menu"]', '[role="menuitem"]', '[role="search"]', '[role="dialog"]', '[role="tab"]'];
+
   function validPathToken(tok) {
     if (!tok || tok.length > 300) return false;
     if (!tok.includes('/') && !tok.includes('\\') && !SINGLE_FILE_RE.test(tok)) return false;
     if (/^https?:\/\//i.test(tok)) return false;
     return true;
+  }
+
+  // Gemini 2026 新 UI no longer uses <model-response>/<user-query>; the chat
+  // is rendered inside main.chat-app with plain article/section elements.
+  // Allow local path tokens anywhere in the chat region except navigation,
+  // buttons, links and the composer. This keeps path clicks working when only
+  // the old semantic containers are replaced.
+  function isPathContext(el) {
+    if (!el) return false;
+    if (gscClosest(el, [...S.editor, 'input', 'textarea'])) return false;
+    if (gscClosest(el, PATH_BLOCKED)) return false;
+    return !!(gscClosest(el, S.model) || gscClosest(el, ['main.chat-app', '[role="main"]', 'main']));
   }
 
   function tokenFromCaretAtPoint(x, y) {
@@ -38,9 +52,7 @@
     if (!range || !range.startContainer || range.startContainer.nodeType !== 3) return null;
     const node = range.startContainer;
     const parent = node.parentElement;
-    if (parent && gscClosest(parent, [...S.editor, 'input', 'textarea'])) return null;
-    if (parent && !gscClosest(parent, S.model)) return null;
-    if (parent && gscClosest(parent, ['a'])) return null;
+    if (!isPathContext(parent)) return null;
     const text = node.nodeValue || '';
     const pos = range.startOffset;
     const isPathChar = (ch) => !/[\s"'<>|，。；：、（）【】《》,;]/.test(ch);
@@ -91,9 +103,7 @@
   function tokenFromPointElement(x, y) {
     let el = deepElementAtPoint(x, y);
     if (!el) return null;
-    if (gscClosest(el, [...S.editor, 'input', 'textarea'])) return null;
-    if (!gscClosest(el, S.model)) return null;
-    if (gscClosest(el, ['a'])) return null;
+    if (!isPathContext(el)) return null;
     for (let depth = 0; el && depth < 6; depth++, el = el.parentElement) {
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
       const nodes = [];
