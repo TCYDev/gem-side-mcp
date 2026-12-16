@@ -82,7 +82,95 @@ function killTree(pid) {
 const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'gsc-run-'));
 const SERVER_NAME = 'gem-side-mcp';
 const PREVIEW_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; form-action 'self'; frame-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; sandbox allow-scripts allow-same-origin allow-forms allow-modals";
-const SERVER_VERSION = '1.0.17';
+const PREVIEW_SAVE_HELPER = `(function () {
+  var current = document.currentScript;
+  if (current) {
+    var encodedPage = current.getAttribute('data-gsc-page');
+    if (encodedPage) {
+      try { window.__GSC_PAGE_PATH__ = decodeURIComponent(encodedPage); } catch (e) { window.__GSC_PAGE_PATH__ = encodedPage; }
+    }
+  }
+  if (window.GSC && typeof window.GSC.saveCurrentPage === 'function') return;
+  function labelOf(el) {
+    return String(el.getAttribute('data-label') || el.getAttribute('aria-label') || el.innerText || el.value || '').trim().slice(0, 300);
+  }
+  function collectDefaultState() {
+    var seen = new Set();
+    var selected = [];
+    var nodes = document.querySelectorAll('[data-gsc-id], [data-id], [data-selected="true"], .selected, [aria-selected="true"], input:checked, option:checked');
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (seen.has(el)) continue;
+      seen.add(el);
+      selected.push({
+        id: el.getAttribute('data-gsc-id') || el.getAttribute('data-id') || el.id || el.getAttribute('value') || '',
+        label: labelOf(el),
+      });
+    }
+    var controls = [];
+    var fields = document.querySelectorAll('input, textarea, select');
+    for (var j = 0; j < fields.length; j++) {
+      var f = fields[j];
+      if (!f.name && !f.id) continue;
+      if (f.type === 'file' || f.type === 'password') continue;
+      var val = (f.type === 'checkbox' || f.type === 'radio') ? (f.checked ? (f.value || true) : false) : String(f.value || '').slice(0, 2000);
+      controls.push({ name: f.name || f.id, type: f.type || String(f.tagName || '').toLowerCase(), value: val });
+    }
+    return { selected: selected, controls: controls };
+  }
+  function showToast(message, ok) {
+    try {
+      var el = document.getElementById('__gsc_save_toast');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = '__gsc_save_toast';
+        el.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483647;max-width:80vw;padding:8px 12px;border-radius:8px;font:12px/1.5 system-ui,sans-serif;color:#fff;box-shadow:0 2px 12px rgba(0,0,0,.3)';
+        (document.body || document.documentElement).appendChild(el);
+      }
+      el.style.background = ok ? '#1f7a3f' : '#a33';
+      el.textContent = message;
+      clearTimeout(el.__gscTimer);
+      el.__gscTimer = setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 4000);
+    } catch (e) {}
+  }
+  async function saveCurrentPage(opts) {
+    opts = opts || {};
+    var state = opts.state;
+    if (state === undefined && typeof window.gscGetPageState === 'function') {
+      try { state = await window.gscGetPageState(); } catch (e) { state = { error: String(e) }; }
+    }
+    if (state === undefined) state = collectDefaultState();
+    var page = window.__GSC_PAGE_PATH__ || (location.pathname.indexOf('/preview/') === 0 ? location.pathname.slice(9) : location.pathname);
+    try { page = decodeURIComponent(page); } catch (e) {}
+    var html = document.documentElement ? document.documentElement.outerHTML : '';
+    var body = {
+      page: page,
+      title: (document.title || '').slice(0, 500),
+      state: state,
+      html: opts.includeHtml === false ? undefined : html,
+      htmlOmitted: opts.includeHtml !== false && html.length > 2000000 ? true : undefined,
+    };
+    if (body.htmlOmitted) delete body.html;
+    var result;
+    try {
+      var res = await fetch('/preview/__gsc_save', {
+        method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      });
+      try { result = await res.json(); } catch (e2) { result = { ok: false, error: 'HTTP ' + res.status }; }
+    } catch (e3) {
+      result = { ok: false, error: String(e3) };
+    }
+    if (result && result.ok) {
+      showToast('已保存当前页面内容 → ' + (result.path || '') + (result.htmlPath ? '（另有 ' + result.htmlPath + '）' : ''), true);
+    } else {
+      showToast('保存失败：' + ((result && result.error) || '未知错误'), false);
+    }
+    if (typeof opts.onSaved === 'function') { try { opts.onSaved(result); } catch (e4) {} }
+    return result;
+  }
+  window.GSC = Object.assign({}, window.GSC || {}, { saveCurrentPage: saveCurrentPage });
+})();`;
+const SERVER_VERSION = '1.0.18';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 // Paths run_cmd children may read but never modify: the bridge code, the repo
 // it was started from, the Node runtime running it, plus MCP_PROTECT_PATHS
@@ -1627,7 +1715,7 @@ const TOOLS = [
   },
   {
     name: 'show_in_panel',
-    description: '把工作区里的文件或目录直接显示在用户浏览器的「本地工作区」侧栏：图片/PDF/视频/文本立即预览，Office 显示定位/打开按钮。每个最终成品生成后立即调用一次（主成果优先，一批最多 3 个）；回复正文里同时附上相对工作区根的完整路径。细节见 sidecar_guide。',
+    description: '把工作区里的文件或目录直接显示在用户浏览器的「本地工作区」侧栏：图片/PDF/视频/文本立即预览，Office 显示定位/打开按钮。每个最终成品生成后立即调用一次（主成果优先，一批最多 3 个）；回复正文里同时附上相对工作区根的完整路径。细节见 sidecar_guide。要展示大量图片/复杂内容时，优先生成带分类、筛选和「保存当前页面内容」按钮的本地交互 HTML，再用本工具展示；按钮由预览自动注入的 GSC.saveCurrentPage() 保存到同目录 <name>.saved.json（另有 .saved.html DOM 快照），用户保存后用 fs_read_batch 读取。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1705,7 +1793,7 @@ async function handleRpc(msg) {
         protocolVersion: ['2024-11-05', '2025-03-26', '2025-06-18'].includes(params?.protocolVersion) ? params.protocolVersion : '2025-06-18',
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
-        instructions: 'GemSideMCP 本地工作区桥（Chrome 侧栏扩展直连）。优先使用原生原子工具：fs_read_batch / fs_write_batch / fs_edit_file（局部精准替换并自动记录 Checkpoint）/ fs_manage / search_files / run_cmd（支持后台托管与完成自动唤醒）/ capture_screenshot / preview_grid / push_image_to_gemini（支持图片、短视频、PDF、音频直传）/ show_in_panel（支持工作区文件与本地网站预览）。',
+        instructions: 'GemSideMCP 本地工作区桥（Chrome 侧栏扩展直连）。优先使用原生原子工具：fs_read_batch / fs_write_batch / fs_edit_file（局部精准替换并自动记录 Checkpoint）/ fs_manage / search_files / run_cmd（支持后台托管与完成自动唤醒）/ capture_screenshot / preview_grid / push_image_to_gemini（支持图片、短视频、PDF、音频直传）/ show_in_panel（支持工作区文件与本地网站预览；多图/复杂内容优先生成带分类、筛选和「保存当前页面内容」按钮的本地交互 HTML，预览自动注入 GSC.saveCurrentPage()，保存为同目录 <name>.saved.json/.saved.html，用户保存后用 fs_read_batch 读取）。',
       },
     };
   }
@@ -2307,6 +2395,16 @@ const baseHandler = async (req, res) => {
   }
 
   // ---------- Sidecar 路由（给浏览器侧边栏用，仅本机 + 指定来源） ----------
+  if (p === '/preview/__gsc_save.js' && req.method === 'GET') {
+    res.writeHead(200, {
+      'Content-Type': 'application/javascript; charset=utf-8',
+      'Content-Length': Buffer.byteLength(PREVIEW_SAVE_HELPER),
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    return res.end(PREVIEW_SAVE_HELPER);
+  }
+
   if (p === '/preview-auth') {
     const qTicket = url.searchParams.get('ticket') || '';
     const rec = qTicket ? ticketRecord(qTicket) : null;
@@ -2346,7 +2444,50 @@ const baseHandler = async (req, res) => {
       return res.end('unauthorized');
     }
     const authedByTicket = !!qRec;
+    const previewRoot = tRec.binding && typeof tRec.binding.root === 'string' ? tRec.binding.root : null;
+    if (previewRoot === null) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+      return res.end('preview ticket required');
+    }
     try {
+      if (p === '/preview/__gsc_save') {
+        if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST', 'content-type': 'text/plain; charset=utf-8' }); return res.end('use POST'); }
+        const sendJson = (status, obj) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
+        const rb = await readBodySafe(8 * 1024 * 1024);
+        if (!rb.ok) return;
+        let body;
+        try { body = JSON.parse(rb.text || '{}'); } catch { return sendJson(400, { ok: false, error: 'invalid JSON' }); }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) return sendJson(400, { ok: false, error: 'invalid payload' });
+        let rawPage = String(body.page || '').trim();
+        try { rawPage = decodeURIComponent(rawPage); } catch {}
+        rawPage = rawPage.replace(/^\/+/, '').replace(/\\/g, '/');
+        if (!/\.html?$/i.test(rawPage)) return sendJson(400, { ok: false, error: 'page must be an .html/.htm preview' });
+        const pageAbs = insideWorkspace(rawPage);
+        const pst = await fsp.stat(pageAbs).catch(() => null);
+        if (!pst || !pst.isFile()) return sendJson(404, { ok: false, error: 'preview page not found' });
+        const pageRel = path.relative(WORKSPACE, pageAbs).split(path.sep).join('/');
+        if (previewRoot !== '' && pageRel !== previewRoot && !pageRel.startsWith(previewRoot + '/')) return sendJson(403, { ok: false, error: 'page outside preview scope' });
+        const baseRel = pageRel.replace(/\.html?$/i, '');
+        const stateRel = baseRel + '.saved.json';
+        const htmlRel = baseRel + '.saved.html';
+        const stateAbs = insideWorkspace(stateRel);
+        const htmlAbs = insideWorkspace(htmlRel);
+        const title = typeof body.title === 'string' ? body.title.slice(0, 500) : '';
+        const htmlText = typeof body.html === 'string' ? body.html : '';
+        const keepHtml = htmlText.length > 0 && htmlText.length <= 4000000;
+        const doc = {
+          schema: 'gsc-page-content/1',
+          page: pageRel,
+          savedAt: new Date().toISOString(),
+          title,
+          state: body.state === undefined ? null : body.state,
+          htmlFile: keepHtml ? htmlRel : null,
+        };
+        if (body.htmlOmitted === true || htmlText.length > 4000000) doc.htmlOmitted = true;
+        await fsp.writeFile(stateAbs, JSON.stringify(doc, null, 2) + '\n', 'utf8');
+        if (keepHtml) await fsp.writeFile(htmlAbs, htmlText, 'utf8');
+        return sendJson(200, { ok: true, path: stateRel, htmlPath: keepHtml ? htmlRel : null, htmlOmitted: doc.htmlOmitted === true });
+      }
       let rel = decodeURIComponent(p.slice('/preview/'.length));
       if (!rel || rel.endsWith('/')) rel += 'index.html';
       let abs = insideWorkspace(rel);
@@ -2358,11 +2499,6 @@ const baseHandler = async (req, res) => {
       if (!st || !st.isFile()) {
         res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
         return res.end('not found');
-      }
-      const previewRoot = tRec.binding && typeof tRec.binding.root === 'string' ? tRec.binding.root : null;
-      if (previewRoot === null) {
-        res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
-        return res.end('preview ticket required');
       }
       const servedRel = path.relative(WORKSPACE, abs).split(path.sep).join('/');
       if (previewRoot !== '' && servedRel !== previewRoot && !servedRel.startsWith(previewRoot + '/')) {
@@ -2381,6 +2517,18 @@ const baseHandler = async (req, res) => {
       }
       if (authedByTicket) {
         headers['Set-Cookie'] = `gsc_t=${encodeURIComponent(qTicket)}; Path=/preview; HttpOnly; SameSite=Lax; Max-Age=600`;
+      }
+      if (cleanExt === 'html' || cleanExt === 'htm') {
+        let htmlText = await fsp.readFile(abs, 'utf8');
+        if (!htmlText.includes('data-gsc-preview-helper')) {
+          const helperTag = `<script src="/preview/__gsc_save.js" data-gsc-preview-helper="1" data-gsc-page="${encodeURIComponent(servedRel)}"></script>`;
+          const lower = htmlText.toLowerCase();
+          const at = lower.lastIndexOf('</body>');
+          htmlText = at >= 0 ? htmlText.slice(0, at) + helperTag + htmlText.slice(at) : htmlText + helperTag;
+        }
+        headers['Content-Length'] = Buffer.byteLength(htmlText, 'utf8');
+        res.writeHead(200, headers);
+        return res.end(htmlText);
       }
       res.writeHead(200, headers);
       return fs.createReadStream(abs).pipe(res);

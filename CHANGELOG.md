@@ -4,6 +4,14 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.18] - 2026-12-16
+
+### Added
+- **Save Current Page Content for interactive local HTML**: local HTML previews now receive an injected `GSC.saveCurrentPage()` helper. Add a `保存当前页面内容` button and clicking it saves the page's selected state plus a current DOM snapshot beside the HTML as `<name>.saved.json` / `<name>.saved.html`; Gemini can read the JSON with `fs_read_batch`.
+- The helper accepts `window.gscGetPageState()` for exact app state and otherwise collects forms plus common selection markers.
+- `sidecar_guide`, MCP instructions and the `show_in_panel` description now teach the multi-image/complex-content interactive-HTML workflow.
+- The save endpoint requires a bound preview ticket, stays within the preview directory, and accepts only the sibling state files.
+
 ## [1.0.17] - 2026-12-16
 
 ### Fixed

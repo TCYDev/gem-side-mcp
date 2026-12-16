@@ -379,8 +379,33 @@ try {
   check((await fetch(PREVIEW + '/preview/docs/a.html?ticket=' + tUnbound)).status === 403, 'unbound ticket cannot preview');
   const pvRes = await fetch(PREVIEW + '/preview/docs/a.html?ticket=' + tPv);
   check(pvRes.status === 200, 'bound ticket previews');
+  const pvText = await pvRes.text();
+  check(pvText.includes('data-gsc-preview-helper') && pvText.includes('/preview/__gsc_save.js'), 'preview HTML injects the page-content save helper');
   check(/Content-Security-Policy/i.test(JSON.stringify(Object.fromEntries(pvRes.headers.entries()))) && /connect-src 'self'/.test(pvRes.headers.get('content-security-policy') || '') && /sandbox allow-scripts allow-same-origin/.test(pvRes.headers.get('content-security-policy') || ''), 'preview HTML has CSP + sandbox');
   check((await fetch(SIDE + '/preview/docs/a.html?ticket=' + tPv)).status === 404, 'sidecar port no longer serves preview');
+  const helperRes = await fetch(PREVIEW + '/preview/__gsc_save.js');
+  check(helperRes.status === 200 && /saveCurrentPage/.test(await helperRes.text()), 'preview save helper is served');
+  const saveRes = await fetch(PREVIEW + '/preview/__gsc_save?ticket=' + tPv, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ page: 'docs/a.html', title: 'hello', state: { selected: ['x'] }, html: '<!doctype html><h1>hello</h1>' }),
+  });
+  const saveJson = await saveRes.json().catch(() => ({}));
+  check(saveRes.status === 200 && saveJson.ok && saveJson.path === 'docs/a.saved.json', 'preview page content saves sibling json', saveRes.status + ':' + JSON.stringify(saveJson));
+  const savedJson = JSON.parse(fs.readFileSync(path.join(ws, 'docs', 'a.saved.json'), 'utf8'));
+  check(savedJson.page === 'docs/a.html' && savedJson.state && savedJson.state.selected?.[0] === 'x' && savedJson.htmlFile === 'docs/a.saved.html', 'saved page state records selection and html file');
+  check(/<h1>hello<\/h1>/.test(fs.readFileSync(path.join(ws, 'docs', 'a.saved.html'), 'utf8')), 'saved page content writes a DOM snapshot');
+  const saveOutside = await fetch(PREVIEW + '/preview/__gsc_save?ticket=' + tPv, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ page: 'other/secret.html', state: { x: 1 } }),
+  });
+  check(saveOutside.status === 404 || saveOutside.status === 403, 'preview page content save stays inside the ticket directory', saveOutside.status);
+  const saveUnbound = await fetch(PREVIEW + '/preview/__gsc_save?ticket=' + tUnbound, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ page: 'docs/a.html', state: { x: 1 } }),
+  });
+  check(saveUnbound.status === 403, 'preview page content save requires a bound ticket', saveUnbound.status);
+  for (const f of ['a.saved.json', 'a.saved.html']) fs.rmSync(path.join(ws, 'docs', f), { force: true });
+  for (const f of ['secret.saved.json', 'secret.saved.html']) fs.rmSync(path.join(ws, 'other', f), { force: true });
 
   check((await fetch(PREVIEW + '/preview/docs/style.css?ticket=' + tPv)).status === 200, 'bound ticket subresource');
   check((await fetch(PREVIEW + '/preview/other/secret.txt?ticket=' + tPv)).status === 403, 'bound ticket confined to directory');
