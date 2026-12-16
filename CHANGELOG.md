@@ -4,6 +4,14 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.29] - 2026-12-17
+
+### Fixed
+- Remaining Side Panel language gaps: quota loading/limited/failure messages, page title, local website preview title and Insert URL labels, preview fallback text, durations and checkpoint-type labels now follow the selected language.
+- Background relay errors (no Gemini tab, content script missing) and content-script editor/send errors are returned in the selected language.
+- Tool logs now localize bridge result fields (`note`, `hint`, `error`, `warning`, `reason`) and plain errors without changing file paths, command output or other result data. Nested bridge API errors (paths, permissions, checkpoints, preview saves, approval and goal messages) are translated in Side Panel message bars and tool logs.
+- The README and website preview assets were refreshed with the new overview, workflow GIF, gallery/auto-wake and checkpoint-diff images; obsolete preview images were removed.
+
 ## [1.0.28] - 2026-12-16
 
 ### Fixed

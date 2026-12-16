@@ -19,6 +19,138 @@
     [/命令策略：逐条确认/g, 'command policy: confirm every command'],
   ];
 
+  // Messages returned from content/background/extension RPCs, bridge tool
+  // results, and bridge API errors. These are applied as substrings so they
+  // also translate details nested inside a message-bar prefix or JSON result.
+  const EXTRA_FRAGMENTS = [
+    // Extension / content-script / background RPC errors
+    [/未找到打开的 Gemini 标签页/g, 'No open Gemini tab found'],
+    [/未找到 Gemini 输入框/g, 'Gemini editor not found'],
+    [/未找到输入框/g, 'Editor not found'],
+    [/未找到 Gemini 标签页/g, 'Gemini tab not found'],
+    [/页面未响应，请刷新 Gemini 标签页/g, 'The page did not respond; refresh the Gemini tab'],
+    [/抓取脚本无返回/g, 'Harvest script returned no result'],
+    [/脚本无返回/g, 'Script returned no result'],
+    [/文件分片丢失/g, 'File chunks were lost'],
+    [/文件未被页面接收，可尝试手动拖入/g, 'The page did not accept the file; try dragging it in manually'],
+    [/发送按钮一直不可用/g, 'The send button stayed inactive'],
+    [/当前对话未找到尺寸 >=400px 的生成图/g, 'No generated image >=400px was found in the current chat'],
+    [/无法读取图片像素（可能跨域受限）/g, 'Could not read image pixels (possibly blocked by CORS)'],
+    [/截图结果为空/g, 'Screenshot result is empty'],
+    [/未知 RPC action: /g, 'Unknown RPC action: '],
+    [/桌面截图失败: /g, 'Desktop capture failed: '],
+    [/标签页截图失败：/g, 'Tab capture failed: '],
+    [/标签页截图失败/g, 'Tab capture failed'],
+    [/标签页截图未授权：请在 GemSideMCP 侧栏「连接设置」中点击「允许截取标签页」，授权后再试。/g, 'Tab capture is not authorized: open GemSideMCP Side Panel Settings and click "Allow tab screenshots", then retry.'],
+    [/截图前请先切到当前窗口里正在显示的 Gemini 标签页；为避免截到其他网站，本次截图已拒绝。/g, 'Switch to the Gemini tab visible in the current window first; capture was refused to avoid capturing another website.'],
+    [/目标 Gemini 标签页当前没有显示；为避免截到其他网站，本次截图已拒绝。请切换回 Gemini 标签页后重试。/g, 'The target Gemini tab is not currently visible; capture was refused to avoid capturing another website. Switch back to the Gemini tab and retry.'],
+    [/侧栏扩展响应超时（([^）]*)）/g, 'Side Panel extension response timed out ($1)'],
+    [/侧栏扩展响应超时：/g, 'Side Panel extension response timed out: '],
+    [/正在上传「([^」]*)」，请稍候/g, 'Uploading "$1"; wait for it to finish'],
+    [/文件 ([0-9.]+)MB 超过 100MB 直传上限，请改用「仅插路径」/g, 'File ($1MB) exceeds the 100MB direct-upload limit; use "Path Only" instead'],
+    [/推送失败：/g, 'Push failed: '],
+    [/没有 Gemini 标签页/g, 'No Gemini tab found'],
+    [/内容脚本未响应（刷新 Gemini 页面）/g, 'Content script did not respond (refresh the Gemini tab)'],
+    [/内容脚本未注入（刷新 Gemini 页面）/g, 'Content script is not injected (refresh the Gemini tab)'],
+
+    // Bridge tool tips / hints
+    [/已转入后台托管，可在侧栏「运行中」查看实时日志或中止/g, 'Moved to background — view the live log or stop it in the Side Panel Active tab'],
+    [/已通过侧栏扩展从当前 Chrome 收图存盘/g, 'Saved images from the current Chrome chat via the Side Panel extension'],
+    [/已注入当前 Gemini 页面，并会在本轮回复结束后自动发送/g, 'Injected into the current Gemini page; will send automatically after this reply ends'],
+    [/已通过扩展注入当前 Gemini 页面/g, 'Injected into the current Gemini page via the extension'],
+    [/已推送到侧栏/g, 'Pushed to the Side Panel'],
+    [/侧栏当前未打开，打开时会显示该文件/g, 'The Side Panel is not open; the file will show when it opens'],
+    [/等待侧栏审批/g, 'Awaiting Side Panel approval'],
+    [/目标已建立，每\s*(\d+)\s*分钟提醒一次/g, 'Goal created; reminds every $1 minute(s)'],
+    [/目标已建立（无周期提醒）/g, 'Goal created (no periodic reminder)'],
+    [/；若需要它自己醒来继续，请再调用 update_goal 补 wake_text/g, '; to let it wake up on its own, call update_goal with wake_text'],
+    [/目标已标记完成，提醒停止/g, 'Goal marked complete; reminders stopped'],
+    [/目标已更新/g, 'Goal updated'],
+    [/侧栏计划已更新/g, 'Side Panel plan updated'],
+    [/已排队，等本轮 Gemini 回复结束后自动发送/g, 'Queued; will send after the current Gemini reply ends'],
+    [/未发送（输入框或发送按钮状态异常）/g, 'Not sent (composer or send button state is abnormal)'],
+
+    // Bridge tool / API errors
+    [/路径受保护：桥的密钥\/数据目录不可通过模型工具访问/g, 'Protected path: the bridge secrets/data directory cannot be accessed by model tools'],
+    [/路径受保护：桥、扩展或沙箱助手的代码目录不可通过模型工具写入/g, 'Protected path: the bridge, extension and sandbox helper code directories cannot be written by model tools'],
+    [/高危操作拦截（([^）]*)）：请先打开右侧「本地工作区」侧栏，再重新执行并在侧栏点击「允许执行」。/g, 'High-risk operation blocked ($1): open the "Local Workspace" Side Panel on the right, then run it again and click "Allow" there.'],
+    [/侧栏未连接：请先点开右侧 GemSideMCP 侧栏，并保持 Gemini 标签页开启（本工具通过扩展直连当前浏览器，无需调试端口）/g, 'Side Panel is not connected: open the GemSideMCP Side Panel on the right and keep the Gemini tab open (this tool connects through the extension, with no debugging port).'],
+    [/截取当前标签页需要右侧 Gemini 侧栏处于打开状态；若要截整个桌面请传 mode="desktop"/g, 'Tab capture requires the Gemini Side Panel to be open; pass mode="desktop" to capture the whole desktop'],
+    [/当前对话没有可回收的大图（先让 Gemini 生成图并停在对话里）/g, 'No large generated images to harvest in the current chat (generate images and keep them in the conversation)'],
+    [/出于安全限制，不允许通过打开功能启动 macOS \.app 应用包；请使用「定位」或 run_cmd。/g, 'For safety, macOS .app bundles cannot be launched via Open; use Reveal or run_cmd instead.'],
+    [/出于安全限制，打开功能仅支持 PDF、图片、Office、纯文本与常见音视频文件；可执行脚本\/程序请改用 run_cmd，或使用「定位」在文件管理器中查看。/g, 'For safety, Open only supports PDFs, images, Office files, plain text and common audio/video files; use run_cmd for executables/scripts or Reveal in the file manager.'],
+    [/用户拒绝了高危操作（([^）]*)）/g, 'The user denied the high-risk action ($1)'],
+    [/权限不足：(.+?) 需要「[^」]*」，当前是「[^」]*」。请让用户在侧栏把权限调高。/g, 'Insufficient permission: $1 requires a higher permission mode. Raise it in the Side Panel.'],
+    [/路径越界：([^\n]*?)（当前权限「[^」]*」，只允许 ([^）]*) 内）/g, 'Path outside allowed scope: $1 (only $2 is allowed under the current permission mode)'],
+    [/路径越界/g, 'path outside the workspace'],
+    [/第 (\d+) 条 edit 的 old_text 不能为空/g, 'old_text of edit #$1 cannot be empty'],
+    [/第 (\d+) 条 edit 未找到匹配片段：/g, 'No match found for edit #$1: '],
+    [/第 (\d+) 条 edit 命中了 (\d+) 处（有歧义），请增加上下文或设 replace_all=true/g, 'Edit #$1 matched $2 locations (ambiguous); add more context or set replace_all=true'],
+    [/找到多个匹配文件：/g, 'Multiple matching files found: '],
+    [/（搜索结果可能未完整）/g, ' (results may be incomplete)'],
+    [/目录快照未完成，无法通过检查点完整撤回：/g, 'Directory snapshot incomplete; cannot fully undo via checkpoints: '],
+    [/目录快照未完成（([^）]*)），本次递归删除无法通过检查点撤回/g, 'Directory snapshot incomplete ($1); this recursive delete cannot be undone via checkpoints'],
+    [/目录备份不可用，无法撤回：/g, 'Directory backup unavailable; cannot undo: '],
+    [/备份文件已丢失，无法撤回/g, 'Backup file is missing; cannot undo'],
+    [/文件数超过上限（(\d+)）/g, 'File count exceeds limit ($1)'],
+    [/总大小超过上限（(\d+)MB）/g, 'Total size exceeds limit ($1MB)'],
+    [/目录快照失败：/g, 'Directory snapshot failed: '],
+    [/命令过长（/g, 'Command too long ('],
+    [/ 字符，审批上限 /g, ' characters, approval limit '],
+    [/），无法安全展示完整内容，已拒绝执行。请拆分命令，或先把脚本写入工作区文件再执行。/g, '); cannot safely display the full command, so execution was refused. Split the command or write the script to a workspace file first.'],
+    [/），无法安全展示完整内容，已拒绝执行。请拆分命令或把脚本写入工作区文件后执行。/g, '); cannot safely display the full command, so execution was refused. Split the command or write the script to a workspace file first.'],
+    [/删除目录需显式传入 recursive=true（会触发高危审批保护）/g, 'Deleting a directory requires recursive=true (protected by high-risk approval)'],
+    [/cmd \/ python_code \/ node_code 至少提供一个/g, 'Provide at least one of cmd / python_code / node_code'],
+    [/密钥沙箱不可用，已拒绝执行命令：/g, 'Key sandbox unavailable; command refused: '],
+    [/action 必须是 mkdir \/ move \/ copy \/ delete/g, 'action must be mkdir / move / copy / delete'],
+    [/必须提供 dest 目标路径/g, 'requires a destination path (dest)'],
+    [/一次最多 24 个输入/g, 'Up to 24 inputs at a time'],
+    [/一次最多 50 个文件/g, 'Up to 50 files at a time'],
+    [/一次最多推送 6 张图片/g, 'Up to 6 images can be pushed at a time'],
+    [/inputs 不能为空/g, 'inputs cannot be empty'],
+    [/paths 不能为空/g, 'paths cannot be empty'],
+    [/files 不能为空/g, 'files cannot be empty'],
+    [/path 不能为空/g, 'path cannot be empty'],
+    [/edits 不能为空/g, 'edits cannot be empty'],
+    [/title 不能为空/g, 'title cannot be empty'],
+    [/text 不能为空/g, 'text cannot be empty'],
+    [/query 不能为空/g, 'query cannot be empty'],
+    [/root 不能为空/g, 'root cannot be empty'],
+    [/enabled 必须是布尔值/g, 'enabled must be a boolean'],
+    [/请求不存在或已过期/g, 'Request not found or expired'],
+    [/目标数量已达上限（50 个），请先完成旧目标/g, 'Goal limit reached (50); complete existing goals first'],
+    [/未知命令策略：/g, 'Unknown command policy: '],
+    [/未知权限模式：/g, 'Unknown permission mode: '],
+    [/未知工具：/g, 'Unknown tool: '],
+    [/未实现：/g, 'Not implemented: '],
+    [/仅支持在侧栏内嵌预览 localhost 或 127\.0\.0\.1 本地网页/g, 'Only localhost / 127.0.0.1 pages can be previewed in the Side Panel'],
+    [/扩展收图失败/g, 'Extension image harvest failed'],
+    [/收图成功但保存失败/g, 'Harvest succeeded but saving failed'],
+    [/扩展推送失败/g, 'Extension push failed'],
+    [/扩展发送失败/g, 'Extension send failed'],
+    [/图片不存在：/g, 'Image not found: '],
+    [/目标不存在/g, 'Target does not exist'],
+    [/任务不存在/g, 'Task not found'],
+    [/请求体过大/g, 'Request body too large'],
+    [/目录不存在：/g, 'Directory not found: '],
+    [/源路径不存在：/g, 'Source path not found: '],
+    [/预览文件不存在：/g, 'Preview file not found: '],
+    [/快照不存在：/g, 'Snapshot not found: '],
+    [/路径不存在：/g, 'Path not found: '],
+    [/文件不存在：/g, 'File not found: '],
+    [/找不到该目标：/g, 'Goal not found: '],
+    [/不是有效目录：/g, 'Not a valid directory: '],
+    [/打开失败：/g, 'Open failed: '],
+    [/保存当前页面内容需要写权限；当前为只读，请先在侧栏提高权限档位。/g, 'Saving page content requires write permission; raise the permission level in the Side Panel first.'],
+    [/保存目标路径包含符号链接，已拒绝写入/g, 'The save target path contains a symlink; write refused'],
+    [/保存目标是符号链接，已拒绝写入/g, 'The save target is a symlink; write refused'],
+    [/保存目标不是普通文件/g, 'The save target is not a regular file'],
+    [/保存历史目录是符号链接，已拒绝写入/g, 'The history directory is a symlink; write refused'],
+    [/保存历史路径不是目录/g, 'The history path is not a directory'],
+    [/保存历史失败：/g, 'Failed to save history: '],
+    [/保存失败：/g, 'Save failed: '],
+  ];
+
   function translateMsgToEn(raw) {
     let s = String(raw ?? '');
     if (!s || !/[\u4e00-\u9fa5]/.test(s)) return s;
@@ -49,6 +181,8 @@
       [/^已允许执行，并已自动唤醒对话继续$/, 'Approved & chat woken to continue'],
       [/^已允许执行$/, 'Approved'],
       [/^已拒绝该高危操作$/, 'High-risk action denied'],
+      [/^已发送$/, 'Sent'],
+      [/^打开失败$/, 'Open failed'],
       [/^正在处理审批…$/, 'Processing approval…'],
       [/^审批未生效：(.*)$/, 'Approval failed: $1'],
       [/^审批操作失败：(.*)$/, 'Approval action failed: $1'],
@@ -171,6 +305,7 @@
     // Error details and approval reasons can arrive nested inside an already
     // matched message; translate those fragments too.
     for (const [re, rep] of APPROVAL_REASON_FRAGMENTS) s = s.replace(re, rep);
+    for (const [re, rep] of EXTRA_FRAGMENTS) s = s.replace(re, rep);
     s = s
       .replace(/审批单不存在或已过期/g, 'the approval request does not exist or has expired')
       .replace(/该命令超过 2000 字符，请先展开查看完整命令并勾选确认后再允许/g, 'this command exceeds 2000 characters; expand it, review it, and check the confirmation box before allowing')
@@ -185,5 +320,29 @@
     return s;
   }
 
+  const TOOL_LOG_MESSAGE_KEYS = new Set(['note', 'hint', 'error', 'warning', 'message', 'reason', 'detail', 'statusText']);
+  function localizeToolLogFields(node) {
+    if (Array.isArray(node)) return node.map(localizeToolLogFields);
+    if (!node || typeof node !== 'object') return node;
+    const out = {};
+    for (const [key, value] of Object.entries(node)) {
+      if (typeof value === 'string' && TOOL_LOG_MESSAGE_KEYS.has(key)) out[key] = translateMsgToEn(value);
+      else if (value && typeof value === 'object') out[key] = localizeToolLogFields(value);
+      else out[key] = value;
+    }
+    return out;
+  }
+  function translateToolLogTextToEn(raw) {
+    const s = String(raw ?? '');
+    if (!s || !/[\u4e00-\u9fa5]/.test(s)) return s;
+    try {
+      const parsed = JSON.parse(s);
+      if (parsed && typeof parsed === 'object') return JSON.stringify(localizeToolLogFields(parsed));
+      if (typeof parsed === 'string') return translateMsgToEn(parsed);
+    } catch (e) {}
+    return translateMsgToEn(s);
+  }
+
   root.translateMsgToEn = translateMsgToEn;
+  root.translateToolLogTextToEn = translateToolLogTextToEn;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

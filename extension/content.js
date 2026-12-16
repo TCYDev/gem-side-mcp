@@ -13,6 +13,7 @@
   window.__gscContentVersion = currentVersion;
   const S = globalThis.GEMINI_SELECTORS;
   let contentLang = 'zh';
+  const ct = (zh, en) => (contentLang === 'en' ? en : zh);
 
   // 光标下的路径片段：含 / 或 \\，不含空白与常见标点
   const PATH_TOKEN_RE = /[^\s"'<>|，。；：、（）【】《》,;]+/g;
@@ -333,7 +334,7 @@
   async function sendTextToPage(text, opts = {}) {
     const defer = !!(opts && opts.defer);
     const editor = gscFirst(S.editor);
-    if (!editor) return { ok: false, error: '未找到输入框' };
+    if (!editor) return { ok: false, error: ct('未找到输入框', 'Gemini editor not found') };
     editor.focus();
     const sel = window.getSelection();
     const r = document.createRange();
@@ -361,7 +362,7 @@
       }
       await new Promise((res) => setTimeout(res, 600));
     }
-    return { ok: false, error: '发送按钮一直不可用', sent: false };
+    return { ok: false, error: ct('发送按钮一直不可用', 'The send button stayed inactive'), sent: false };
   }
 
   function findEditor() {
@@ -370,7 +371,7 @@
 
   function insertTextToPage(text) {
     const editor = findEditor();
-    if (!editor) return { ok: false, error: '未找到 Gemini 输入框' };
+    if (!editor) return { ok: false, error: ct('未找到 Gemini 输入框', 'Gemini editor not found') };
     editor.focus();
     const cur = (editor.innerText || '').trim();
     const prefix = cur ? '\n' : '';
@@ -391,7 +392,7 @@
 
   async function pasteImageToPage({ dataUrl, filename = 'frame.jpg', caption = '' }) {
     const editor = findEditor();
-    if (!editor) return { ok: false, error: '未找到 Gemini 输入框' };
+    if (!editor) return { ok: false, error: ct('未找到 Gemini 输入框', 'Gemini editor not found') };
     editor.focus();
     const resp = await fetch(dataUrl);
     const blob = await resp.blob();

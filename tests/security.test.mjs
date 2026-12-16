@@ -164,6 +164,20 @@ try {
     'checkpoint undo and handoff confirmations follow the UI language'
   );
   check(/syncActionTitle/.test(bgSrc) && /chrome\.action\.setTitle/.test(bgSrc) && /storage\.onChanged/.test(bgSrc), 'extension action tooltip follows the UI language');
+  check(
+    globalThis.translateToolLogTextToEn('等待侧栏审批') === 'Awaiting Side Panel approval'
+      && JSON.parse(globalThis.translateToolLogTextToEn('{"ok":true,"note":"已注入当前 Gemini 页面，并会在本轮回复结束后自动发送","pushed":["assets/a.jpg"]}')).note === 'Injected into the current Gemini page; will send automatically after this reply ends'
+      && tr('工作区读取失败：不是有效目录：C:\\bad') === 'Workspace load failed: Not a valid directory: C:\\bad',
+    'bridge tool logs and nested API errors translate, while result data is preserved'
+  );
+  const contentSrcLocalized = fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8');
+  check(
+    panelHtml.includes('data-i18n="quota_loading"') && /Quota read failed/.test(panelSrc4) && /document\.title = l === 'en'/.test(panelSrc4)
+      && enhSrc.includes('Local website preview') && enhSrc.includes('Insert URL') && /refreshWebPreviewLabels/.test(enhSrc)
+      && panelSrc4.includes('translateToolLogTextToEn') && /const ct =/.test(contentSrcLocalized)
+      && contentSrcLocalized.includes('Gemini editor not found') && /function bgT/.test(bgSrc),
+    'quota, local-web preview, content-script and tool-log UI strings follow the language'
+  );
   check(/function tokenFromPointElement/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')) && /function deepElementAtPoint/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')), 'shadow DOM selectors and path fallback');
   check((manifest.optional_host_permissions || []).includes('<all_urls>'), 'optional tab screenshot host permission declared');
   check(panelHtml.includes('id="cfgShotPerm"') && panelJs2.includes('chrome.permissions.request'), 'side panel offers opt-in screenshot permission');

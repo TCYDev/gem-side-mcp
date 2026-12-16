@@ -917,7 +917,7 @@
   async function refreshRunningTail(jobId, preEl) {
     try {
       const d = await apiGet('/running/tail', { id: jobId });
-      const text = [d.out || '', d.err ? '\n[stderr]\n' + d.err : ''].join('').trim() || '(暂无输出…)';
+      const text = [d.out || '', d.err ? '\n[stderr]\n' + d.err : ''].join('').trim() || L('(暂无输出…)', '(no output yet…)');
       if (preEl) {
         preEl.textContent = text;
         preEl.scrollTop = preEl.scrollHeight;
@@ -1254,6 +1254,22 @@
     if (webModeBtn) webModeBtn.style.display = 'none';
   }
 
+  function refreshWebPreviewLabels() {
+    if (typeof viewEl === 'undefined' || !viewEl || !viewEl.classList.contains('on')) return;
+    const title = viewTitle ? String(viewTitle.textContent || '') : '';
+    if (activeWebUrl && (title === '本地网站预览' || title === 'Local website preview')) {
+      if (viewTitle) viewTitle.textContent = L('本地网站预览', 'Local website preview');
+      if (viewSendBtn) {
+        viewSendBtn.textContent = L('插网址', 'Insert URL');
+        viewSendBtn.title = L('把当前网址插入输入框', 'Insert the current URL into the composer');
+      }
+      return;
+    }
+    if (activeHtmlItem && webModeBtn) {
+      webModeBtn.textContent = htmlShowingSource ? L('看网页', 'Page') : L('看源码', 'Source');
+    }
+  }
+
   function postLangToPreview() {
     if (!activeHtmlItem) return;
     const frame = typeof viewBody !== 'undefined' ? viewBody.querySelector('iframe') : null;
@@ -1296,12 +1312,13 @@
     activePreviewTicket = '';
     htmlShowingSource = false;
     currentFile = null;
-    if (typeof viewTitle !== 'undefined' && viewTitle) viewTitle.textContent = '本地网站预览';
+    if (typeof viewTitle !== 'undefined' && viewTitle) viewTitle.textContent = L('本地网站预览', 'Local website preview');
     if (typeof viewEl !== 'undefined' && viewEl) viewEl.classList.add('on');
     if (webBar) webBar.style.display = 'flex';
     if (webModeBtn) webModeBtn.style.display = 'none';
     if (viewSendBtn) {
-      viewSendBtn.textContent = '插网址';
+      viewSendBtn.textContent = L('插网址', 'Insert URL');
+      viewSendBtn.title = L('把当前网址插入输入框', 'Insert the current URL into the composer');
       viewSendBtn.onclick = () => insertPathToChat(activeWebUrl);
     }
     if (viewSendBtn2) viewSendBtn2.style.display = 'none';
@@ -1328,7 +1345,7 @@
     if (webBar) webBar.style.display = 'flex';
     if (webModeBtn) {
       webModeBtn.style.display = '';
-      webModeBtn.textContent = '看源码';
+      webModeBtn.textContent = L('看源码', 'Source');
     }
     renderWebIframe(prevUrl);
   }
@@ -1361,7 +1378,7 @@
       if (!activeHtmlItem) return;
       htmlShowingSource = !htmlShowingSource;
       if (htmlShowingSource) {
-        webModeBtn.textContent = '看网页';
+        webModeBtn.textContent = L('看网页', 'Page');
         viewBody.textContent = '';
         try {
           const { blob } = await apiBinary(activeHtmlItem.path);
@@ -1370,7 +1387,7 @@
           viewBody.appendChild(pre);
         } catch (e) { msg('读取源码失败：' + e.message); }
       } else {
-        webModeBtn.textContent = '看源码';
+        webModeBtn.textContent = L('看源码', 'Source');
         renderWebIframe(activeWebUrl);
       }
     };
@@ -1616,7 +1633,10 @@
     hideWebBar,
     setMcpStatus,
     refreshMcpStatusLang,
-    refreshPreviewActionsLang: () => currentPreviewItem && updatePreviewActions(currentPreviewItem),
+    refreshPreviewActionsLang: () => {
+      if (currentPreviewItem) updatePreviewActions(currentPreviewItem);
+      refreshWebPreviewLabels();
+    },
     refreshPreviewPageLang: postLangToPreview,
     rememberWorkspace,
     quickSendFile,
@@ -1645,7 +1665,7 @@
       expandedJobId = jobId;
       const pre = document.createElement('div');
       pre.className = 'run-tail';
-      pre.textContent = '加载日志中…';
+      pre.textContent = L('加载日志中…', 'Loading log…');
       container.appendChild(pre);
       refreshRunningTail(jobId, pre);
       tailTimer = setInterval(() => refreshRunningTail(jobId, pre), 1500);

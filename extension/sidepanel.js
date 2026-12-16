@@ -83,7 +83,7 @@ async function openLocal(p) {
 // ---------- 额度 ----------
 async function fetchQuota() {
   const res = await chrome.runtime.sendMessage({ type: 'gsc-quota-relay' });
-  if (!res || !res.ok) throw new Error((res && res.error) || '额度读取失败');
+  if (!res || !res.ok) throw new Error((res && res.error) || L('额度读取失败', 'Quota read failed'));
   return res.pools || { five: null, weekly: null };
 }
 
@@ -119,9 +119,10 @@ async function renderQuota() {
     qtimeEl.textContent = L('更新 ', 'Upd ') + new Date().toLocaleTimeString(window.__gscLang === 'en' ? 'en-US' : 'zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
   } catch (e) {
     if (lastQuota) {
-      if (qtimeEl) qtimeEl.textContent = '额度读取受限，稍后重试';
+      if (qtimeEl) qtimeEl.textContent = L('额度读取受限，稍后重试', 'Quota read is limited; retry later');
     } else if (quotaLeft) {
-      quotaLeft.innerHTML = '<div class="err">额度读取失败：' + esc(e.message) + '</div>';
+      const quotaErr = window.__gscLang === 'en' && typeof translateMsgToEn === 'function' ? translateMsgToEn(e.message) : e.message;
+      quotaLeft.innerHTML = '<div class="err">' + L('额度读取失败：', 'Quota read failed: ') + esc(quotaErr) + '</div>';
       if (qtimeEl) qtimeEl.textContent = '';
     }
   }
@@ -269,7 +270,7 @@ async function preview(it) {
     await window.__gscEnh.openHtmlPreview(it);
   } else if (it.kind === 'text') {
     if (it.size > 5 * 1024 * 1024) {
-      showFallback(`文本 ${(it.size / 1048576).toFixed(1)}MB 过大，请用「打开」`);
+      showFallback(L(`文本 ${(it.size / 1048576).toFixed(1)}MB 过大，请用「打开」`, `Text file (${(it.size / 1048576).toFixed(1)}MB) is too large; use Open`));
     } else {
       try {
         const { blob } = await apiBinary(it.path);
@@ -287,7 +288,7 @@ async function preview(it) {
     } catch (e) { showFallback(e.message); }
   } else if (it.kind === 'video') {
     if (it.size > 200 * 1024 * 1024) {
-      showFallback(`视频 ${(it.size / 1048576).toFixed(0)}MB 超过内嵌上限，请用「打开」`);
+      showFallback(L(`视频 ${(it.size / 1048576).toFixed(0)}MB 超过内嵌上限，请用「打开」`, `Video (${(it.size / 1048576).toFixed(0)}MB) exceeds the inline preview limit; use Open`));
     } else {
       try {
         const { blob, type } = await apiBinary(it.path);
@@ -299,14 +300,14 @@ async function preview(it) {
       } catch (e) { showFallback(e.message); }
     }
   } else {
-    showFallback('该类型不支持内嵌预览，请用「定位」或「打开」');
+    showFallback(L('该类型不支持内嵌预览，请用「定位」或「打开」', 'This file type has no inline preview; use Reveal or Open'));
   }
 }
 
 function showFallback(text) {
   const d = document.createElement('div');
   d.className = 'fallback';
-  d.textContent = text;
+  d.textContent = window.__gscLang === 'en' && typeof translateMsgToEn === 'function' ? translateMsgToEn(text) : text;
   viewBody.appendChild(d);
 }
 
@@ -868,10 +869,10 @@ const KIND_ICON = { image: '🖼', video: '🎬', pdf: '📕', text: '📝', off
 function fmtDur(ms) {
   const s = Math.max(0, Math.floor(ms / 1000));
   const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
-  if (d) return d + ' 天 ' + h + ' 小时';
-  if (h) return h + ' 小时 ' + m + ' 分';
-  if (m) return m + ' 分';
-  return s + ' 秒';
+  if (d) return L(d + ' 天 ' + h + ' 小时', d + 'd ' + h + 'h');
+  if (h) return L(h + ' 小时 ' + m + ' 分', h + 'h ' + m + 'm');
+  if (m) return L(m + ' 分', m + 'm');
+  return L(s + ' 秒', s + 's');
 }
 
 function setLowerTab(t) {
@@ -928,13 +929,16 @@ function drawTools() {
   updateLowerBadges();
   lowerBody.textContent = '';
   if (!toolCache.length) return emptyHint(L('还没有工具调用', 'No tool calls yet'));
+  const isEnLog = window.__gscLang === 'en';
+  const localizeLog = (value) => (isEnLog && typeof translateToolLogTextToEn === 'function' ? translateToolLogTextToEn(value) : value);
   for (const it of toolCache) {
     const wrap = document.createElement('div');
     wrap.className = 'tl-wrap';
     const row = document.createElement('div');
     row.className = 'tl' + (it.ok ? '' : ' is-err');
-    const time = it.at ? new Date(it.at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
-    const detail = (it.ok ? it.result : it.error) || it.args || '';
+    const time = it.at ? new Date(it.at).toLocaleTimeString(isEnLog ? 'en-US' : 'zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+    const rawDetail = it.ok ? it.result : it.error;
+    const detail = rawDetail ? localizeLog(rawDetail) : (it.args || '');
     row.innerHTML =
       '<span class="tl-time">' + time + '</span>' +
       '<span class="tl-name">' + esc(it.tool) + '</span>' +
@@ -945,7 +949,7 @@ function drawTools() {
     exp.className = 'tl-exp';
     exp.textContent =
       (it.args ? L('参数：', 'Args: ') + it.args + '\n' : '') +
-      (it.ok ? (L('返回：', 'Result: ') + (it.result || L('(无)', '(none)'))) : (L('错误：', 'Error: ') + (it.error || L('(未知错误)', '(unknown)'))));
+      (it.ok ? (L('返回：', 'Result: ') + (it.result ? localizeLog(it.result) : L('(无)', '(none)'))) : (L('错误：', 'Error: ') + (it.error ? localizeLog(it.error) : L('(未知错误)', '(unknown)'))));
     row.onclick = () => wrap.classList.toggle('open');
     wrap.appendChild(row);
     wrap.appendChild(exp);
@@ -971,7 +975,7 @@ function drawRunning() {
       '<span class="run-cmd"></span>' +
       '<span class="run-time">' + fmtClock(elapsed) + '</span>' +
       '<button class="btn run-kill">' + L('终止', 'Kill') + '</button>';
-    row.querySelector('.run-cmd').textContent = j.cmd || '(命令)';
+    row.querySelector('.run-cmd').textContent = j.cmd || L('(命令)', '(command)');
     row.title = (j.cwd || '') + '\n' + (j.cmd || '');
     row.querySelector('.run-kill').onclick = async (e) => {
       e.stopPropagation();
@@ -1013,7 +1017,7 @@ function drawChanges() {
       const r = document.createElement('div'); r.className = 'cp-row' + (cp.reverted ? ' cp-rev' : '');
       const stat = cp.isDir
         ? (cp.snapshotSkipped ? L('目录·快照未完成', 'Dir·not snapshotted') : L('目录', 'Dir') + ' ' + (cp.beforeFiles || 0) + '→' + (cp.afterFiles || 0))
-        : (cp.isText ? `<span class="cp-add">+${cp.add}</span> <span class="cp-del">-${cp.del}</span>` : (cp.existed ? '已修改' : '新建'));
+        : (cp.isText ? `<span class="cp-add">+${cp.add}</span> <span class="cp-del">-${cp.del}</span>` : (cp.existed ? L('已修改', 'Modified') : L('新建', 'Created')));
       const undoHtml = cp.reverted
         ? `<span class="cp-stat">${L('已撤回', 'Undone')}</span>`
         : (cp.snapshotSkipped ? `<span class="cp-stat">${L('无法撤回', 'No undo')}</span>` : `<button class="cp-btn cp-undo">${L('撤回', 'Undo')}</button>`);
@@ -1273,7 +1277,7 @@ window.__gscShowPath = showPath;
 
   const I18N = {
     zh: {
-      ws_switch: '切换', ws_ph: '工作区路径，例如 D:\\Projects\\my-app',
+      ws_switch: '切换', ws_ph: '工作区路径，例如 D:\\Projects\\my-app', quota_loading: '读取额度…',
       pm_read: '只读', pm_write: '工作区', pm_full: '完全',
       local_web: '本地网站',
       cat_chat: '对话', btn_pack_new: '交接新开', btn_handoff: '生成交接', btn_new_chat: '新建对话',
@@ -1283,7 +1287,7 @@ window.__gscShowPath = showPath;
       auto_wake: '自动唤醒', ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', cfg_tunnel_auto: '随浏览器启停 Tailscale 隧道（关闭浏览器约 2–3 分钟后自动关闭；仅 Tailscale）', tunnel_toggle: '隧道', cfg_cmd_mode: '命令确认策略', cfg_cmd_auto: '自动（仅高危）', cfg_cmd_every: '逐条确认', cfg_cmd_full: '完全（不审批）', cmd_mode_prefix: '命令', cmd_quick_auto: '自动', cmd_quick_every: '逐条', cmd_quick_full: '不审批', cfg_shot_perm: '标签页截图权限', cfg_shot_grant: '允许截取标签页', cfg_shot_revoke: '撤销标签页截图权限', cfg_shot_granted: '已授权', cfg_shot_not_granted: '未授权', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '取消',
     },
     en: {
-      ws_switch: 'Switch', ws_ph: 'Workspace path, e.g. D:\\Projects\\my-app',
+      ws_switch: 'Switch', ws_ph: 'Workspace path, e.g. D:\\Projects\\my-app', quota_loading: 'Reading quota…',
       pm_read: 'Read', pm_write: 'Write', pm_full: 'Full',
       local_web: 'Web',
       cat_chat: 'Chat', btn_pack_new: 'Pack & New', btn_handoff: 'Handoff', btn_new_chat: 'New Chat',
@@ -1381,6 +1385,7 @@ window.__gscShowPath = showPath;
     const l = lang === 'en' ? 'en' : 'zh';
     window.__gscLang = l;
     document.documentElement.lang = l === 'en' ? 'en' : 'zh-CN';
+    document.title = l === 'en' ? 'GemSideMCP · Local workspace' : 'GemSideMCP · 本地工作区';
     try { localStorage.setItem('gsc_lang', l); } catch {}
     try { chrome.storage.local.set({ gscLang: l }); } catch {}
     try { if (TOKEN) fetch(`${API}/permission`, { headers: authHeaders() }).catch(() => {}); } catch {}

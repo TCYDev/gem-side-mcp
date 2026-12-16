@@ -12,9 +12,12 @@ async function getBridgeCfg() {
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 
+let bgLang = 'zh';
+function bgT(zh, en) { return bgLang === 'en' ? en : zh; }
 function syncActionTitle(lang) {
+  bgLang = lang === 'en' ? 'en' : 'zh';
   try {
-    const title = lang === 'en' ? 'Open GemSideMCP local workspace' : '打开 GemSideMCP 本地工作区';
+    const title = bgLang === 'en' ? 'Open GemSideMCP local workspace' : '打开 GemSideMCP 本地工作区';
     const p = chrome.action.setTitle({ title });
     if (p && typeof p.catch === 'function') p.catch(() => {});
   } catch (e) {}
@@ -213,11 +216,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === 'gsc-quota-relay') {
     chrome.tabs.query({}, (all) => {
       const list = (all || []).filter((t) => (t.url || '').includes('gemini.google.com'));
-      if (!list.length) { sendResponse({ ok: false, error: '没有 Gemini 标签页' }); return; }
+      if (!list.length) { sendResponse({ ok: false, error: bgT('没有 Gemini 标签页', 'No Gemini tab found') }); return; }
       const ordered = list.slice().sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0));
       let i = 0;
       const tryNext = () => {
-        if (i >= ordered.length) { sendResponse({ ok: false, error: '内容脚本未响应（刷新 Gemini 页面）' }); return; }
+        if (i >= ordered.length) { sendResponse({ ok: false, error: bgT('内容脚本未响应（刷新 Gemini 页面）', 'Content script did not respond (refresh the Gemini tab)') }); return; }
         const t = ordered[i++];
         chrome.tabs.sendMessage(t.id, { type: 'gsc-quota-fetch' }, (res) => {
           if (chrome.runtime.lastError || !res) return tryNext();
@@ -235,11 +238,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'gsc-conv-relay') {
     chrome.tabs.query({}, (all) => {
       const list = (all || []).filter((t) => (t.url || '').includes('gemini.google.com'));
-      if (!list.length) { sendResponse({ ok: false, error: '没有 Gemini 标签页' }); return; }
+      if (!list.length) { sendResponse({ ok: false, error: bgT('没有 Gemini 标签页', 'No Gemini tab found') }); return; }
       const ordered = list.slice().sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0));
       let i = 0;
       const tryNext = () => {
-        if (i >= ordered.length) { sendResponse({ ok: false, error: '内容脚本未注入（刷新 Gemini 页面）' }); return; }
+        if (i >= ordered.length) { sendResponse({ ok: false, error: bgT('内容脚本未注入（刷新 Gemini 页面）', 'Content script not injected (refresh the Gemini tab)') }); return; }
         const t = ordered[i++];
         chrome.tabs.sendMessage(t.id, { type: 'gsc-conv-stats' }, (res) => {
           if (chrome.runtime.lastError || !res) return tryNext();
