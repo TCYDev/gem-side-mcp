@@ -82,7 +82,7 @@ function killTree(pid) {
 const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'gsc-run-'));
 const SERVER_NAME = 'gem-side-mcp';
 const PREVIEW_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; form-action 'self'; frame-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; sandbox allow-scripts allow-same-origin allow-forms allow-modals";
-const SERVER_VERSION = '1.0.13';
+const SERVER_VERSION = '1.0.14';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 // Paths run_cmd children may read but never modify: the bridge code, the repo
 // it was started from, the Node runtime running it, plus MCP_PROTECT_PATHS

@@ -4,6 +4,11 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.14] - 2026-12-16
+
+### Fixed
+- Follow-up to 1.0.13: broaden composer attachment detection to all rendered images (including remote https thumbnails), composer canvases and CSS background images. A pending baseline is stored after the first accepted attachment so automatic sending only fires when newly attached media is still present.
+
 ## [1.0.13] - 2026-12-16
 
 ### Fixed

@@ -143,20 +143,27 @@
             return editor.closest('input-area-v2, input-area, .input-area-container, rich-textarea, form') || document;
           }
           function countPreviews() {
-            const seen = new Set(allSel(gscSel.attachments));
-            const root = composerRoot();
-            for (const img of root.querySelectorAll('img')) {
+            const seen = new Set();
+            for (const img of document.querySelectorAll('img')) {
               try {
                 const r = img.getBoundingClientRect();
                 if (r.width >= 32 && r.height >= 32) seen.add(img);
               } catch {}
             }
-            for (const img of document.querySelectorAll('img')) {
-              const src = img.getAttribute('src') || '';
-              if (!/^(blob:|data:image)/i.test(src)) continue;
+            for (const s of gscSel.attachments || []) {
+              try { for (const el of document.querySelectorAll(s)) seen.add(el); } catch {}
+            }
+            const root = composerRoot();
+            for (const el of root.querySelectorAll('canvas')) {
+              try { const r = el.getBoundingClientRect(); if (r.width >= 32 && r.height >= 32) seen.add(el); } catch {}
+            }
+            for (const el of root.querySelectorAll('*')) {
               try {
-                const r = img.getBoundingClientRect();
-                if (r.width >= 32 && r.height >= 32) seen.add(img);
+                const cs = getComputedStyle(el);
+                if (cs.backgroundImage && cs.backgroundImage !== 'none' && /url\(/.test(cs.backgroundImage)) {
+                  const r = el.getBoundingClientRect();
+                  if (r.width >= 32 && r.height >= 32) seen.add(el);
+                }
               } catch {}
             }
             return seen.size;
@@ -220,6 +227,7 @@
             }
           }
 
+          if (attached && window.__gscPendingBaseline === undefined) window.__gscPendingBaseline = before;
           if (attached && captionArg) {
             await new Promise((r) => setTimeout(r, 150));
             editor.focus();
@@ -273,32 +281,47 @@
           const editor = firstSel(gscSel.editor);
           if (!editor) return { ok: false, sent: false, error: '未找到 Gemini 输入框' };
           function countAttachments() {
-            const seen = new Set(allSel(gscSel.attachments));
-            const root = editor.closest('input-area-v2, input-area, .input-area-container, rich-textarea, form') || document;
-            for (const img of root.querySelectorAll('img')) {
+            const seen = new Set();
+            for (const img of document.querySelectorAll('img')) {
               try { const r = img.getBoundingClientRect(); if (r.width >= 32 && r.height >= 32) seen.add(img); } catch {}
             }
-            for (const img of document.querySelectorAll('img')) {
-              const src = img.getAttribute('src') || '';
-              if (!/^(blob:|data:image)/i.test(src)) continue;
-              try { const r = img.getBoundingClientRect(); if (r.width >= 32 && r.height >= 32) seen.add(img); } catch {}
+            for (const s of gscSel.attachments || []) {
+              try { for (const el of document.querySelectorAll(s)) seen.add(el); } catch {}
+            }
+            const root = editor.closest('input-area-v2, input-area, .input-area-container, rich-textarea, form') || document;
+            for (const el of root.querySelectorAll('canvas')) {
+              try { const r = el.getBoundingClientRect(); if (r.width >= 32 && r.height >= 32) seen.add(el); } catch {}
+            }
+            for (const el of root.querySelectorAll('*')) {
+              try {
+                const cs = getComputedStyle(el);
+                if (cs.backgroundImage && cs.backgroundImage !== 'none' && /url\(/.test(cs.backgroundImage)) {
+                  const r = el.getBoundingClientRect();
+                  if (r.width >= 32 && r.height >= 32) seen.add(el);
+                }
+              } catch {}
             }
             return seen.size;
           }
+          const baseline = (typeof window.__gscPendingBaseline === 'number') ? window.__gscPendingBaseline : null;
           const t0 = Date.now();
           let missingSince = 0;
           while (Date.now() - t0 < waitMs) {
             const stopBtn = allSel(gscSel.stopButton)[0] || null;
             const sendBtn = allSel(gscSel.sendButton).find((b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true') || null;
-            const hasAttachments = countAttachments() > 0;
+            const hasAttachments = baseline !== null ? countAttachments() > baseline : countAttachments() > 0;
             if (requireAtt && !hasAttachments) {
               if (!missingSince) missingSince = Date.now();
-              if (Date.now() - missingSince > 1500) return { ok: false, sent: false, reason: 'no_attachment' };
+              if (Date.now() - missingSince > 1500) {
+                delete window.__gscPendingBaseline;
+                return { ok: false, sent: false, reason: 'no_attachment' };
+              }
             } else {
               missingSince = 0;
             }
             if (!stopBtn && sendBtn && (!requireAtt || hasAttachments)) {
               sendBtn.click();
+              delete window.__gscPendingBaseline;
               return { ok: true, sent: true };
             }
             await new Promise((r) => setTimeout(r, 300));
