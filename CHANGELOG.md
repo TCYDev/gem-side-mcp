@@ -4,6 +4,17 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.13] - 2026-12-16
+
+### Fixed
+- **Tab screenshots now explain/fix the Chrome permission gate**: `capture_screenshot(mode="tab")` now requests the required `<all_urls>` permission as an opt-in optional host permission via **连接设置 → 允许截取标签页**; denial produces an actionable message.
+- **Side-panel image pushes no longer duplicate or report false failure**: image thumbnails are now detected in the composer (generic image/blob detection), so upload strategies stop after the first success; captions are inserted only when an attachment was accepted.
+- **Side-panel pushes now auto-send and no longer inject the local path automatically**; direct file-row/preview sends upload and then send, while `push_image_to_gemini` defers auto-send until the current Gemini reply ends instead of timing out in the same turn.
+- `fs_read_batch` / directory listings ignore the stale `.chrome-debug-profile` directory.
+
+### Changed
+- `push_image_to_gemini` reports `auto_send_queued: true` when auto-send is scheduled after the current MCP reply.
+
 ## [1.0.12] - 2026-12-16
 
 ### Security

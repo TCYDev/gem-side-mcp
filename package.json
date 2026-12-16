@@ -1,6 +1,6 @@
 {
   "name": "gem-side-mcp",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "description": "Turn official Gemini Web (gemini.google.com) into a local desktop AI workspace — zero reverse proxy, zero Cookie scraping, zero CDP/9222.",
   "type": "module",
   "private": true,

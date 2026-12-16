@@ -259,7 +259,7 @@ async function renderFiles() {
     const sendSvg = '<svg class="ico" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>';
     const citeSvg = '<svg class="ico" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
     const canDirectSend = ['image', 'pdf', 'video', 'audio'].includes(it.kind);
-    row.innerHTML = `<span class="row-ico ${it.kind === 'dir' ? 'dir' : ''}">${svgIcon(it.kind)}</span><span class="name">${esc(it.name)}</span>${canDirectSend ? '<button class="row-send" title="一键作为附件发到对话">' + sendSvg + '</button>' : ''}<button class="row-cite" title="插入相对路径到输入框">${citeSvg}</button><span class="kind">${it.kind === 'dir' ? '' : Math.round(it.size / 1024) + ' KB'}</span>`;
+    row.innerHTML = `<span class="row-ico ${it.kind === 'dir' ? 'dir' : ''}">${svgIcon(it.kind)}</span><span class="name">${esc(it.name)}</span>${canDirectSend ? '<button class="row-send" title="一键发送到对话">' + sendSvg + '</button>' : ''}<button class="row-cite" title="插入相对路径到输入框">${citeSvg}</button><span class="kind">${it.kind === 'dir' ? '' : Math.round(it.size / 1024) + ' KB'}</span>`;
     row.title = it.path;
     const sendBtn = row.querySelector('.row-send');
     if (sendBtn) {
@@ -1326,7 +1326,7 @@ window.__gscShowPath = showPath;
       cat_content: '内容', btn_copy_reply: '复制回复', btn_save_img: '保存新图', btn_copy_code: '复制代码',
       cat_tools: '协作', btn_call_mcp: '调用 MCP', btn_retry_at: '补 @ 重发', btn_open_dir: '打开目录',
       tab_tools: '工具', tab_running: '运行中', tab_artifacts: '交付', tab_changes: '变更', tab_goals: '目标',
-      auto_wake: '自动唤醒', ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', cfg_tunnel_auto: '随浏览器启停 Tailscale 隧道（关闭浏览器约 2–3 分钟后自动关闭；仅 Tailscale）', tunnel_toggle: '隧道', cfg_cmd_mode: '命令确认策略', cfg_cmd_auto: '自动（仅高危）', cfg_cmd_every: '逐条确认', cfg_cmd_full: '完全（不审批）', cmd_mode_prefix: '命令', cmd_quick_auto: '自动', cmd_quick_every: '逐条', cmd_quick_full: '不审批', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '取消',
+      auto_wake: '自动唤醒', ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', cfg_tunnel_auto: '随浏览器启停 Tailscale 隧道（关闭浏览器约 2–3 分钟后自动关闭；仅 Tailscale）', tunnel_toggle: '隧道', cfg_cmd_mode: '命令确认策略', cfg_cmd_auto: '自动（仅高危）', cfg_cmd_every: '逐条确认', cfg_cmd_full: '完全（不审批）', cmd_mode_prefix: '命令', cmd_quick_auto: '自动', cmd_quick_every: '逐条', cmd_quick_full: '不审批', cfg_shot_perm: '标签页截图权限', cfg_shot_grant: '允许截取标签页', cfg_shot_granted: '已授权', cfg_shot_not_granted: '未授权', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '取消',
     },
     en: {
       ws_switch: 'Switch', ws_ph: 'Workspace path, e.g. D:\\Projects\\my-app',
@@ -1336,7 +1336,7 @@ window.__gscShowPath = showPath;
       cat_content: 'Data', btn_copy_reply: 'Copy Reply', btn_save_img: 'Save Img', btn_copy_code: 'Copy Code',
       cat_tools: 'MCP', btn_call_mcp: 'Call MCP', btn_retry_at: 'Retry @', btn_open_dir: 'Open Dir',
       tab_tools: 'Tools', tab_running: 'Active', tab_artifacts: 'Outputs', tab_changes: 'Diffs', tab_goals: 'Goals',
-      auto_wake: 'Auto-Wake', ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', cfg_tunnel_auto: 'Auto Tailscale tunnel while the browser is open (closes ~2–3 min after the browser closes)', tunnel_toggle: 'Tunnel', cfg_cmd_mode: 'Command confirmation policy', cfg_cmd_auto: 'Auto (high-risk only)', cfg_cmd_every: 'Confirm every command', cfg_cmd_full: 'Full (no approval)', cmd_mode_prefix: 'Cmd', cmd_quick_auto: 'Auto', cmd_quick_every: 'Every', cmd_quick_full: 'Full', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
+      auto_wake: 'Auto-Wake', ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', cfg_tunnel_auto: 'Auto Tailscale tunnel while the browser is open (closes ~2–3 min after the browser closes)', tunnel_toggle: 'Tunnel', cfg_cmd_mode: 'Command confirmation policy', cfg_cmd_auto: 'Auto (high-risk only)', cfg_cmd_every: 'Confirm every command', cfg_cmd_full: 'Full (no approval)', cmd_mode_prefix: 'Cmd', cmd_quick_auto: 'Auto', cmd_quick_every: 'Every', cmd_quick_full: 'Full', cfg_shot_perm: 'Tab screenshot permission', cfg_shot_grant: 'Allow tab screenshots', cfg_shot_granted: 'Granted', cfg_shot_not_granted: 'Not granted', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
     },
   };
 
@@ -1382,6 +1382,8 @@ window.__gscShowPath = showPath;
   const cfgClose = document.getElementById('cfgClose');
   const cfgRevoke = document.getElementById('cfgRevoke');
   const cfgCmdMode = document.getElementById('cfgCmdMode');
+  const cfgShotPerm = document.getElementById('cfgShotPerm');
+  const cfgShotState = document.getElementById('cfgShotState');
   const cmdPolicyBtns = Array.from(document.querySelectorAll('[data-cmd-mode]'));
   let currentCmdMode = 'auto';
   function renderCommandPolicy(mode) {
@@ -1421,6 +1423,29 @@ window.__gscShowPath = showPath;
   if (cfgCmdMode) cfgCmdMode.onchange = () => applyCommandPolicy(cfgCmdMode.value || 'auto');
   for (const btn of cmdPolicyBtns) btn.onclick = () => applyCommandPolicy(btn.dataset.cmdMode || 'auto');
 
+  async function refreshShotPermission() {
+    if (!cfgShotPerm || !cfgShotState) return;
+    try {
+      const granted = !!(await chrome.permissions.contains({ origins: ['<all_urls>'] }));
+      cfgShotPerm.disabled = granted;
+      cfgShotState.textContent = granted ? L('已授权', 'Granted') : L('未授权', 'Not granted');
+    } catch (e) {
+      cfgShotState.textContent = L('权限检查失败', 'Permission check failed');
+    }
+  }
+  if (cfgShotPerm) {
+    cfgShotPerm.onclick = async () => {
+      try {
+        const granted = await chrome.permissions.request({ origins: ['<all_urls>'] });
+        if (granted) msg(L('已允许标签页截图；现在可以重试截图。', 'Tab screenshot permission granted; retry the capture.'));
+        else msg(L('未授予标签页截图权限。', 'Tab screenshot permission was not granted.'));
+        await refreshShotPermission();
+      } catch (e) {
+        msg(L('请求权限失败：', 'Permission request failed: ') + (e.message || e));
+      }
+    };
+  }
+
   function openCfg() {
     if (!cfgCard) return;
     if (cfgUrl) cfgUrl.value = API.replace(/\/api$/, '');
@@ -1429,6 +1454,7 @@ window.__gscShowPath = showPath;
     cfgCard.classList.add('on');
     loadCommandPolicy();
     loadTunnelState();
+    refreshShotPermission();
   }
 
   if (cfgToggle) cfgToggle.onclick = () => cfgCard?.classList.toggle('on') ? openCfg() : null;

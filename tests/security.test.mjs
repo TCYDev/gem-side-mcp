@@ -125,6 +125,11 @@ try {
   check(bgSrc.includes("files: ['gemini-selectors.js', 'content.js']"), 'background re-injects selector module');
   check(!bgSrc.includes("setTimeout(() => chrome.runtime.sendMessage(") && /sendShowPathWithRetry/.test(bgSrc), 'background messaging has retry/catch');
   check(/Promise\.resolve\(chrome\.runtime\.sendMessage\(/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')), 'content path-click message rejection handled');
+  const enhSrc = fs.readFileSync(path.join(HERE, '..', 'extension', 'enhancements_ui.js'), 'utf8');
+  check((manifest.optional_host_permissions || []).includes('<all_urls>'), 'optional tab screenshot host permission declared');
+  check(panelHtml.includes('id="cfgShotPerm"') && panelJs2.includes('chrome.permissions.request'), 'side panel offers opt-in screenshot permission');
+  check(enhSrc.includes('auto_send_queued') && enhSrc.includes('scheduleAutoSend') && /if \(attached && captionArg\)/.test(enhSrc), 'image push waits for attachments and defers auto-send');
+  check(serverSrc.includes('.chrome-debug-profile'), 'directory listings ignore stale chrome debug profile');
   sideToken = fs.readFileSync(path.join(data, 'sidecar_token.txt'), 'utf8').trim();
   check(/^sc_/.test(sideToken), 'sidecar token generated');
 

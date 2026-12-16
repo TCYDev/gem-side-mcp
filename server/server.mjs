@@ -82,7 +82,7 @@ function killTree(pid) {
 const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'gsc-run-'));
 const SERVER_NAME = 'gem-side-mcp';
 const PREVIEW_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; form-action 'self'; frame-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; sandbox allow-scripts allow-same-origin allow-forms allow-modals";
-const SERVER_VERSION = '1.0.12';
+const SERVER_VERSION = '1.0.13';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 // Paths run_cmd children may read but never modify: the bridge code, the repo
 // it was started from, the Node runtime running it, plus MCP_PROTECT_PATHS
@@ -423,7 +423,7 @@ async function toolPreviewGrid({
   return { content };
 }
 
-const IGNORE_DIRS = new Set(['.git', '__pycache__', 'node_modules', '.venv', 'venv', '.tmp', 'pylibs']);
+const IGNORE_DIRS = new Set(['.git', '__pycache__', 'node_modules', '.venv', 'venv', '.tmp', 'pylibs', '.chrome-debug-profile']);
 
 async function treeOf(dir, depth = 2) {
   const out = [];
@@ -854,7 +854,7 @@ async function pushViaExtension(paths, prompt = '', autoSend = true) {
   }
   try {
     const extRes = await callSidepanelRpc('push-images', { paths: relPaths, prompt: String(prompt || ''), auto_send: !!autoSend }, 30000);
-    if (extRes && extRes.ok) return { ok: true, via: 'extension', paths: relPaths, auto_sent: !!extRes.auto_sent };
+    if (extRes && extRes.ok) return { ok: true, via: 'extension', paths: relPaths, auto_sent: !!extRes.auto_sent, auto_send_queued: !!extRes.auto_send_queued };
     return { ok: false, error: (extRes && extRes.error) || '扩展推送失败' };
   } catch (e) {
     return { ok: false, error: String(e.message || e) };
@@ -869,7 +869,7 @@ async function toolPushImageToGemini(args) {
   if (panelSubs.size <= 0) throw new Error(PANEL_REQUIRED);
   const r = await pushViaExtension(list, a.prompt, a.auto_send !== false);
   if (!r.ok) throw new Error(r.error || '推送失败');
-  return ok({ ok: true, via: 'extension', pushed: r.paths, auto_sent: r.auto_sent, note: '已通过扩展注入当前 Gemini 页面' });
+  return ok({ ok: true, via: 'extension', pushed: r.paths, auto_sent: r.auto_sent, auto_send_queued: !!r.auto_send_queued, note: r.auto_send_queued ? '已注入当前 Gemini 页面，并会在本轮回复结束后自动发送' : '已通过扩展注入当前 Gemini 页面' });
 }
 
 // ---------- 桌面执行器（直接调用系统命令） ----------
@@ -1404,7 +1404,7 @@ const TOOLS = [
   },
   {
     name: 'capture_screenshot',
-    description: '截取 Windows 桌面全屏（mode="desktop"，PowerShell DPI 感知）或当前 Gemini 浏览器标签页（mode="tab"，需右侧侧栏处于打开状态，走扩展直连），存盘到工作区（默认 previews/screenshot-<mode>-<时间戳>.png）；设 push_to_gemini=true 时一步推入对话框审图。',
+    description: '截取 Windows 桌面全屏（mode="desktop"，PowerShell DPI 感知）或当前 Gemini 浏览器标签页（mode="tab"，需右侧侧栏处于打开状态，并先在侧栏连接设置中点击「允许截取标签页」授权；走扩展直连），存盘到工作区（默认 previews/screenshot-<mode>-<时间戳>.png）；设 push_to_gemini=true 时一步推入对话框审图。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1938,7 +1938,7 @@ const SIDECAR_TOKEN = (() => {
   return t;
 })();
 
-const SIDECAR_SKIP = new Set(['.git', 'node_modules', '__pycache__', '.tmp', 'pylibs', '.open-queue', 'dist', 'bin']);
+const SIDECAR_SKIP = new Set(['.git', 'node_modules', '__pycache__', '.tmp', 'pylibs', '.open-queue', '.chrome-debug-profile', 'dist', 'bin']);
 const IMG_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.svg']);
 const VID_EXT = new Set(['.mp4', '.webm', '.mov', '.m4v', '.mkv']);
 const OFFICE_EXT = new Set(['.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx']);

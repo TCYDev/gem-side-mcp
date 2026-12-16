@@ -597,6 +597,8 @@
   }
   #cfgCard textarea { resize: vertical; min-height: 44px; }
   #cfgCard .cfg-acts { display: flex; gap: 6px; margin-top: 8px; }
+  #cfgCard .cfg-shot-row { display: flex; align-items: center; gap: 8px; }
+  #cfgCard .cfg-shot-row .btn { padding: 5px 10px; font-size: 11px; }
   #cfgCard .cfg-save { flex: 1; background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
 </style>
 </head>
@@ -625,6 +627,12 @@
       <option value="every" data-i18n="cfg_cmd_every">逐条确认</option>
       <option value="full" data-i18n="cfg_cmd_full">完全（不审批）</option>
     </select></div>
+    <div class="cfg-row"><label data-i18n="cfg_shot_perm">标签页截图权限</label>
+      <div class="cfg-shot-row">
+        <button id="cfgShotPerm" class="btn" data-i18n="cfg_shot_grant">允许截取标签页</button>
+        <span id="cfgShotState" class="muted"></span>
+      </div>
+    </div>
     <div class="cfg-acts">
       <button id="cfgSave" class="btn cfg-save" data-i18n="cfg_save">测试并保存</button>
       <button id="cfgRevoke" class="btn" data-i18n="cfg_revoke">撤销全部授权</button>

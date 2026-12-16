@@ -139,8 +139,27 @@
             dt.items.add(fileObj);
             return dt;
           }
+          function composerRoot() {
+            return editor.closest('input-area-v2, input-area, .input-area-container, rich-textarea, form') || document;
+          }
           function countPreviews() {
-            return allSel(gscSel.attachments).length;
+            const seen = new Set(allSel(gscSel.attachments));
+            const root = composerRoot();
+            for (const img of root.querySelectorAll('img')) {
+              try {
+                const r = img.getBoundingClientRect();
+                if (r.width >= 32 && r.height >= 32) seen.add(img);
+              } catch {}
+            }
+            for (const img of document.querySelectorAll('img')) {
+              const src = img.getAttribute('src') || '';
+              if (!/^(blob:|data:image)/i.test(src)) continue;
+              try {
+                const r = img.getBoundingClientRect();
+                if (r.width >= 32 && r.height >= 32) seen.add(img);
+              } catch {}
+            }
+            return seen.size;
           }
           async function waitPreview(base, maxMs = 2200) {
             const t0 = Date.now();
@@ -160,7 +179,7 @@
             editor.dispatchEvent(new ClipboardEvent('paste', {
               bubbles: true, cancelable: true, composed: true, clipboardData: buildDT(),
             }));
-            attached = await waitPreview(before, 1500);
+            attached = await waitPreview(before, 3000);
           }
 
           // 策略 2：Drag & Drop 到 Gemini 的文件拖拽区（支持 PDF / MP4 / 音频 / 图片）
@@ -182,7 +201,7 @@
                   bubbles: true, cancelable: true, composed: true, dataTransfer: dtDrop,
                 }));
               }
-              attached = await waitPreview(before, 2000);
+              attached = await waitPreview(before, 3000);
               if (attached) break;
             }
           }
@@ -195,13 +214,13 @@
                 inp.files = buildDT().files;
                 inp.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
                 inp.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
-                attached = await waitPreview(before, 2000);
+                attached = await waitPreview(before, 3000);
                 if (attached) break;
               } catch {}
             }
           }
 
-          if (captionArg) {
+          if (attached && captionArg) {
             await new Promise((r) => setTimeout(r, 150));
             editor.focus();
             const cur = (editor.innerText || '').trim();
@@ -239,6 +258,73 @@
     const res = await fetch(dataUrl);
     const blob = await res.blob();
     return attachBlobInMainWorld({ blob, filename, mime: blob.type || 'image/jpeg', caption, preferPaste: true });
+  }
+
+  async function clickComposerSend({ timeoutMs = 30000, requireAttachment = true } = {}) {
+    const tab = await findGeminiTab();
+    if (!tab) return { ok: false, sent: false, error: '未找到打开的 Gemini 标签页' };
+    try {
+      const results = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        args: [GEMINI_SELECTORS, timeoutMs, requireAttachment],
+        func: async (gscSel, waitMs, requireAtt) => {
+          const allSel = (list, root = document) => { for (const s of list || []) { try { const n = root.querySelectorAll(s); if (n && n.length) return Array.from(n); } catch {} } return []; };
+          const firstSel = (list, root = document) => { for (const s of list || []) { try { const e = root.querySelector(s); if (e) return e; } catch {} } return null; };
+          const editor = firstSel(gscSel.editor);
+          if (!editor) return { ok: false, sent: false, error: '未找到 Gemini 输入框' };
+          function countAttachments() {
+            const seen = new Set(allSel(gscSel.attachments));
+            const root = editor.closest('input-area-v2, input-area, .input-area-container, rich-textarea, form') || document;
+            for (const img of root.querySelectorAll('img')) {
+              try { const r = img.getBoundingClientRect(); if (r.width >= 32 && r.height >= 32) seen.add(img); } catch {}
+            }
+            for (const img of document.querySelectorAll('img')) {
+              const src = img.getAttribute('src') || '';
+              if (!/^(blob:|data:image)/i.test(src)) continue;
+              try { const r = img.getBoundingClientRect(); if (r.width >= 32 && r.height >= 32) seen.add(img); } catch {}
+            }
+            return seen.size;
+          }
+          const t0 = Date.now();
+          let missingSince = 0;
+          while (Date.now() - t0 < waitMs) {
+            const stopBtn = allSel(gscSel.stopButton)[0] || null;
+            const sendBtn = allSel(gscSel.sendButton).find((b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true') || null;
+            const hasAttachments = countAttachments() > 0;
+            if (requireAtt && !hasAttachments) {
+              if (!missingSince) missingSince = Date.now();
+              if (Date.now() - missingSince > 1500) return { ok: false, sent: false, reason: 'no_attachment' };
+            } else {
+              missingSince = 0;
+            }
+            if (!stopBtn && sendBtn && (!requireAtt || hasAttachments)) {
+              sendBtn.click();
+              return { ok: true, sent: true };
+            }
+            await new Promise((r) => setTimeout(r, 300));
+          }
+          return { ok: false, sent: false, reason: 'timeout', error: '等待发送超时' };
+        },
+      });
+      return results?.[0]?.result || { ok: false, sent: false, error: '脚本无返回' };
+    } catch (e) {
+      return { ok: false, sent: false, error: String(e.message || e) };
+    }
+  }
+
+  let autoSendActive = false;
+  let autoSendTimer = null;
+  function scheduleAutoSend(delayMs = 800) {
+    if (autoSendActive) return true;
+    autoSendActive = true;
+    autoSendTimer = setTimeout(async () => {
+      autoSendTimer = null;
+      const r = await clickComposerSend({ timeoutMs: 120000, requireAttachment: true });
+      autoSendActive = false;
+      if (r?.sent) msg('已自动发送上传内容');
+      else if (r?.reason !== 'no_attachment') msg('已注入输入框，但未能自动发送：' + (r?.error || '等待发送超时') + '；请手动点击发送');
+    }, delayMs);
+    return true;
   }
 
   const sendToGeminiTab = (payload) => new Promise((resolve) => {
@@ -314,9 +400,9 @@
       const res = await pasteImageInMainWorld({
         dataUrl,
         filename: `frame_${stamp.replace(':', '-')}.jpg`,
-        caption: `${currentFile} @ ${stamp}`,
+        caption: stamp,
       });
-      if (res && res.ok) msg('已发送视频帧 ' + stamp + ' 到对话框');
+      if (res && res.ok) { scheduleAutoSend(); msg('视频帧 ' + stamp + ' 已上传，稍后自动发送'); }
       else msg('发送失败：' + (res?.error || ''));
     } catch (e) {
       msg('截帧失败：' + e.message);
@@ -333,10 +419,10 @@
         blob,
         filename: name,
         mime: type,
-        caption: currentFile,
+        caption: '',
         preferPaste: detectCategory(currentPreviewItem) === 'image',
       });
-      if (res && res.ok) msg(`已发送${label}（${(blob.size / 1048576).toFixed(2)}MB）到对话框`);
+      if (res && res.ok) { scheduleAutoSend(); msg(`${label} 已上传（${(blob.size / 1048576).toFixed(2)}MB），稍后自动发送`); }
       else msg('发送失败：' + (res?.error || ''));
     } catch (e) {
       msg('发送' + label + '失败：' + e.message);
@@ -907,34 +993,10 @@
           const r = await attachBlobInMainWorld({ blob, filename: name, mime: type, caption, preferPaste: isImg });
           if (!r?.ok) return replyExtRpc(id, { ok: false, error: r?.error || ('推送失败：' + p) });
         }
-        let autoSent = false;
-        if (payload.auto_send) {
-          const tab = await findGeminiTab();
-          if (tab) {
-            const sr = await chrome.scripting.executeScript({
-              target: { tabId: tab.id },
-              args: [GEMINI_SELECTORS],
-              func: async (gscSel) => {
-                // 等待当前回复结束（无停止按钮）且发送按钮可用，最多等 15 秒
-                const allSel = (list, root = document) => { for (const s of list || []) { try { const n = root.querySelectorAll(s); if (n && n.length) return Array.from(n); } catch {} } return []; };
-                const t0 = Date.now();
-                while (Date.now() - t0 < 15000) {
-                  const stopBtn = allSel(gscSel.stopButton)[0] || null;
-                  const sendBtn = allSel(gscSel.sendButton).find((b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true') || null;
-                  if (!stopBtn && sendBtn && sendBtn.getAttribute('aria-disabled') !== 'true') {
-                    sendBtn.click();
-                    return true;
-                  }
-                  await new Promise((r) => setTimeout(r, 300));
-                }
-                return false;
-              },
-            });
-            autoSent = !!sr?.[0]?.result;
-          }
-        }
-        msg(autoSent ? `已推送 ${paths.length} 张图并自动发送` : `已推送 ${paths.length} 张图到输入框`);
-        return replyExtRpc(id, { ok: true, auto_sent: autoSent });
+        const queued = !!payload.auto_send;
+        if (queued) scheduleAutoSend();
+        msg(queued ? `已推送 ${paths.length} 张图片到输入框，稍后自动发送` : `已推送 ${paths.length} 张图片到输入框`);
+        return replyExtRpc(id, { ok: true, auto_sent: false, auto_send_queued: queued });
       }
 
       if (action === 'send-text') {
@@ -963,7 +1025,11 @@
           msg('标签页截图完成');
           return replyExtRpc(id, { ok: true, base64, mime: 'image/png' });
         } catch (e) {
-          return replyExtRpc(id, { ok: false, error: '标签页截图失败：' + (e.message || e) });
+          const em = String(e.message || e);
+          if (/<all_urls>|activeTab/i.test(em)) {
+            return replyExtRpc(id, { ok: false, error: '标签页截图未授权：请在 GemSideMCP 侧栏「连接设置」中点击「允许截取标签页」，授权后再试。', needs_permission: true });
+          }
+          return replyExtRpc(id, { ok: false, error: '标签页截图失败：' + em });
         }
       }
 
@@ -1155,8 +1221,8 @@
       const { blob, type } = await apiBinary(it.path);
       const name = it.name || it.path.split('/').pop() || 'file';
       const isImg = it.kind === 'image' || /^image\//i.test(type);
-      const res = await attachBlobInMainWorld({ blob, filename: name, mime: type, caption: it.path, preferPaste: isImg });
-      if (res && res.ok) msg(`已一键直传 ${name}（${(blob.size / 1048576).toFixed(2)}MB）到对话框`);
+      const res = await attachBlobInMainWorld({ blob, filename: name, mime: type, caption: '', preferPaste: isImg });
+      if (res && res.ok) { scheduleAutoSend(); msg(`${name} 已上传（${(blob.size / 1048576).toFixed(2)}MB），稍后自动发送`); }
       else msg('直传失败：' + (res?.error || ''));
     } catch (e) {
       msg('直传失败：' + e.message);
