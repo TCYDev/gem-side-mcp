@@ -21,6 +21,16 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const DATA_DIR = path.resolve(process.env.MCP_DATA_DIR || path.join(ROOT, 'data'));
 fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+const UI_LANG_FILE = path.join(DATA_DIR, 'ui_lang.txt');
+let UI_LANG = 'zh';
+try { if (fs.readFileSync(UI_LANG_FILE, 'utf8').trim() === 'en') UI_LANG = 'en'; } catch {}
+function uiT(zh, en) { return UI_LANG === 'en' ? en : zh; }
+function setUiLang(lang) {
+  const l = lang === 'en' ? 'en' : (lang === 'zh' ? 'zh' : '');
+  if (!l || l === UI_LANG) return;
+  UI_LANG = l;
+  try { fs.writeFileSync(UI_LANG_FILE, l + '\n', 'utf8'); } catch {}
+}
 
 try {
   const envFile = path.join(ROOT, '.env');
@@ -91,6 +101,19 @@ const PREVIEW_SAVE_HELPER = `(function () {
     }
   }
   if (window.GSC && typeof window.GSC.saveCurrentPage === 'function') return;
+  var gscLang = 'zh';
+  try {
+    var gscLangParam = new URLSearchParams(location.search || '').get('lang');
+    if (gscLangParam === 'en') gscLang = 'en';
+  } catch (e) {}
+  function gscT(zh, en) { return gscLang === 'en' ? en : zh; }
+  try {
+    window.addEventListener('message', function (ev) {
+      var d = ev && ev.data;
+      if (!d || d.type !== 'gsc-lang') return;
+      gscLang = d.lang === 'en' ? 'en' : 'zh';
+    });
+  } catch (e) {}
   function trimText(v) { return String(v == null ? '' : v).trim(); }
   function associatedLabelText(el) {
     var direct = trimText(el.getAttribute('data-label') || el.getAttribute('aria-label'));
@@ -235,6 +258,7 @@ const PREVIEW_SAVE_HELPER = `(function () {
       html: opts.includeHtml === false ? undefined : html,
       htmlOmitted: opts.includeHtml !== false && html.length > 2000000 ? true : undefined,
       notify: opts.notify !== false,
+      lang: gscLang,
     };
     if (payloadSet) body.payload = payload;
     if (state !== undefined) body.state = state;
@@ -249,21 +273,30 @@ const PREVIEW_SAVE_HELPER = `(function () {
       result = { ok: false, error: String(e4) };
     }
     if (result && result.ok) {
-      var extra = '';
-      if (result.notified) extra = '，已通知 Gemini';
-      else if (result.notify_skipped === 'auto_wake_off') extra = '（自动唤醒已关闭，未通知 Gemini）';
-      else if (result.notify_skipped === 'no_panel') extra = '（侧栏未连接，未通知 Gemini）';
-      else if (result.notify_error) extra = '（未能通知 Gemini）';
-      showToast('已保存当前页面内容 → ' + (result.path || '') + extra + (result.htmlPath ? '（另有 ' + result.htmlPath + '）' : ''), true);
+      if (gscLang === 'en') {
+        var extraEn = '';
+        if (result.notified) extraEn = ', Gemini notified';
+        else if (result.notify_skipped === 'auto_wake_off') extraEn = ' (auto-wake off; Gemini not notified)';
+        else if (result.notify_skipped === 'no_panel') extraEn = ' (Side Panel not connected; Gemini not notified)';
+        else if (result.notify_error) extraEn = ' (could not notify Gemini)';
+        showToast('Saved current page content → ' + (result.path || '') + extraEn + (result.htmlPath ? ' (also ' + result.htmlPath + ')' : ''), true);
+      } else {
+        var extra = '';
+        if (result.notified) extra = '，已通知 Gemini';
+        else if (result.notify_skipped === 'auto_wake_off') extra = '（自动唤醒已关闭，未通知 Gemini）';
+        else if (result.notify_skipped === 'no_panel') extra = '（侧栏未连接，未通知 Gemini）';
+        else if (result.notify_error) extra = '（未能通知 Gemini）';
+        showToast('已保存当前页面内容 → ' + (result.path || '') + extra + (result.htmlPath ? '（另有 ' + result.htmlPath + '）' : ''), true);
+      }
     } else {
-      showToast('保存失败：' + ((result && result.error) || '未知错误'), false);
+      showToast(gscT('保存失败：', 'Save failed: ') + ((result && result.error) || gscT('未知错误', 'unknown error')), false);
     }
     if (typeof opts.onSaved === 'function') { try { opts.onSaved(result); } catch (e5) {} }
     return result;
   }
   window.GSC = Object.assign({}, window.GSC || {}, { saveCurrentPage: saveCurrentPage });
 })();`;
-const SERVER_VERSION = '1.0.26';
+const SERVER_VERSION = '1.0.27';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 // Paths run_cmd children may read but never modify: the bridge code, the repo
 // it was started from, the Node runtime running it, plus MCP_PROTECT_PATHS
@@ -963,9 +996,15 @@ async function toolRunCmd({ cmd = '', python_code = '', node_code = '', cwd = '.
       recentBgJobs.unshift(rec); if (recentBgJobs.length > 15) recentBgJobs.pop();
       pushEvent('run', { action: 'bg-done', ...rec });
       if (wake_on_done && PERMISSION !== 'read' && AUTO_WAKE) {
-        const msgText = ensureMcpPrefix((wake_text ? String(wake_text) + '\n' : '') + `【后台任务完成】${cmdLabel}\n状态：${rec.status}（exit=${rec.exitCode}，耗时 ${Math.round(rec.ms/1000)}s）` + (rec.outTail ? `\n输出摘要：\n${rec.outTail}` : '') + (rec.errTail ? `\n错误摘要：\n${rec.errTail}` : ''));
+        const wakeHeader = uiT(
+          `【后台任务完成】${cmdLabel}\n状态：${rec.status}（exit=${rec.exitCode}，耗时 ${Math.round(rec.ms/1000)}s）`,
+          `[Background job finished] ${cmdLabel}\nStatus: ${rec.status} (exit=${rec.exitCode}, ${Math.round(rec.ms/1000)}s)`
+        );
+        const outLabel = rec.outTail ? uiT(`\n输出摘要：\n${rec.outTail}`, `\nOutput tail:\n${rec.outTail}`) : '';
+        const errLabel = rec.errTail ? uiT(`\n错误摘要：\n${rec.errTail}`, `\nError tail:\n${rec.errTail}`) : '';
+        const msgText = ensureMcpPrefix((wake_text ? String(wake_text) + '\n' : '') + wakeHeader + outLabel + errLabel);
         const wakeId = 'bg_' + jobId.slice(0, 8);
-        const wakeTitle = '后台任务完成：' + cmdLabel.slice(0, 40);
+        const wakeTitle = uiT('后台任务完成：', 'Background job finished: ') + cmdLabel.slice(0, 40);
         if (panelSubs.size > 0) {
           pushEvent('goal-remind', { id: wakeId, title: wakeTitle, wakeText: msgText });
         } else {
@@ -2028,12 +2067,15 @@ async function handleRpc(msg) {
             approval_id: apr.id,
             reason: apr.reason,
             summary: apr.summary,
-            note: '高危操作已暂停并推送到右侧栏顶部横幅等待用户审批（有效期 10 分钟）。请简短提示用户去侧栏点击「允许执行」或「拒绝」；用户点击「允许执行」后会自动颁发一次性放行凭证并唤醒你继续执行，不会超时。',
+            note: uiT(
+              '高危操作已暂停并推送到右侧栏顶部横幅等待用户审批（有效期 10 分钟）。请简短提示用户去侧栏点击「允许执行」或「拒绝」；用户点击「允许执行」后会自动颁发一次性放行凭证并唤醒你继续执行，不会超时。',
+              'The high-risk operation is paused and pushed to the Side Panel banner for approval (valid for 10 minutes). Briefly ask the user to click "Allow" or "Deny" in the Side Panel. If they click "Allow", a one-time grant is issued automatically and you will be woken to continue.'
+            ),
           });
           recordToolCall({ tool: name, args: briefArgs(args), ok: true, ms: 0, result: '等待侧栏审批', at: new Date().toISOString() });
           return { jsonrpc: '2.0', id, result: pendingRes };
         }
-        if (apr.status === 'denied') throw new Error(`用户拒绝了高危操作（${risk.reason}）`);
+        if (apr.status === 'denied') throw new Error(uiT(`用户拒绝了高危操作（${risk.reason}）`, 'The user denied the high-risk action.'));
         if (apr.status === 'no_panel') throw new Error(apr.message);
       }
     } catch (e) {
@@ -2144,12 +2186,16 @@ const approvalGate = createApprovalGate({
   pushEvent: (...a) => pushEvent(...a),
   getPanelClients: () => panelSubs.size,
   onDelayedAllow: (item) => {
-    const wakeMsg = ensureMcpPrefix(`【已批准高危操作】用户已在侧栏点击「允许执行」（${item.reason}），一次性放行凭证已生效，请立即重新执行刚才被拦截的操作：${item.summary.slice(0, 120)}`);
+    const wakeMsg = ensureMcpPrefix(uiT(
+      `【已批准高危操作】用户已在侧栏点击「允许执行」（${item.reason}），一次性放行凭证已生效，请立即重新执行刚才被拦截的操作：${item.summary.slice(0, 120)}`,
+      `[High-risk action approved] You clicked "Allow" in the Side Panel; the one-time grant is active. Re-run the blocked operation now: ${item.summary.slice(0, 120)}`
+    ));
     item.wakeText = wakeMsg;
+    const wakeTitle = uiT('已批准高危操作', 'High-risk action approved');
     if (panelSubs.size > 0) {
-      pushEvent('goal-remind', { id: 'ap_' + Date.now(), title: '已批准高危操作', wakeText: wakeMsg });
+      pushEvent('goal-remind', { id: 'ap_' + Date.now(), title: wakeTitle, wakeText: wakeMsg });
     } else {
-      reminderQueue.push({ id: 'ap_' + Date.now(), title: '已批准高危操作', at: new Date().toISOString(), wakeText: wakeMsg });
+      reminderQueue.push({ id: 'ap_' + Date.now(), title: wakeTitle, at: new Date().toISOString(), wakeText: wakeMsg });
       if (reminderQueue.length > 50) reminderQueue.splice(0, reminderQueue.length - 50);
     }
   },
@@ -2293,7 +2339,7 @@ function sidecarCors(res) {
   res.setHeader('Access-Control-Allow-Origin', 'https://gemini.google.com');
   res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'content-type, range, x-gsc-token, authorization');
+  res.setHeader('Access-Control-Allow-Headers', 'content-type, range, x-gsc-token, authorization, x-gsc-lang');
   res.setHeader('Access-Control-Expose-Headers', 'content-length, content-range, accept-ranges');
 }
 
@@ -2602,6 +2648,8 @@ const baseHandler = async (req, res) => {
     const qTicket = url.searchParams.get('ticket') || '';
     const rec = qTicket ? ticketRecord(qTicket) : null;
     const file = url.searchParams.get('file') || '';
+    const qLangRaw = url.searchParams.get('lang');
+    const qLang = (qLangRaw === 'en' || qLangRaw === 'zh') ? qLangRaw : '';
     if (!rec || !rec.binding) {
       res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
       return res.end('forbidden');
@@ -2616,7 +2664,7 @@ const baseHandler = async (req, res) => {
       const enc = rel.split('/').map(encodeURIComponent).join('/');
       res.writeHead(302, {
         'Set-Cookie': `gsc_t=${encodeURIComponent(qTicket)}; Path=/preview; HttpOnly; SameSite=Lax; Max-Age=600`,
-        'Location': `/preview/${enc}`,
+        'Location': `/preview/${enc}${qLang ? '?lang=' + qLang : ''}`,
         'Cache-Control': 'no-store',
       });
       return res.end();
@@ -2652,6 +2700,7 @@ const baseHandler = async (req, res) => {
         let body;
         try { body = JSON.parse(rb.text || '{}'); } catch { return sendJson(400, { ok: false, error: 'invalid JSON' }); }
         if (!body || typeof body !== 'object' || Array.isArray(body)) return sendJson(400, { ok: false, error: 'invalid payload' });
+        if (body.lang === 'en' || body.lang === 'zh') setUiLang(String(body.lang));
         let rawPage = String(body.page || '').trim();
         try { rawPage = decodeURIComponent(rawPage); } catch {}
         rawPage = rawPage.replace(/^\/+/, '').replace(/\\/g, '/');
@@ -2761,7 +2810,10 @@ const baseHandler = async (req, res) => {
         } else if (panelSubs.size <= 0) {
           notifySkipped = 'no_panel';
         } else {
-          const wakeText = '【预览页已保存】用户点击了「保存当前页面内容」：' + pageRel + '。最新状态：' + stateRel + (keepHtml ? '，页面快照：' + htmlRel : '') + '。该页的历史归档目录：' + historyDirRel + '/。请读取最新保存结果并继续。';
+          const wakeText = uiT(
+            '【预览页已保存】用户点击了「保存当前页面内容」：' + pageRel + '。最新状态：' + stateRel + (keepHtml ? '，页面快照：' + htmlRel : '') + '。该页的历史归档目录：' + historyDirRel + '/。请读取最新保存结果并继续。',
+            '[Preview page saved] The user clicked "Save current page content": ' + pageRel + '. Latest state: ' + stateRel + (keepHtml ? ', page snapshot: ' + htmlRel : '') + '. History archive directory: ' + historyDirRel + '/. Read the latest saved result and continue.'
+          );
           try {
             const wr = await callSidepanelRpc('send-text', { text: wakeText, defer: true }, 3000);
             if (wr && wr.ok) {
@@ -2847,6 +2899,10 @@ const baseHandler = async (req, res) => {
   if (p.startsWith('/api/')) {
     if (req.method === 'OPTIONS') { sidecarCors(res); res.writeHead(204); return res.end(); }
     if (!sidecarAuth(req, url, p)) { sidecarCors(res); return send(res, 401, { error: 'unauthorized' }); }
+    try {
+      const hl = String(req.headers['x-gsc-lang'] || '').toLowerCase();
+      if (hl === 'en' || hl === 'zh') setUiLang(hl);
+    } catch {}
     // The panel's Origin names the extension whose browser storage holds the token.
     if (req.headers.origin) keySandbox.noteExtensionOrigin(String(req.headers.origin));
     try {

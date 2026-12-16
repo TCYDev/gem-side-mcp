@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createTunnelManager } from '../server/tunnel_manager.mjs';
+import { createApprovalGate } from '../server/enhancements.mjs';
 import { ancestorsToGuard, removeSandboxAcl } from '../server/key_sandbox.mjs';
 import { systemBin, trustedEnv, findTailscale } from '../server/trusted_bin.mjs';
 
@@ -143,6 +144,20 @@ try {
   check(/function applyTitles/.test(panelSrc4) && /chrome\.storage\.local\.set\(\{ gscLang: l \}\)/.test(panelSrc4) && /Open the current workspace folder in the file manager/.test(panelSrc4), 'Side Panel tooltips localize and sync language');
   check(/resolveLooseWorkspaceEntry/.test(serverSrc) && /resolved_by/.test(serverSrc) && /function looseRelativeInput/.test(serverSrc), 'nested chat-path resolution uses safe loose lookup');
   check(/apiGet\('\/stat', \{ path: pathStr, cwd \}\)/.test(panelJs2), 'side panel passes current folder when resolving clicked chat paths');
+  check(panelHtml.includes('messages_i18n.js') && panelHtml.indexOf('messages_i18n.js') < panelHtml.indexOf('sidepanel.js') && !/function translateMsgToEn\(/.test(panelSrc4), 'message i18n module loaded before Side Panel script');
+  await import(new URL('../extension/messages_i18n.js', import.meta.url).href);
+  const tr = globalThis.translateMsgToEn;
+  check(
+    typeof tr === 'function'
+      && tr('正在发送唤醒消息…') === 'Sending wake message…'
+      && tr('正在推送 3 张图片到对话…') === 'Pushing 3 image(s) to chat…'
+      && tr('审批未生效：审批单不存在或已过期') === 'Approval failed: the approval request does not exist or has expired'
+      && tr('⚠ 等待审批：递归删除目录 (rmdir /s)') === 'Approval required: recursive directory deletion (rmdir /s)',
+    'message bar, wake and approval texts translate to English'
+  );
+  check(/approvalBusyIds/.test(enhSrc) && /High-risk block:/.test(enhSrc) && /'Allow'/.test(enhSrc) && /'Deny'/.test(enhSrc) && /refreshApprovalsLang/.test(enhSrc), 'approval UI localizes labels and prevents duplicate decisions');
+  check(panelSrc4.includes('refreshApprovalsLang') && panelSrc4.includes('refreshPreviewPageLang') && panelSrc4.includes('x-gsc-lang') && serverSrc.includes('setUiLang') && serverSrc.includes('uiT('), 'language selection syncs to approval UI and server wake text');
+  check(serverSrc.includes('Saved current page content') && serverSrc.includes('lang: gscLang') && serverSrc.includes("x-gsc-lang"), 'preview save helper localizes page-save feedback and wake text');
   check(/function tokenFromPointElement/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')) && /function deepElementAtPoint/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')), 'shadow DOM selectors and path fallback');
   check((manifest.optional_host_permissions || []).includes('<all_urls>'), 'optional tab screenshot host permission declared');
   check(panelHtml.includes('id="cfgShotPerm"') && panelJs2.includes('chrome.permissions.request'), 'side panel offers opt-in screenshot permission');
@@ -153,6 +168,10 @@ try {
   check(contentSrc2.includes('queueDeferredSend') && serverSrc.includes("defer: true"), 'wake_gemini defers during active replies');
   sideToken = fs.readFileSync(path.join(data, 'sidecar_token.txt'), 'utf8').trim();
   check(/^sc_/.test(sideToken), 'sidecar token generated');
+  await fetch(SIDE + '/api/permission', { headers: { ...H(), 'x-gsc-lang': 'en' } });
+  check(fs.readFileSync(path.join(data, 'ui_lang.txt'), 'utf8').trim() === 'en', 'sidecar persists UI language from request header');
+  await fetch(SIDE + '/api/permission', { headers: { ...H(), 'x-gsc-lang': 'zh' } });
+  check(fs.readFileSync(path.join(data, 'ui_lang.txt'), 'utf8').trim() === 'zh', 'sidecar updates UI language back');
 
   // M2 split ports
   let r = await fetch(SIDE + '/api/health');
@@ -626,6 +645,25 @@ try {
     mt.config({ enabled: true }); mt.heartbeat({ sessionId: 's', active: true });
     check(spawned.length === 0 && /MCP_TAILSCALE_BIN/.test(mt.state().error), 'tunnel refuses to start without a trusted tailscale path', mt.state().error);
     mt.config({ enabled: false }); mt.dispose();
+  }
+
+  // Approval decisions must be safe against a double click / retried request.
+  {
+    const apDir = fs.mkdtempSync(path.join(tmp, 'apr-'));
+    const events = [];
+    const gate = createApprovalGate({
+      baseDir: apDir,
+      pushEvent: (...args) => events.push(args),
+      getPanelClients: () => 1,
+      onDelayedAllow: () => {},
+    });
+    const pending = await gate.requestApproval({ tool: 'run_cmd', reason: 'test', summary: 'echo x', fastWaitMs: 15 });
+    check(pending.status === 'pending' && !!pending.id, 'approval request fast-path returns pending', JSON.stringify(pending));
+    const first = gate.decide(pending.id, 'deny');
+    const second = gate.decide(pending.id, 'deny');
+    check(first.ok && second.ok && second.mode === 'idempotent', 'duplicate approval decision is idempotent', JSON.stringify(second));
+    const conflict = gate.decide(pending.id, 'allow');
+    check(!conflict.ok && conflict.code === 'already_resolved', 'conflicting approval decision is rejected');
   }
 
   // N5 guard boundary helper

@@ -133,14 +133,17 @@ async function runGoalCheck() {
   try {
     const { api, token } = await getBridgeCfg();
     if (!token) return;
-    const r = await fetch(`${api}/reminders`, { headers: { 'x-gsc-token': token } });
+    let isEn = false;
+    try { const st = await chrome.storage.local.get(['gscLang']); isEn = !!(st && st.gscLang === 'en'); } catch {}
+    const langHeader = isEn ? 'en' : 'zh';
+    const r = await fetch(`${api}/reminders`, { headers: { 'x-gsc-token': token, 'x-gsc-lang': langHeader } });
     if (!r.ok) return;
     const j = await r.json();
     const items = j.items || [];
     if (!items.length) return;
     let permMode = 'read';
     try {
-      const pr = await fetch(`${api}/permission`, { headers: { 'x-gsc-token': token } });
+      const pr = await fetch(`${api}/permission`, { headers: { 'x-gsc-token': token, 'x-gsc-lang': langHeader } });
       if (pr.ok) permMode = (await pr.json()).mode || 'read';
     } catch {}
     for (const g of items) {
@@ -162,16 +165,16 @@ async function runGoalCheck() {
         await chrome.notifications.create('goal-' + g.id + '-' + Date.now(), {
           type: 'basic',
           iconUrl: 'icon128.png',
-          title: '目标提醒',
-          message: g.title || '(无标题)',
-          contextMessage: '该目标仍在进行中',
+          title: isEn ? 'Goal reminder' : '目标提醒',
+          message: g.title || (isEn ? '(no title)' : '(无标题)'),
+          contextMessage: isEn ? 'This goal is still active' : '该目标仍在进行中',
           priority: 2,
         });
       } catch (e) {}
     }
     await fetch(`${api}/reminders`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-gsc-token': token },
+      headers: { 'content-type': 'application/json', 'x-gsc-token': token, 'x-gsc-lang': langHeader },
       body: JSON.stringify({ ids: items.map((i) => i.id) }),
     });
   } catch (e) {}

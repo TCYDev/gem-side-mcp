@@ -4,6 +4,15 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.27] - 2026-12-16
+
+### Fixed
+- High-risk approval decisions are now single-flight in the Side Panel: Allow/Deny disable while a decision is in flight and the status bar shows progress immediately. The bridge also treats a repeated decision for the same approval id as idempotent for 60 seconds, so a double click can no longer replace the success toast with “审批单不存在或已过期”.
+- The approval banner now follows the Side Panel language end to end: title, intercept reasons, character count, expand/collapse/confirmation text, Allow/Deny buttons, and the in-flight, success and error messages. Approval rejections now always show a clear result.
+- Side Panel message-bar translations now cover image push, wake queue/send, image harvest, tab capture, file handoff, preview, direct upload and approval flows, plus the DOM-health warnings.
+- Preview page save feedback and automatic wake text now follow the UI language. The preview helper receives the language query when opened and language updates from the Side Panel; the bridge formats save, background-job and approval wake prompts in the selected language.
+- The Side Panel language is sent to the bridge (`x-gsc-lang`) and persisted in `ui_lang.txt`; system goal notifications from the background worker also follow it.
+
 ## [1.0.26] - 2026-12-16
 
 ### Fixed

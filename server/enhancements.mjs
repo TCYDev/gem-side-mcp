@@ -606,6 +606,17 @@ export function createApprovalGate({ baseDir, pushEvent, getPanelClients, onDela
 
   const pending = new Map();
   const grants = new Map(); // fp -> { expiresAt, reason, summary }
+  const recentlyResolved = new Map(); // id -> { decision, expiresAt }
+  const RESOLVED_TTL_MS = 60 * 1000;
+  function pruneResolved() {
+    const now = Date.now();
+    for (const [id, rec] of recentlyResolved.entries()) {
+      if (!rec || rec.expiresAt < now) recentlyResolved.delete(id);
+    }
+  }
+  function rememberResolved(id, allow) {
+    recentlyResolved.set(id, { decision: allow ? 'allow' : 'deny', expiresAt: Date.now() + RESOLVED_TTL_MS });
+  }
 
   function setEnabled(val) {
     enabled = !!val;
@@ -745,14 +756,25 @@ export function createApprovalGate({ baseDir, pushEvent, getPanelClients, onDela
   }
 
   function decide(id, decision, confirmReviewed) {
-    const item = pending.get(id);
-    if (!item) return { ok: false, error: '审批单不存在或已过期' };
+    pruneResolved();
     const allow = decision === 'allow' || decision === true;
+    const item = pending.get(id);
+    if (!item) {
+      const prior = recentlyResolved.get(id);
+      if (prior) {
+        if ((prior.decision === 'allow') === allow) {
+          return { ok: true, id, decision: prior.decision, mode: 'idempotent' };
+        }
+        return { ok: false, code: 'already_resolved', error: prior.decision === 'allow' ? '该审批已允许，不能再次拒绝' : '该审批已拒绝，不能再次允许' };
+      }
+      return { ok: false, code: 'not_found', error: '审批单不存在或已过期' };
+    }
     if (allow && item.requireConfirm && !confirmReviewed) {
       return { ok: false, code: 'confirm_required', error: '该命令超过 2000 字符，请先展开查看完整命令并勾选确认后再允许' };
     }
     clearTimeout(item.ttlTimer);
     pending.delete(id);
+    rememberResolved(id, allow);
     pushEvent?.('approval', { action: allow ? 'allowed' : 'denied', id });
 
     if (!item.fastResolved && item.fastResolve) {

@@ -3,7 +3,7 @@ let API = 'http://127.0.0.1:8769/api';
 let PREVIEW_PORT = 0;
 let TOKEN = '';
 
-const authHeaders = (extra) => Object.assign({ 'x-gsc-token': TOKEN }, extra || {});
+const authHeaders = (extra) => Object.assign({ 'x-gsc-token': TOKEN, 'x-gsc-lang': window.__gscLang === 'en' ? 'en' : 'zh' }, extra || {});
 function previewBaseUrl() {
   const base = API.replace(/\/api\/?$/, '');
   try {
@@ -30,74 +30,6 @@ let lastQuota = null;
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const L = (zh, en) => (window.__gscLang === 'en' ? en : zh);
 let lastRawMsg = '就绪';
-
-function translateMsgToEn(raw) {
-  let s = String(raw ?? '');
-  if (!s || !/[\u4e00-\u9fa5]/.test(s)) return s;
-  const rules = [
-    [/^就绪$/, 'Ready'],
-    [/^切换中…$/, 'Switching…'],
-    [/^已返回文件列表$/, 'Back to file list'],
-    [/^已打开空白新对话$/, 'Opened new blank chat'],
-    [/^已关闭全部标签$/, 'Closed all tabs'],
-    [/^未找到 Gemini 标签页$/, 'Gemini tab not found'],
-    [/^当前页面未找到可复制的回复$/, 'No reply found to copy'],
-    [/^当前对话未找到可复制的代码块$/, 'No code block found to copy'],
-    [/^正在提取当前对话最新生成图…$/, 'Extracting latest generated image…'],
-    [/^正在打包项目交接包…$/, 'Packing project handoff…'],
-    [/^正在打开新对话并切换到任务模式…$/, 'Opening new chat & switching to Task mode…'],
-    [/^正在扫描项目全貌与对话脉络，打包交接包…$/, 'Scanning workspace & packing handoff…'],
-    [/^✓?\s*已新开对话、切到任务模式并发送交接包$/, 'New Task chat opened & handoff sent'],
-    [/^✓?\s*已新开对话并发送交接包（未检测到任务模式入口）$/, 'New chat opened & handoff sent (Task mode button not found)'],
-    [/^已新开对话并复制交接包到剪贴板，按 Ctrl\+V 粘贴发送$/, 'New chat opened & handoff copied — press Ctrl+V'],
-    [/^已补 @GemSideMCP 并重发上一句$/, 'Resent last prompt with @GemSideMCP'],
-    [/^未找到上一条提问，请直接点「调用 MCP」$/, 'No previous prompt found — click Call MCP'],
-    [/^插入失败，请先切到 Gemini 页面$/, 'Insert failed — focus the Gemini tab first'],
-    [/^后台任务完成，已自动唤醒对话$/, 'Background job finished — chat woken'],
-    [/^目标提醒，已自动唤醒对话$/, 'Goal reminder — chat woken'],
-    [/^已允许执行，并已自动唤醒对话继续$/, 'Approved & chat woken to continue'],
-    [/^已允许执行$/, 'Approved'],
-    [/^已拒绝该高危操作$/, 'High-risk action denied'],
-    [/^(\d+)\s*项$/, '$1 items'],
-    [/^已复制最新回复（(\d+)\s*字）$/, 'Copied latest reply ($1 chars)'],
-    [/^已复制最新代码块（(\d+)\s*行\s*·\s*(\d+)\s*字）$/, 'Copied code block ($1 lines · $2 chars)'],
-    [/^已保存最新生成图：(.*)$/, 'Saved latest image: $1'],
-    [/^已在资源管理器定位：(.*)$/, 'Revealed in Explorer: $1'],
-    [/^已用默认程序打开：(.*)$/, 'Opened: $1'],
-    [/^已插入路径到对话：(.*)$/, 'Inserted path: $1'],
-    [/^已插入\s+(.*)$/, 'Inserted $1'],
-    [/^已发送(?:原图|视频|当前帧|文件|PDF|音频)?到对话：?(.*)$/, 'Sent to chat: $1'],
-    [/^工作区已切换到\s*(.*)$/, 'Workspace switched to $1'],
-    [/^权限已切换为「(.*)」$/, 'Permission set to "$1"'],
-    [/^侧栏已切到：(.*)$/, 'Panel focused: $1'],
-    [/^目录：(.*)$/, 'Folder: $1'],
-    [/^预览：(.*)$/, 'Preview: $1'],
-    [/^已终止：(.*)$/, 'Killed: $1'],
-    [/^未找到：(.*)$/, 'Not found: $1'],
-    [/^⚠\s*等待审批：(.*)$/, 'Approval required: $1'],
-    [/^⏰\s*目标提醒：(.*)$/, 'Goal reminder: $1'],
-    [/^正在上传(?:视频|图片|文件)?([^%]*?\d+%.*)$/, 'Uploading $1'],
-    [/^正在上传(.*)$/, 'Uploading $1'],
-    [/^定位失败：(.*)$/, 'Reveal failed: $1'],
-    [/^打开失败：(.*)$/, 'Open failed: $1'],
-    [/^切换失败：(.*)$/, 'Switch failed: $1'],
-    [/^工作区读取失败：(.*)$/, 'Workspace load failed: $1'],
-    [/^复制失败：(.*)$/, 'Copy failed: $1'],
-    [/^复制代码失败：(.*)$/, 'Copy code failed: $1'],
-    [/^存图失败：(.*)$/, 'Save image failed: $1'],
-    [/^重发失败：(.*)$/, 'Resend failed: $1'],
-    [/^补 @ 重发失败：(.*)$/, 'Retry @ failed: $1'],
-    [/^打包交接失败：(.*)$/, 'Handoff failed: $1'],
-    [/^未找到可保存的生成图：(.*)$/, 'No generated image found: $1'],
-  ];
-  for (const [re, rep] of rules) {
-    if (re.test(s)) return s.replace(re, rep);
-  }
-  return s
-    .replace(/请刷新 Gemini 页面/g, 'Please refresh the Gemini tab')
-    .replace(/请确认对话里有图片/g, 'Make sure there is an image in chat')
-    .replace(/高危操作/g, 'High-risk action');
-}
 
 const msg = (t) => {
   if (!msgEl) return;
@@ -1451,6 +1383,7 @@ window.__gscShowPath = showPath;
     document.documentElement.lang = l === 'en' ? 'en' : 'zh-CN';
     try { localStorage.setItem('gsc_lang', l); } catch {}
     try { chrome.storage.local.set({ gscLang: l }); } catch {}
+    try { if (TOKEN) fetch(`${API}/permission`, { headers: authHeaders() }).catch(() => {}); } catch {}
     applyTitles(l);
     const dict = I18N[l];
     document.querySelectorAll('[data-i18n]').forEach((el) => {
@@ -1463,6 +1396,8 @@ window.__gscShowPath = showPath;
     window.__gscEnh?.renderGateToggle?.();
     window.__gscEnh?.refreshMcpStatusLang?.();
     window.__gscEnh?.refreshPreviewActionsLang?.();
+    window.__gscEnh?.refreshApprovalsLang?.();
+    window.__gscEnh?.refreshPreviewPageLang?.();
     if (typeof renderAutoWake === 'function') renderAutoWake();
     if (typeof renderTunnel === 'function') renderTunnel();
     if (typeof renderChips === 'function') renderChips();

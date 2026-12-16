@@ -934,6 +934,14 @@
     gateToggle.innerHTML = (gateEnabled ? (icoOn + (isEn ? 'Guard' : '高危审批')) : (icoOff + (isEn ? 'Guard Off' : '审批已关'))) + '<span class="gt-pill"></span>';
   }
 
+  const approvalBusyIds = new Set();
+  function approvalReasonLabel(reason) {
+    const raw = String(reason || '');
+    if (window.__gscLang !== 'en') return raw;
+    const translated = typeof translateMsgToEn === 'function' ? translateMsgToEn(raw) : raw;
+    return /[\u4e00-\u9fa5]/.test(translated) ? 'high-risk operation' : translated;
+  }
+
   function renderApprovals() {
     if (!aprBanner) return;
     aprBanner.textContent = '';
@@ -941,47 +949,66 @@
       aprBanner.classList.remove('on');
       return;
     }
+    const isEn = window.__gscLang === 'en';
     aprBanner.classList.add('on');
     for (const item of approvalsCache) {
       const card = document.createElement('div');
       card.className = 'apr-card';
       const full = String(item.summary || '');
       const longText = full.length > 800 || item.requireConfirm;
+      const busy = approvalBusyIds.has(item.id);
+      const titlePrefix = isEn ? '⚠ High-risk block: ' : '⚠ 高危拦截：';
+      const reason = esc(approvalReasonLabel(item.reason));
+      const meta = isEn
+        ? `${full.length} characters${item.requireConfirm ? ' · over 2000 characters — expand and review before confirming' : ''}`
+        : `共 ${full.length} 字符${item.requireConfirm ? ' · 超过 2000 字符，需展开核对后确认' : ''}`;
+      const expandLabel = isEn ? 'Show full command' : '展开完整命令';
+      const collapseLabel = isEn ? 'Collapse' : '收起';
+      const confirmLabel = isEn ? 'I have reviewed the full command and confirm execution' : '我已查看完整命令并确认执行';
       card.innerHTML =
-        `<div class="apr-title"><span>⚠ 高危拦截：${esc(item.reason)}</span><span>${esc(item.tool)}</span></div>` +
-        `<div class="apr-meta">共 ${full.length} 字符${item.requireConfirm ? ' · 超过 2000 字符，需展开核对后确认' : ''}</div>` +
+        `<div class="apr-title"><span>${titlePrefix}${reason}</span><span>${esc(item.tool)}</span></div>` +
+        `<div class="apr-meta">${meta}</div>` +
         `<pre class="apr-sum${longText ? ' collapsed' : ''}"></pre>` +
-        (longText ? `<button class="btn apr-expand">展开完整命令</button>` : '') +
-        (item.requireConfirm ? `<label class="apr-confirm"><input type="checkbox" class="apr-ok" disabled> 我已查看完整命令并确认执行</label>` : '') +
+        (longText ? `<button class="btn apr-expand">${expandLabel}</button>` : '') +
+        (item.requireConfirm ? `<label class="apr-confirm"><input type="checkbox" class="apr-ok" disabled> ${confirmLabel}</label>` : '') +
         `<div class="apr-btns">` +
-          `<button class="btn apr-allow">允许执行</button>` +
-          `<button class="btn apr-deny">拒绝</button>` +
+          `<button class="btn apr-allow">${isEn ? 'Allow' : '允许执行'}</button>` +
+          `<button class="btn apr-deny">${isEn ? 'Deny' : '拒绝'}</button>` +
         `</div>`;
       const sumEl = card.querySelector('.apr-sum');
       sumEl.textContent = full; // 完整命令，不截断
       const allowBtn = card.querySelector('.apr-allow');
+      const denyBtn = card.querySelector('.apr-deny');
       const chk = card.querySelector('.apr-ok');
       const expandBtn = card.querySelector('.apr-expand');
       let expanded = !longText;
       if (chk) {
         allowBtn.disabled = true;
-        chk.onchange = () => { allowBtn.disabled = !chk.checked; };
+        chk.onchange = () => { allowBtn.disabled = busy || !chk.checked; };
       }
       if (expandBtn) {
         expandBtn.onclick = () => {
           expanded = !expanded;
           sumEl.classList.toggle('collapsed', !expanded);
-          expandBtn.textContent = expanded ? '收起' : '展开完整命令';
+          expandBtn.textContent = expanded ? collapseLabel : expandLabel;
           if (chk && expanded) chk.disabled = false;
         };
       }
+      if (busy) {
+        allowBtn.disabled = true;
+        denyBtn.disabled = true;
+      }
       allowBtn.onclick = () => decideApproval(item.id, 'allow', chk ? chk.checked : false);
-      card.querySelector('.apr-deny').onclick = () => decideApproval(item.id, 'deny');
+      denyBtn.onclick = () => decideApproval(item.id, 'deny');
       aprBanner.appendChild(card);
     }
   }
 
   async function decideApproval(id, decision, confirmReviewed = false) {
+    if (approvalBusyIds.has(id)) return;
+    approvalBusyIds.add(id);
+    renderApprovals();
+    msg('正在处理审批…');
     try {
       const r = await fetch(`${API}/approvals/decide`, {
         method: 'POST',
@@ -991,7 +1018,6 @@
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.ok === false) {
         msg('审批未生效：' + (d.error || ('HTTP ' + r.status)));
-        loadApprovals();
         return;
       }
       if (decision === 'allow' && d?.mode === 'delayed' && d?.wakeText) {
@@ -1000,9 +1026,11 @@
       } else {
         msg(decision === 'allow' ? '已允许执行' : '已拒绝该高危操作');
       }
-      loadApprovals();
     } catch (e) {
       msg('审批操作失败：' + e.message);
+    } finally {
+      approvalBusyIds.delete(id);
+      loadApprovals();
     }
   }
 
@@ -1218,6 +1246,16 @@
     if (webModeBtn) webModeBtn.style.display = 'none';
   }
 
+  function postLangToPreview() {
+    if (!activeHtmlItem) return;
+    const frame = typeof viewBody !== 'undefined' ? viewBody.querySelector('iframe') : null;
+    if (!frame || !frame.contentWindow) return;
+    try {
+      const base = new URL(typeof previewBaseUrl === 'function' ? previewBaseUrl() : API.replace(/\/api\/?$/, '/'));
+      frame.contentWindow.postMessage({ type: 'gsc-lang', lang: window.__gscLang === 'en' ? 'en' : 'zh' }, base.origin);
+    } catch (e) {}
+  }
+
   function renderWebIframe(targetUrl) {
     if (!targetUrl) return;
     activeWebUrl = targetUrl;
@@ -1231,6 +1269,7 @@
         frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
       }
     } catch (e) {}
+    frame.addEventListener('load', () => { if (activeHtmlItem) postLangToPreview(); });
     frame.src = targetUrl;
     frame.style.width = '100%';
     frame.style.height = '100%';
@@ -1274,7 +1313,7 @@
     try {
       const ticket = await fetchSidecarTicket(it.path);
       activePreviewTicket = ticket;
-      prevUrl = `${typeof previewBaseUrl === 'function' ? previewBaseUrl() : API.replace(/\/api\/?$/, '')}/preview/${encPath}?ticket=${encodeURIComponent(ticket)}`;
+      prevUrl = `${typeof previewBaseUrl === 'function' ? previewBaseUrl() : API.replace(/\/api\/?$/, '')}/preview/${encPath}?ticket=${encodeURIComponent(ticket)}&lang=${window.__gscLang === 'en' ? 'en' : 'zh'}`;
     } catch (err) {
       return msg('预览失败：' + err.message);
     }
@@ -1303,7 +1342,7 @@
     webTabBtn.onclick = () => {
       if (activeHtmlItem && activePreviewTicket) {
         const base = typeof previewBaseUrl === 'function' ? previewBaseUrl() : API.replace(/\/api\/?$/, '');
-        chrome.tabs.create({ url: `${base}/preview-auth?ticket=${encodeURIComponent(activePreviewTicket)}&file=${encodeURIComponent(activeHtmlItem.path)}` });
+        chrome.tabs.create({ url: `${base}/preview-auth?ticket=${encodeURIComponent(activePreviewTicket)}&file=${encodeURIComponent(activeHtmlItem.path)}&lang=${window.__gscLang === 'en' ? 'en' : 'zh'}` });
         return;
       }
       if (activeWebUrl) chrome.tabs.create({ url: activeWebUrl });
@@ -1570,6 +1609,7 @@
     setMcpStatus,
     refreshMcpStatusLang,
     refreshPreviewActionsLang: () => currentPreviewItem && updatePreviewActions(currentPreviewItem),
+    refreshPreviewPageLang: postLangToPreview,
     rememberWorkspace,
     quickSendFile,
     handoffAndOpenNew,
@@ -1578,6 +1618,7 @@
     copyLatestCode,
     retryLastWithAt,
     renderGateToggle,
+    refreshApprovalsLang: renderApprovals,
     updatePreviewActions,
     insertPathToChat,
     loadCheckpoints,
