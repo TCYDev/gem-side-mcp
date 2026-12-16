@@ -74,13 +74,41 @@ chrome.runtime.onInstalled.addListener(() => {
 
 // 扩展重载后已打开的 Gemini 页内容脚本会失联，这里主动重注入一次
 function reinjectContentScripts() {
-  try {
-    chrome.tabs.query({ url: 'https://gemini.google.com/*' }, (tabs) => {
-      for (const t of tabs || []) {
-        chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['gemini-selectors.js', 'content.js'] }).catch(() => {});
-      }
-    });
-  } catch (e) {}
+  return new Promise((resolve) => {
+    try {
+      chrome.tabs.query({ url: 'https://gemini.google.com/*' }, (tabs) => {
+        const qErr = chrome.runtime.lastError;
+        if (qErr) return resolve({ ok: false, error: qErr.message || String(qErr) });
+        const list = tabs || [];
+        if (!list.length) return resolve({ ok: false, error: 'no_gemini_tab' });
+        let pending = list.length;
+        const errors = [];
+        const finish = () => {
+          if (--pending !== 0) return;
+          resolve({ ok: errors.length === 0, tabs: list.length, errors });
+        };
+        for (const t of list) {
+          (async () => {
+            try {
+              await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['gemini-selectors.js', 'content.js'] });
+              const pong = await new Promise((res) => {
+                chrome.tabs.sendMessage(t.id, { type: 'gsc-ping' }, (r) => {
+                  const err = chrome.runtime.lastError;
+                  res(err ? null : r);
+                });
+              });
+              if (!pong || !pong.ok) errors.push('content script did not answer gsc-ping');
+            } catch (e) {
+              errors.push(String((e && e.message) || e));
+            }
+            finish();
+          })();
+        }
+      });
+    } catch (e) {
+      resolve({ ok: false, error: String((e && e.message) || e) });
+    }
+  });
 }
 chrome.runtime.onInstalled.addListener(() => { setTimeout(reinjectContentScripts, 1500); });
 chrome.runtime.onStartup.addListener(() => { setTimeout(reinjectContentScripts, 1500); });
@@ -140,6 +168,10 @@ chrome.alarms.onAlarm.addListener((a) => {
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg && msg.type === 'gsc-reinject') {
+    reinjectContentScripts().then((r) => sendResponse(r)).catch((e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
+    return true;
+  }
   if (msg && msg.type === 'gsc-tunnel-activate') {
     activateTunnel().then(() => sendResponse({ ok: true })).catch((e) => sendResponse({ ok: false, error: String(e?.message || e) }));
     return true;

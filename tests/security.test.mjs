@@ -124,6 +124,7 @@ try {
   check(fs.readFileSync(path.join(HERE, '..', 'server', 'tunnel_manager.mjs'), 'utf8').includes('adopted'), 'tunnel manager can adopt same-port Funnel');
   const bgSrc = fs.readFileSync(path.join(HERE, '..', 'extension', 'background.js'), 'utf8');
   check(bgSrc.includes("files: ['gemini-selectors.js', 'content.js']"), 'background re-injects selector module');
+  check(/gsc-reinject/.test(bgSrc) && /gscContentCleanup/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')) && /gsc-ping/.test(bgSrc) && /gsc-ping/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')) && /gsc-reinject/.test(panelJs2), 'content script re-injection is verifiable');
   check(!bgSrc.includes("setTimeout(() => chrome.runtime.sendMessage(") && /sendShowPathWithRetry/.test(bgSrc), 'background messaging has retry/catch');
   check(/Promise\.resolve\(chrome\.runtime\.sendMessage\(/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')), 'content path-click message rejection handled');
   const enhSrc = fs.readFileSync(path.join(HERE, '..', 'extension', 'enhancements_ui.js'), 'utf8');

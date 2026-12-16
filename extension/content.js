@@ -1,8 +1,14 @@
 // 内容脚本：识别对话里的本地路径（点击=侧栏预览，Ctrl=定位，Alt=打开）
 (() => {
   'use strict';
-  if (window.__gscContentLoaded) return;
+  let currentVersion = '';
+  try { currentVersion = chrome.runtime.getManifest().version || ''; } catch (e) {}
+  if (window.__gscContentLoaded && typeof window.__gscContentCleanup === 'function' && window.__gscContentVersion === currentVersion) return;
+  if (typeof window.__gscContentCleanup === 'function') {
+    try { window.__gscContentCleanup(); } catch (e) {}
+  }
   window.__gscContentLoaded = true;
+  window.__gscContentVersion = currentVersion;
   const S = globalThis.GEMINI_SELECTORS;
 
   // 光标下的路径片段：含 / 或 \\，不含空白与常见标点
@@ -55,16 +61,15 @@
   function hideHint() { if (hint) hint.style.opacity = '0'; }
 
   let lastHitAt = 0;
-  document.addEventListener('mousemove', (e) => {
+  const onPathMouseMove = (e) => {
     const now = Date.now();
     if (now - lastHitAt < 80) return;
     lastHitAt = now;
     const hit = tokenAtPoint(e.clientX, e.clientY);
     if (hit) showHint('点击跳转侧栏 · Ctrl 定位 · Alt 打开：' + hit.path, e.clientX, e.clientY);
     else hideHint();
-  }, { passive: true });
-
-  document.addEventListener('click', (e) => {
+  };
+  const onPathClick = (e) => {
     const hit = tokenAtPoint(e.clientX, e.clientY);
     if (!hit) return;
     e.preventDefault();
@@ -73,7 +78,9 @@
       Promise.resolve(chrome.runtime.sendMessage({ type: 'gsc-click', action: e.ctrlKey ? 'reveal' : e.altKey ? 'open' : 'preview', path: hit.path })).catch(() => {});
     } catch {}
     hideHint();
-  }, true);
+  };
+  document.addEventListener('mousemove', onPathMouseMove, { passive: true });
+  document.addEventListener('click', onPathClick, true);
 
   // —— 对话文本与规模统计（供侧栏掉 MCP 检测 / 重试提示）——
 
@@ -147,7 +154,7 @@
     };
   }
 
-  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  const onGscStatsMessage = (msg, sender, sendResponse) => {
     if (msg && msg.type === 'gsc-conv-stats') {
       convStats().then((s) => sendResponse({ ok: true, ...s })).catch((e) => sendResponse({ ok: false, error: String(e) }));
       return true;
@@ -171,7 +178,8 @@
       return true;
     }
     return false;
-  });
+  };
+  chrome.runtime.onMessage.addListener(onGscStatsMessage);
 
   // —— 侧栏/后台要求发送一条消息（定时唤醒用）——
   let deferredTextSendActive = false;
@@ -283,7 +291,11 @@
     return { ok: true };
   }
 
-  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  const onGscCommandMessage = (msg, sender, sendResponse) => {
+    if (msg && msg.type === 'gsc-ping') {
+      sendResponse({ ok: true, version: currentVersion });
+      return false;
+    }
     if (msg && msg.type === 'gsc-send-text') {
       sendTextToPage(String(msg.text || ''), { defer: !!msg.defer }).then((r) => sendResponse(r)).catch((e) => sendResponse({ ok: false, error: String(e) }));
       return true;
@@ -297,5 +309,18 @@
       return true;
     }
     return false;
-  });
+  };
+  chrome.runtime.onMessage.addListener(onGscCommandMessage);
+
+  const gscCleanup = () => {
+    try { document.removeEventListener('mousemove', onPathMouseMove); } catch (e) {}
+    try { document.removeEventListener('click', onPathClick, true); } catch (e) {}
+    try { chrome.runtime.onMessage.removeListener(onGscStatsMessage); } catch (e) {}
+    try { chrome.runtime.onMessage.removeListener(onGscCommandMessage); } catch (e) {}
+    if (hint && hint.parentNode) hint.parentNode.removeChild(hint);
+    deferredTextSendActive = false;
+    window.__gscContentLoaded = false;
+    if (window.__gscContentCleanup === gscCleanup) window.__gscContentCleanup = null;
+  };
+  window.__gscContentCleanup = gscCleanup;
 })();

@@ -4,6 +4,13 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.21] - 2026-12-16
+
+### Fixed
+- Path-click content script could disappear after an extension reload/update, leaving conversation paths without the hover hint and click handling. The background now reinjects `gemini-selectors.js` + `content.js` on extension load/update and when the Side Panel opens, then verifies the page with a `gsc-ping` response.
+- `content.js` now registers cleanup hooks and a version stamp so a new extension version can safely replace the old content script in an already-open Gemini tab instead of stopping at the stale `__gscContentLoaded` guard.
+- If reinjection fails, the Side Panel reports the injection error instead of failing silently.
+
 ## [1.0.20] - 2026-12-16
 
 ### Security

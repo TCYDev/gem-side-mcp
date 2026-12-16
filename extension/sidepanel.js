@@ -1527,6 +1527,14 @@ window.__gscShowPath = showPath;
       if (typeof loadCommandPolicy === 'function') loadCommandPolicy();
       if (typeof loadTunnelState === 'function') loadTunnelState();
       chrome.runtime.sendMessage({ type: 'gsc-tunnel-activate' }).catch(() => {});
+      try {
+        chrome.runtime.sendMessage({ type: 'gsc-reinject' }, (res) => {
+          if (chrome.runtime.lastError) return;
+          if (res && res.ok === false && Array.isArray(res.errors) && res.errors.length) {
+            msg(L('页面脚本注入失败：', 'Page script injection failed: ') + res.errors[0]);
+          }
+        });
+      } catch (e) {}
       if (typeof loadWorkspace === 'function') loadWorkspace();
       if (typeof connectEvents === 'function') connectEvents();
       window.__gscEnh?.loadCheckpoints?.();
