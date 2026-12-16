@@ -21,6 +21,8 @@ Gemini Web 运行在云端，它需要能通过 **HTTPS** 访问你本机的桥�
 
 ## 一键脚本
 
+> 先运行 `node setup.mjs` 生成 `.env`；`scripts/tunnel.mjs` 需要读取并更新这个文件，未初始化时请先完成 setup。
+
 > `node scripts/tunnel.mjs --foreground` runs Tailscale Funnel attached to the current terminal (Ctrl+C stops it). The default remains `--bg` for convenience; stop a background funnel with `tailscale funnel --https=443 off` (removes only that entry) or `tailscale funnel reset` (clears all Serve/Funnel config on this machine).
 
 ```bash

@@ -44,7 +44,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 ### 2. Command Runner & Timeout-Proof High-Risk Approval Gate
 - **Sync & Background Jobs (`run_cmd`)**: Run shell commands or inline Python/Node scripts with live log streaming, instant kill, and automatic chat wake-up on completion.
 - **High-Risk Approval Gate**: Destructive commands (recursive delete, out-of-workspace writes, etc.) pause and trigger a high-visibility approval card in the Side Panel. Uses an 18s fast-path + 5-minute one-time grant so delayed approvals still wake Gemini cleanly without hitting MCP timeouts.
-- **Command Policy & Allowlist**: In the connection card choose `High-risk only` (default), `Confirm every command`, or `Whitelist only` (unlisted commands are denied). The approval card offers **Always allow this command** (exact full command/code) and persists it in `data/command_policy.json`; the same policy covers foreground, background and inline Python/Node runs.
+- **Command Policy**: In the toolbar or connection card choose **Auto (high-risk only, default)**, **Confirm every command**, or **Full (no approval)**. There is no allowlist and no always-allow action. Raising permissions or loosening the policy through the API requires a confirmation in the Side Panel. The same rules cover foreground, background and inline Python/Node runs.
 
 ### 3. Zero-CDP Multimodal Bridge & Local Web Preview
 - **Reverse Feed to Chat**: Send local images, video frames, **full MP4/WebM videos** (3MB chunked MAIN-world injection, up to 100MB), PDFs, and audio straight into Gemini's composer.
@@ -102,7 +102,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 ### 6. Goals, Reminders & Auto-Wake
 
 - **Goals instead of a to-do list**: `add_goal` creates a goal with `every` (minimum 10 minutes, e.g. "30m", "1h"; max 50 goals), optional `wake_text` / `wake_target` (default `@latest`, or a chat title/URL fragment to select one Gemini tab) and periodic reminders until `complete_goal`; `update_goal` / `list_goals` manage them. The header's **Auto-Wake** toggle pauses goal/background wakes (approval wakes still work). The panel's **Goals** tab shows elapsed time, interval, next reminder and wake text/status.
-- **Auto Tailscale tunnel (opt-in)**: toolbar **Tunnel** switch. The bridge manages a foreground `tailscale funnel <port>`; it starts once the side panel has been opened in this browser session and stops about 2–3 minutes after the browser instance closes (closing only the side panel does not stop it). If a same-port Tailscale Funnel already exists (e.g. from a manual `--bg`), the bridge adopts it and resets it when auto mode stops; a Funnel pointing elsewhere is not clobbered. Tailscale only; manual `tunnel.mjs` still works.
+- **Auto Tailscale tunnel (opt-in)**: toolbar **Tunnel** switch. The bridge manages a foreground `tailscale funnel <port>`; it starts once the side panel has been opened in this browser session and stops about 2–3 minutes after the browser instance closes (closing only the side panel does not stop it). If a same-port Tailscale Funnel already exists (e.g. from a manual `--bg`), the bridge adopts it and removes only its own entry when auto mode stops; other entries on port 443 make auto mode refuse to start. Tailscale only; manual `tunnel.mjs` still works.
 - **Wake on reminder**: when a goal fires with `wake_text`, the message is sent to the current Gemini conversation — panel open via SSE (content script), panel closed via the extension's background alarm polling `/api/reminders` every minute (system notification + send). Wakes trigger a reply and consume quota.
 - **Wake on job completion**: background `run_cmd` supports `wake_on_done` + `wake_text`; when the job finishes, the chat is woken automatically so Gemini can continue without you polling.
 - **Wake after delayed approval**: if you click "Allow" after the 18s fast path already returned `pending_approval`, the server issues a 5-minute one-time grant and wakes the chat to re-run the blocked command.
@@ -126,20 +126,21 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 ## Quick Start (Step-by-Step)
 
-### Step 1 — Setup & Start Local Bridge
+### Step 1 — Setup, expose HTTPS & start the local bridge
 1. Require **Node.js >= 20** on Windows, macOS or Linux (optional: `pip install -r requirements-optional.txt` for PDF grids via `preview_grid`; desktop screenshot mode is Windows-only). On Windows, the command sandbox compiles a small C# helper with the built-in .NET Framework `csc.exe`; if it cannot be built, `run_cmd` is refused (other tools still work). The bridge adds Deny entries for its own capability SID to its data, code and helper folders, the extension's storage and source folders, and their parent folders; `node scripts/sandbox-acl.mjs --remove` removes them when uninstalling.
-2. Expose port `8768` over HTTPS (default `8768`; customizable via `node setup.mjs --port <PORT>` — the extension permits any local port). The Sidecar API is served on `127.0.0.1:8769` (MCP port + 1) and previews on `127.0.0.1:8770` (sidecar port + 1); neither local port is exposed by the tunnel. **One-click helper** (auto-detects Tailscale / cloudflared, starts the tunnel and writes `MCP_PUBLIC_URL` into `.env`):
-   ```bash
-   node scripts/tunnel.mjs
-   ```
-   Manual options — full step-by-step guide: **[TUNNEL.md](TUNNEL.md)**:
-   - **Tailscale Funnel (Recommended, stable URL)**: `tailscale funnel 8768`
-   - **Cloudflare Tunnel**: `cloudflared tunnel --url http://127.0.0.1:8768`
-   - **Custom HTTPS**: Caddy / Nginx / ngrok / Frp forwarding to `127.0.0.1:8768`
-3. Run setup (auto-generates Sidecar Token, OAuth Client ID / Secret and OAuth Approval PIN in `data/`):
+2. Clone/download this repository and, from its root, run setup (generates Sidecar Token, OAuth Client ID / Secret and OAuth Approval PIN in `data/`, and creates `.env`):
    ```bash
    node setup.mjs
    ```
+   Non-interactive (useful for AI agents): `node setup.mjs --workspace "<abs path>" --public-url "<https://...>" --non-interactive --json --redact-secrets`. If you do not know the public URL yet, you can leave the local default for now; the tunnel helper in the next step will write `MCP_PUBLIC_URL` into `.env`. Start the server only after the tunnel step so it reads the final URL.
+3. Expose port `8768` over HTTPS (default `8768`; customizable via `node setup.mjs --port <PORT>` — the extension permits any local port). The Sidecar API is served on `127.0.0.1:8769` (MCP port + 1) and previews on `127.0.0.1:8770` (sidecar port + 1); neither local port is exposed by the tunnel. The helper below **requires the `.env` from the previous step**:
+   ```bash
+   node scripts/tunnel.mjs
+   ```
+   It auto-detects Tailscale / cloudflared, starts the tunnel, and writes `MCP_PUBLIC_URL` into `.env`. Manual options — full step-by-step guide: **[TUNNEL.md](TUNNEL.md)**:
+   - **Tailscale Funnel (Recommended, stable URL)**: `tailscale funnel 8768` (manually use foreground; `scripts/tunnel.mjs` defaults to `--bg`; remove with `tailscale funnel --https=443 off`)
+   - **Cloudflare Tunnel**: `cloudflared tunnel --url http://127.0.0.1:8768`
+   - **Custom HTTPS**: Caddy / Nginx / ngrok / Frp forwarding to `127.0.0.1:8768`
 4. Start the server:
    ```bash
    node server/server.mjs
@@ -268,7 +269,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 ### 6. 目标、提醒与自动唤醒
 
 - **用「目标」代替待办清单**：`add_goal` 可设周期 `every`（最小 10 分钟，如 30m / 1h；最多 50 个目标）和可选 `wake_text` / `wake_target`（默认 `@latest`，或对话标题/URL 片段以选择单个 Gemini 标签页），到点周期性提醒直到 `complete_goal`；`update_goal` / `list_goals` 管理。侧栏「目标」面板显示已进行时长、周期、下次提醒、唤醒内容/状态；顶栏「自动唤醒」可暂停目标与后台完成唤醒（审批放行唤醒不受影响）。
-- **随浏览器启停 Tailscale 隧道（可选）**：顶栏 **「隧道」** 开关。由桥托管前台 `tailscale funnel <端口>`：当前浏览器会话打开过侧栏后启动，浏览器实例关闭约 2–3 分钟后自动关闭；仅关闭侧栏不会关闭。若已存在同端口的 Tailscale Funnel（如手动 `--bg`），会自动接管并在自动模式停止时重置；指向其他目标的 Funnel 不会被覆盖。仅支持 Tailscale；手动 `tunnel.mjs` 仍可用。
+- **随浏览器启停 Tailscale 隧道（可选）**：顶栏 **「隧道」** 开关。由桥托管前台 `tailscale funnel <端口>`：当前浏览器会话打开过侧栏后启动，浏览器实例关闭约 2–3 分钟后自动关闭；仅关闭侧栏不会关闭。若已存在同端口的 Tailscale Funnel（如手动 `--bg`），会自动接管并在自动模式停止时只撤自己的条目；443 端口上若还有其他 Serve/Funnel 条目，自动模式会拒绝启动。仅支持 Tailscale；手动 `tunnel.mjs` 仍可用。
 - **到点自动唤醒**：带 `wake_text` 的目标触发时自动给当前 Gemini 对话发消息——侧栏开着走 SSE（内容脚本发送）；侧栏关着由扩展后台每分钟轮询 `/api/reminders`（系统通知 + 内容脚本发送）。唤醒会带动一轮回复、消耗额度。
 - **运行结束唤醒**：后台 `run_cmd` 支持 `wake_on_done` + `wake_text`，命令跑完自动唤醒对话让 Gemini 继续处理。
 - **延迟审批后唤醒**：若在 18 秒快速通道返回 `pending_approval` 之后才点「允许执行」，服务端颁发 5 分钟一次性放行凭证并自动唤醒对话重跑被拦截的命令。
@@ -285,8 +286,9 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 ### 快速上手（三步完成）
 1. **初始化并启动本地桥**
    - 安装 **Node.js >= 20**（如需大 PDF 按页拼图可选装 `pip install -r requirements-optional.txt`）；
-   - 暴露 **MCP 端口**（默认 `8768`，可通过 `node setup.mjs --port <端口>` 自定义）。侧栏接口走独立的本机端口 `127.0.0.1:8769`（MCP 端口 + 1），预览再走 `127.0.0.1:8770`（侧栏端口 + 1），**这两个本机端口都不要随隧道暴露**。一键脚本 `node scripts/tunnel.mjs` 会自动检测 Tailscale / cloudflared 并把公网地址写入 `.env`；详细步骤见 [TUNNEL.md](TUNNEL.md)（Tailscale Funnel（`tailscale funnel 8768`）/ Cloudflare Tunnel（`cloudflared tunnel --url http://127.0.0.1:8768`）等）；
-   - 运行 `node setup.mjs`（自动随机生成 Sidecar Token 与 OAuth Client ID / Secret，无需去任何平台申请），然后运行 `node server/server.mjs`（Windows 可双击 `scripts/windows/start-hidden.vbs` 无黑窗后台启动）。
+   - 在本仓库根目录运行 `node setup.mjs`（自动生成 Sidecar Token、OAuth Client ID / Secret、Approval PIN，并创建 `.env`；非交互用法：`node setup.mjs --workspace "<路径>" --public-url "<HTTPS 地址>" --non-interactive --json --redact-secrets`）。如果暂时不知道公网地址，可先接受默认值，下一步隧道脚本会把 `MCP_PUBLIC_URL` 写入 `.env`；请在隧道步骤完成后再启动桥；
+   - 暴露 **MCP 端口**（默认 `8768`，可通过 `node setup.mjs --port <端口>` 自定义）。侧栏接口走独立的本机端口 `127.0.0.1:8769`（MCP 端口 + 1），预览再走 `127.0.0.1:8770`（侧栏端口 + 1），**这两个本机端口都不要随隧道暴露**。`node scripts/tunnel.mjs` 依赖上一步生成的 `.env`，会自动检测 Tailscale / cloudflared 并把公网地址写入 `.env`；详细步骤见 [TUNNEL.md](TUNNEL.md)（Tailscale Funnel（`tailscale funnel 8768`）/ Cloudflare Tunnel（`cloudflared tunnel --url http://127.0.0.1:8768`）等）。注意该脚本默认以 Tailscale `--bg` 方式运行，可用 `tailscale funnel --https=443 off` 只撤这一条；
+   - 启动 `node server/server.mjs`（Windows 可双击 `scripts/windows/start-hidden.vbs` 无黑窗后台启动）。
 2. **Chrome 开启开发者模式并安装扩展（仅用于加载扩展，不是 Gemini MCP 开关）**
    - 打开 `chrome://extensions` → 开启右上角 **「开发者模式」** → 点击左上角 **「加载已解压的扩展程序」** 选中 `extension/` 文件夹 → 将 **GemSideMCP** 固定到工具栏；
    - 这里的「开发者模式」只是 Chrome 加载未打包扩展用的，**不是 Gemini MCP 的开关**；Gemini 的 MCP 连接按下面第 3 步在 Gemini 里添加，不需要开发者模式；

@@ -9,10 +9,10 @@ This file is designed for coding agents (Claude Code, Cursor, Codex, Windsurf, e
    node -v
    ```
 2. Check available HTTPS tunnel CLI (pick the first available):
-   - `tailscale status` (Recommended: `node scripts/tunnel.mjs --provider tailscale`, or `tailscale funnel 8768`)
-   - `cloudflared --version` (`node scripts/tunnel.mjs --provider cloudflare`, or `cloudflared tunnel --url http://127.0.0.1:8768`)
+   - `tailscale status` (recommended when available)
+   - `cloudflared --version`
    - Otherwise ask the user for their public HTTPS URL pointing to `127.0.0.1:8768`.
-   - One-click helper: `node scripts/tunnel.mjs` auto-detects the CLI, starts the tunnel and writes `MCP_PUBLIC_URL` to `.env`. Detailed guide: `TUNNEL.md`.
+   - **Do not run `node scripts/tunnel.mjs` before `setup.mjs`**: the helper requires `.env`, which setup creates. If the user already knows the HTTPS URL, pass it to setup with `--public-url`. If not, run setup first (step 2), then run `node scripts/tunnel.mjs`; it writes `MCP_PUBLIC_URL` into `.env`. Detailed guide: `TUNNEL.md`.
 3. Optional (only if user wants PDF contact-sheet grids via `preview_grid`):
    ```bash
    pip install -r requirements-optional.txt
@@ -31,7 +31,7 @@ node setup.mjs \
 
 Capture `mcp_url`, `health_url`, `sidecar_url`, `sidecar_health_url`, `preview_url`, and `extension_dir` from the JSON output. **Do not read or echo secret values** (`token`, `oauth_client_secret`, `oauth_approval_pin` are null with `--redact-secrets`); tell the user to copy them from the `secret_files` paths (`data/sidecar_token.txt`, `data/client_secret.txt`, `data/auth_pin.txt`).
 
-If the tunnel URL is not known yet, start the tunnel first with `node scripts/tunnel.mjs` (it writes `MCP_PUBLIC_URL` into `.env`), then re-run `setup.mjs` with the resulting URL or edit `MCP_PUBLIC_URL` before starting the server.
+If the tunnel URL is not known yet, run setup **first** without `--public-url` (this creates `.env` and the keys), then run `node scripts/tunnel.mjs --provider tailscale|cloudflare` and capture the resulting URL (the helper writes `MCP_PUBLIC_URL` into `.env`). Re-run setup with `--public-url` to get the final URLs in JSON, or simply start the server; it reads the updated `.env`. Never run the tunnel helper before the first setup.
 
 ## 3. Start Server & Verify Health (Run Automatically)
 
