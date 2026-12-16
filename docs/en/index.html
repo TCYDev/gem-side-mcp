@@ -73,7 +73,7 @@ a{color:var(--accent)}
       "mainEntity": [
         {"@type": "Question", "name": "Do I need a Gemini API key?", "acceptedAnswer": {"@type": "Answer", "text": "No. GemSideMCP uses Gemini's official Remote MCP connector and your existing gemini.google.com session — no API key, no reverse proxy, no cookie scraping."}},
         {"@type": "Question", "name": "Does it require CDP or a 9222 debugging port?", "acceptedAnswer": {"@type": "Answer", "text": "No. All browser interactions run through the Chrome Side Panel extension — no debugging port and no dedicated Chrome profile."}},
-        {"@type": "Question", "name": "Is it safe to expose through a tunnel?", "acceptedAnswer": {"@type": "Answer", "text": "Defaults to read-only; OAuth consent requires a local Approval PIN; dynamic clients get per-client secrets; redirect URIs are allowlisted; high-risk commands require side-panel approval with the full command shown. run_cmd runs with your OS privileges and is not an OS sandbox."}}
+        {"@type": "Question", "name": "Is it safe to expose through a tunnel?", "acceptedAnswer": {"@type": "Answer", "text": "Defaults to read-only; OAuth consent requires a local Approval PIN; dynamic clients get per-client secrets; redirect URIs are allowlisted; high-risk commands require side-panel approval with the full command shown; command policy is auto / confirm every command / full no-approval. On Windows/macOS run_cmd cannot read the data secret directory, bridge or extension code, or the extension token store, but with write permission commands still run as your OS user and can take over the account and bridge; it is not a general OS sandbox. Linux has no key isolation."}}
       ]
     }
   ]
@@ -90,6 +90,7 @@ a{color:var(--accent)}
     <a href="#tools">Tools</a>
     <a href="#faq">FAQ</a>
     <a href="https://github.com/TCYDev/gem-side-mcp">GitHub</a>
+    <a href="https://github.com/TCYDev/gem-side-mcp/releases/latest">Latest release</a>
     <a href="../">中文</a>
   </nav>
 </header>
@@ -103,7 +104,8 @@ a{color:var(--accent)}
   <img alt="Chrome Manifest V3" src="https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white">
 </div>
 <div class="btns">
-  <a class="btn primary" href="https://github.com/TCYDev/gem-side-mcp">GitHub repository</a>
+  <a class="btn primary" href="https://github.com/TCYDev/gem-side-mcp/releases/latest">Download latest release</a>
+  <a class="btn" href="https://github.com/TCYDev/gem-side-mcp">GitHub repository</a>
   <a class="btn" href="https://github.com/TCYDev/gem-side-mcp/blob/main/INSTALL_BY_AI.md">Let your AI install it</a>
   <a class="btn" href="https://github.com/TCYDev/gem-side-mcp/blob/main/llms.txt">llms.txt</a>
 </div>
@@ -127,7 +129,7 @@ a{color:var(--accent)}
 <div class="grid">
   <div class="card"><h3>Official protocol, not browser automation</h3><p>Uses Gemini Web's native Remote MCP connector (Streamable HTTP + OAuth 2.1 PKCE) over your own HTTPS tunnel. No API key, no reverse-proxy / cookie scraping, no CDP/9222.</p></div>
   <div class="card"><h3>Change safety, not just writes</h3><p>Every write / edit / delete creates a Checkpoint; inspect red/green diffs and revert any change in one click.</p></div>
-  <div class="card"><h3>Security by design</h3><p>Local OAuth Approval PIN, per-client DCR secrets, redirect allowlist, tokens never in URLs; the high-risk approval card shows the full command (&gt;2000 chars need explicit confirm, &gt;20000 rejected).</p></div>
+  <div class="card"><h3>Security by design</h3><p>Local OAuth Approval PIN, per-client DCR secrets, redirect allowlist, tokens never in URLs; three command policies (auto / every / full no-approval); on Windows/macOS commands cannot read the secret directory, bridge/extension code or extension token store. Write permission still lets commands take over the account and bridge; use confirm-every-command for untrusted work.</p></div>
   <div class="card"><h3>A workbench, not a chat wrapper</h3><p>File tree &amp; previews, tool log, active jobs, outputs, diffs, goals, quota widget, light/dark themes, EN/ZH i18n, inline localhost preview.</p></div>
 </div>
 
@@ -165,7 +167,7 @@ node server/server.mjs
 <details open><summary>Do I need a Gemini API key?</summary><p>No. GemSideMCP works through Gemini's official Remote MCP connector and your own <code>gemini.google.com</code> session — no API key, no reverse proxy, no cookie scraping.</p></details>
 <details><summary>What does "zero reverse proxy" mean?</summary><p>GemSideMCP does not reverse-proxy Gemini's web API or scrape cookies — Gemini reaches the local bridge through its official MCP connector. Exposing the bridge over HTTPS still needs an ingress: Tailscale Funnel, Cloudflare Tunnel, or Caddy / Nginx.</p></details>
 <details><summary>Does it require CDP or a 9222 debugging port?</summary><p>No. All browser interactions are performed by the Chrome Side Panel extension; no debug port or dedicated Chrome profile is needed.</p></details>
-<details><summary>Is it safe to expose through a tunnel?</summary><p>Defaults to Read-only; OAuth consent requires a local Approval PIN; dynamic clients get per-client secrets; redirect URIs are allowlisted; high-risk commands require Side Panel approval showing the full command. Note that <code>run_cmd</code> executes with your OS privileges and is not an OS sandbox — only raise permissions for clients you trust.</p></details>
+<details><summary>Is it safe to expose through a tunnel?</summary><p>Defaults to Read-only; OAuth consent requires a local Approval PIN; dynamic clients get per-client secrets; redirect URIs are allowlisted; high-risk commands require Side Panel approval showing the full command; command policy is auto (high-risk only) / every (confirm every command) / full (no approval). On Windows/macOS <code>run_cmd</code> cannot read the bridge data secret directory, bridge or extension code, or the extension token store; however with write permission commands still run as your OS user, can modify other programs and account settings, and can take over the account and bridge — it is not a general OS sandbox. Linux has no key isolation. Only raise permissions for clients you trust, and prefer confirm-every-command while raising them.</p></details>
 <details><summary>Which MCP clients does it work with?</summary><p>Any client supporting Streamable HTTP + OAuth 2.1 (Gemini Web custom MCP connectors, Claude Code, Cursor, …). The Side Panel UI is tailored for Gemini Web.</p></details>
 <details><summary>What are the requirements?</summary><p>Node.js ≥ 20, Chrome (Manifest V3), an HTTPS ingress for the local bridge (Tailscale Funnel, Cloudflare Tunnel, or Caddy/Nginx), and optionally Python + <code>requirements-optional.txt</code> for PDF contact sheets via <code>preview_grid</code>.</p></details>
 
