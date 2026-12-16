@@ -12,7 +12,17 @@
   const S = globalThis.GEMINI_SELECTORS;
 
   // 光标下的路径片段：含 / 或 \\，不含空白与常见标点
-  function tokenAtPoint(x, y) {
+  const PATH_TOKEN_RE = /[^\s"'<>|，。；：、（）【】《》,;]+/g;
+  const SINGLE_FILE_RE = /^[A-Za-z0-9_\-\u4e00-\u9fa5][A-Za-z0-9._\-\u4e00-\u9fa5]*\.(md|txt|json|jsonl|csv|tsv|js|mjs|cjs|ts|tsx|jsx|css|scss|html|htm|py|sh|bat|ps1|yaml|yml|toml|ini|sql|pdf|png|jpe?g|webp|gif|svg|mp4|webm|mov|mp3|wav|docx|xlsx|pptx|zip)$/i;
+
+  function validPathToken(tok) {
+    if (!tok || tok.length > 300) return false;
+    if (!tok.includes('/') && !tok.includes('\\') && !SINGLE_FILE_RE.test(tok)) return false;
+    if (/^https?:\/\//i.test(tok)) return false;
+    return true;
+  }
+
+  function tokenFromCaretAtPoint(x, y) {
     let range = null;
     if (document.caretRangeFromPoint) range = document.caretRangeFromPoint(x, y);
     else if (document.caretPositionFromPoint) {
@@ -25,21 +35,79 @@
     }
     if (!range || !range.startContainer || range.startContainer.nodeType !== 3) return null;
     const node = range.startContainer;
-    if (node.parentElement && gscClosest(node.parentElement, [...S.editor, 'input', 'textarea'])) return null;
-    if (node.parentElement && !gscClosest(node.parentElement, S.model)) return null;
-    if (node.parentElement && node.parentElement.closest('a')) return null;
+    const parent = node.parentElement;
+    if (parent && gscClosest(parent, [...S.editor, 'input', 'textarea'])) return null;
+    if (parent && !gscClosest(parent, S.model)) return null;
+    if (parent && gscClosest(parent, ['a'])) return null;
     const text = node.nodeValue || '';
     const pos = range.startOffset;
     const isPathChar = (ch) => !/[\s"'<>|，。；：、（）【】《》,;]/.test(ch);
     let a = pos, b = pos;
     while (a > 0 && isPathChar(text[a - 1])) a--;
     while (b < text.length && isPathChar(text[b])) b++;
-    let tok = text.slice(a, b).replace(/[.。)\]】]+$/, '');
-    if (!tok || tok.length > 300) return null;
-    const isSingleFile = /^[A-Za-z0-9_\-\u4e00-\u9fa5][A-Za-z0-9._\-\u4e00-\u9fa5]*\.(md|txt|json|jsonl|csv|tsv|js|mjs|cjs|ts|tsx|jsx|css|scss|html|htm|py|sh|bat|ps1|yaml|yml|toml|ini|sql|pdf|png|jpe?g|webp|gif|svg|mp4|webm|mov|mp3|wav|docx|xlsx|pptx|zip)$/i.test(tok);
-    if (!tok.includes('/') && !tok.includes('\\') && !isSingleFile) return null;
-    if (/^https?:\/\//i.test(tok)) return null;
-    return { path: tok };
+    const tok = text.slice(a, b).replace(/[.。)\]】]+$/, '');
+    return validPathToken(tok) ? tok : null;
+  }
+
+  function deepElementAtPoint(x, y) {
+    let el = null;
+    try { el = document.elementFromPoint(x, y); } catch {}
+    let guard = 0;
+    while (el && el.shadowRoot && guard++ < 20) {
+      let inner = null;
+      try { inner = el.shadowRoot.elementFromPoint(x, y); } catch {}
+      if (!inner || inner === el) break;
+      el = inner;
+    }
+    return el;
+  }
+
+  function tokenFromTextNodesAtPoint(nodes, x, y) {
+    let checked = 0;
+    for (const node of nodes) {
+      if (!node || node.nodeType !== 3) continue;
+      const text = node.nodeValue || '';
+      if (!text) continue;
+      PATH_TOKEN_RE.lastIndex = 0;
+      let m;
+      while ((m = PATH_TOKEN_RE.exec(text))) {
+        const tok = m[0].replace(/[.。)\]】]+$/, '');
+        if (!validPathToken(tok)) continue;
+        const range = document.createRange();
+        try { range.setStart(node, m.index); range.setEnd(node, m.index + tok.length); } catch { continue; }
+        let rects = [];
+        try { rects = Array.from(range.getClientRects()); } catch {}
+        for (const r of rects) {
+          if (x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 2 && y <= r.bottom + 2) return tok;
+        }
+        if (++checked > 80) return null;
+      }
+    }
+    return null;
+  }
+
+  function tokenFromPointElement(x, y) {
+    let el = deepElementAtPoint(x, y);
+    if (!el) return null;
+    if (gscClosest(el, [...S.editor, 'input', 'textarea'])) return null;
+    if (!gscClosest(el, S.model)) return null;
+    if (gscClosest(el, ['a'])) return null;
+    for (let depth = 0; el && depth < 6; depth++, el = el.parentElement) {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      let tn;
+      while ((tn = walker.nextNode()) && nodes.length < 120) nodes.push(tn);
+      if (!nodes.length) continue;
+      return tokenFromTextNodesAtPoint(nodes, x, y);
+    }
+    return null;
+  }
+
+  function tokenAtPoint(x, y) {
+    const direct = tokenFromCaretAtPoint(x, y);
+    if (direct) return { path: direct };
+    const viaPoint = tokenFromPointElement(x, y);
+    return viaPoint ? { path: viaPoint } : null;
   }
 
   let hint = null;
@@ -93,7 +161,7 @@
   }
 
   function chatScrollEl() {
-    return [...document.querySelectorAll('*')].find(
+    return gscAll(['*']).find(
       (x) => (x.className || '').toString().includes('chat-history') && x.scrollHeight > x.clientHeight
     );
   }
@@ -105,13 +173,17 @@
     userEls.forEach((el) => { chars += (el.innerText || '').length; });
     modelEls.forEach((el) => { chars += (el.innerText || '').length; });
     let images = 0;
-    document.querySelectorAll(S.user.concat(S.model).map((s) => s + ' img').join(', ')).forEach((img) => {
-      const w = img.naturalWidth || img.width || 0;
-      const h = img.naturalHeight || img.height || 0;
-      if (w >= 48 || h >= 48) images++;
-    });
-    const videos = document.querySelectorAll(S.user.concat(S.model).map((s) => s + ' video').join(', ')).length;
-    const files = document.querySelectorAll(S.user.flatMap((u) => S.attachments.map((a) => u + ' ' + a)).join(', ')).length;
+    let videos = 0;
+    let files = 0;
+    for (const wrapEl of userEls.concat(modelEls)) {
+      for (const img of gscAll(['img'], wrapEl)) {
+        const w = img.naturalWidth || img.width || 0;
+        const h = img.naturalHeight || img.height || 0;
+        if (w >= 48 || h >= 48) images++;
+      }
+      videos += gscAll(['video'], wrapEl).length;
+    }
+    for (const userEl of userEls) files += gscAll(S.attachments, userEl).length;
     const lastUserEl = userEls.length ? userEls[userEls.length - 1] : null;
     const lastModelEl = modelEls.length ? modelEls[modelEls.length - 1] : null;
     const lastUserInner = lastUserEl ? (gscFirst(S.queryText, lastUserEl) || lastUserEl) : null;
@@ -147,7 +219,7 @@
       files: led.files || 0,
       lastUserText: cur.lastUserText || '',
       lastModelText: cur.lastModelText || '',
-      domMissing: location.pathname.startsWith('/app/') && !gscAll(S.user).length && !gscAll(S.model).length,
+      domMissing: /^\/app\/[^/]+/.test(location.pathname) && !gscAll(S.user).length && !gscAll(S.model).length,
       editorMissing: !gscFirst(S.editor),
       title: title.slice(0, 120),
       path,
@@ -184,10 +256,10 @@
   // —— 侧栏/后台要求发送一条消息（定时唤醒用）——
   let deferredTextSendActive = false;
   function pageBusyForSend() {
-    return [...document.querySelectorAll('button')].some((b) => /停止|stop/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.innerText || '')));
+    return gscAll(['button']).some((b) => /停止|stop/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.innerText || '')));
   }
   function findSendButton() {
-    return [...document.querySelectorAll('button')].find((b) => {
+    return gscAll(['button']).find((b) => {
       const a = ((b.getAttribute('aria-label') || '') + ' ' + (b.title || '')).toLowerCase();
       return a.includes('发送') || a.includes('send') || b.classList.contains('send-button');
     });

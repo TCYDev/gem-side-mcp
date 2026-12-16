@@ -128,6 +128,9 @@ try {
   check(!bgSrc.includes("setTimeout(() => chrome.runtime.sendMessage(") && /sendShowPathWithRetry/.test(bgSrc), 'background messaging has retry/catch');
   check(/Promise\.resolve\(chrome\.runtime\.sendMessage\(/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')), 'content path-click message rejection handled');
   const enhSrc = fs.readFileSync(path.join(HERE, '..', 'extension', 'enhancements_ui.js'), 'utf8');
+  const selSrc2 = fs.readFileSync(path.join(HERE, '..', 'extension', 'gemini-selectors.js'), 'utf8');
+  check(selSrc2.includes('gscRoots') && /shadowRoot/.test(selSrc2) && /function gscClosest/.test(selSrc2) && /getRootNode/.test(selSrc2), 'selectors pierce Shadow DOM and closest follows hosts');
+  check(/function tokenFromPointElement/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')) && /function deepElementAtPoint/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')), 'shadow DOM selectors and path fallback');
   check((manifest.optional_host_permissions || []).includes('<all_urls>'), 'optional tab screenshot host permission declared');
   check(panelHtml.includes('id="cfgShotPerm"') && panelJs2.includes('chrome.permissions.request'), 'side panel offers opt-in screenshot permission');
   check(panelJs2.includes('chrome.permissions.remove') && enhSrc.includes('截图前请先切到当前窗口里正在显示的 Gemini 标签页'), 'N6: tab capture requires the active Gemini tab and permission can be revoked');

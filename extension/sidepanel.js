@@ -860,17 +860,26 @@ function checkMcpDrop() {
 }
 
 let domMissCount = 0;
-let domWarned = false;
+let domWarnedKind = '';
 function trackDomHealth(res) {
   if (!res) return;
-  if (res.domMissing || res.editorMissing) {
-    domMissCount += 1;
-    if (domMissCount >= 3 && !domWarned) {
-      domWarned = true;
-      msg(L('警告：未检测到 Gemini 对话/输入框结构（页面可能已改版），传图/收图/唤醒/额度等功能可能失效。', 'Warning: Gemini conversation/editor structure not detected (the page may have changed). Upload/harvest/wake/quota helpers may not work.'));
-    }
-  } else {
+  if (!res.domMissing && !res.editorMissing) {
     domMissCount = 0;
+    if (domWarnedKind) {
+      domWarnedKind = '';
+      msg(L('Gemini 页面结构已恢复。', 'Gemini page structure recovered.'));
+    }
+    return;
+  }
+  domMissCount += 1;
+  if (domMissCount < 3) return;
+  const kind = res.editorMissing ? 'editor' : 'conv';
+  if (domWarnedKind === kind) return;
+  domWarnedKind = kind;
+  if (kind === 'editor') {
+    msg(L('警告：未检测到 Gemini 输入框（页面可能已改版），发送/上传/唤醒可能失效。', 'Warning: Gemini editor not detected (the page may have changed). Sending/upload/wake may not work.'));
+  } else {
+    msg(L('提示：未检测到 Gemini 对话消息（可能仍在加载或页面已改版）；侧栏发送仍可用，复制回复/收图可能失效。', 'Notice: Gemini conversation messages not detected (still loading or page changed?). Sending still works; copy-reply/image-harvest may not.'));
   }
 }
 async function loadConvStats(retry) {

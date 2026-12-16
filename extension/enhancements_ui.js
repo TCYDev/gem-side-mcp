@@ -120,9 +120,36 @@
           const chunks = (window.__gscUploadBuf && window.__gscUploadBuf[id]) || [];
           if (window.__gscUploadBuf) delete window.__gscUploadBuf[id];
           if (!chunks.length) return { ok: false, error: '文件分片丢失' };
-          const firstSel = (list, root = document) => { for (const s of list || []) { try { const e = root.querySelector(s); if (e) return e; } catch {} } return null; };
-          const allSel = (list, root = document) => { for (const s of list || []) { try { const n = root.querySelectorAll(s); if (n && n.length) return Array.from(n); } catch {} } return []; };
-          const closestSel = (el, list) => { for (const s of list || []) { try { const h = el && el.closest(s); if (h) return h; } catch {} } return null; };
+          const firstSel = (list, root = document) => {
+            for (const s of list || []) { try { const e = root.querySelector(s); if (e) return e; } catch {} }
+            const roots = [root];
+            const visit = (r) => { try { for (const el of r.querySelectorAll('*')) if (el.shadowRoot) { roots.push(el.shadowRoot); visit(el.shadowRoot); } } catch (e) {} };
+            visit(root);
+            for (const s of list || []) for (const r of roots) { try { const e = r.querySelector(s); if (e) return e; } catch {} }
+            return null;
+          };
+          const allSel = (list, root = document) => {
+            const roots = [root];
+            const visit = (r) => { try { for (const el of r.querySelectorAll('*')) if (el.shadowRoot) { roots.push(el.shadowRoot); visit(el.shadowRoot); } } catch (e) {} };
+            visit(root);
+            for (const s of list || []) {
+              const out = [];
+              const seen = new Set();
+              for (const r of roots) { try { for (const el of r.querySelectorAll(s)) if (!seen.has(el)) { seen.add(el); out.push(el); } } catch (e) {} }
+              if (out.length) return out;
+            }
+            return [];
+          };
+          const closestSel = (el, list) => {
+            let cur = el;
+            while (cur) {
+              for (const s of list || []) { try { const h = cur.closest(s); if (h) return h; } catch {} }
+              let root = null;
+              try { root = cur.getRootNode ? cur.getRootNode() : null; } catch {}
+              if (root && root.host) cur = root.host; else break;
+            }
+            return null;
+          };
           const editor = firstSel(gscSel.editor);
           if (!editor) return { ok: false, error: '未找到 Gemini 输入框' };
 
@@ -144,20 +171,20 @@
           }
           function countPreviews() {
             const seen = new Set();
-            for (const img of document.querySelectorAll('img')) {
+            for (const img of allSel(['img'])) {
               try {
                 const r = img.getBoundingClientRect();
                 if (r.width >= 32 && r.height >= 32) seen.add(img);
               } catch {}
             }
             for (const s of gscSel.attachments || []) {
-              try { for (const el of document.querySelectorAll(s)) seen.add(el); } catch {}
+              try { for (const el of allSel([s])) seen.add(el); } catch {}
             }
             const root = composerRoot();
-            for (const el of root.querySelectorAll('canvas')) {
+            for (const el of allSel(['canvas'], root)) {
               try { const r = el.getBoundingClientRect(); if (r.width >= 32 && r.height >= 32) seen.add(el); } catch {}
             }
-            for (const el of root.querySelectorAll('*')) {
+            for (const el of allSel(['*'], root)) {
               try {
                 const cs = getComputedStyle(el);
                 if (cs.backgroundImage && cs.backgroundImage !== 'none' && /url\(/.test(cs.backgroundImage)) {
@@ -192,10 +219,10 @@
           // 策略 2：Drag & Drop 到 Gemini 的文件拖拽区（支持 PDF / MP4 / 音频 / 图片）
           if (!attached) {
             const dropTargets = [
-              document.querySelector('[xapfileselectordropzone]'),
-              editor.closest('input-area-v2'),
-              editor.closest('.input-area-container'),
-              editor.closest('rich-textarea, form'),
+              firstSel(['[xapfileselectordropzone]']),
+              closestSel(editor, ['input-area-v2']),
+              closestSel(editor, ['.input-area-container']),
+              closestSel(editor, ['rich-textarea, form']),
               editor,
             ].filter(Boolean);
             const seen = new Set();
@@ -215,7 +242,7 @@
 
           // 策略 3：兜底查找页面内的 <input type="file">
           if (!attached) {
-            const fileInputs = Array.from(document.querySelectorAll('input[type="file"]'));
+            const fileInputs = allSel(['input[type="file"]']);
             for (const inp of fileInputs) {
               try {
                 inp.files = buildDT().files;
@@ -276,23 +303,41 @@
         target: { tabId: tab.id },
         args: [GEMINI_SELECTORS, timeoutMs, requireAttachment],
         func: async (gscSel, waitMs, requireAtt) => {
-          const allSel = (list, root = document) => { for (const s of list || []) { try { const n = root.querySelectorAll(s); if (n && n.length) return Array.from(n); } catch {} } return []; };
-          const firstSel = (list, root = document) => { for (const s of list || []) { try { const e = root.querySelector(s); if (e) return e; } catch {} } return null; };
+          const allSel = (list, root = document) => {
+            const roots = [root];
+            const visit = (r) => { try { for (const el of r.querySelectorAll('*')) if (el.shadowRoot) { roots.push(el.shadowRoot); visit(el.shadowRoot); } } catch (e) {} };
+            visit(root);
+            for (const s of list || []) {
+              const out = [];
+              const seen = new Set();
+              for (const r of roots) { try { for (const el of r.querySelectorAll(s)) if (!seen.has(el)) { seen.add(el); out.push(el); } } catch (e) {} }
+              if (out.length) return out;
+            }
+            return [];
+          };
+          const firstSel = (list, root = document) => {
+            for (const s of list || []) { try { const e = root.querySelector(s); if (e) return e; } catch {} }
+            const roots = [root];
+            const visit = (r) => { try { for (const el of r.querySelectorAll('*')) if (el.shadowRoot) { roots.push(el.shadowRoot); visit(el.shadowRoot); } } catch (e) {} };
+            visit(root);
+            for (const s of list || []) for (const r of roots) { try { const e = r.querySelector(s); if (e) return e; } catch {} }
+            return null;
+          };
           const editor = firstSel(gscSel.editor);
           if (!editor) return { ok: false, sent: false, error: '未找到 Gemini 输入框' };
           function countAttachments() {
             const seen = new Set();
-            for (const img of document.querySelectorAll('img')) {
+            for (const img of allSel(['img'])) {
               try { const r = img.getBoundingClientRect(); if (r.width >= 32 && r.height >= 32) seen.add(img); } catch {}
             }
             for (const s of gscSel.attachments || []) {
-              try { for (const el of document.querySelectorAll(s)) seen.add(el); } catch {}
+              try { for (const el of allSel([s])) seen.add(el); } catch {}
             }
             const root = editor.closest('input-area-v2, input-area, .input-area-container, rich-textarea, form') || document;
-            for (const el of root.querySelectorAll('canvas')) {
+            for (const el of allSel(['canvas'], root)) {
               try { const r = el.getBoundingClientRect(); if (r.width >= 32 && r.height >= 32) seen.add(el); } catch {}
             }
-            for (const el of root.querySelectorAll('*')) {
+            for (const el of allSel(['*'], root)) {
               try {
                 const cs = getComputedStyle(el);
                 if (cs.backgroundImage && cs.backgroundImage !== 'none' && /url\(/.test(cs.backgroundImage)) {
@@ -513,9 +558,36 @@
         world: 'MAIN',
         args: [GEMINI_SELECTORS],
         func: (gscSel) => {
-          const firstSel = (list, root = document) => { for (const s of list || []) { try { const e = root.querySelector(s); if (e) return e; } catch {} } return null; };
-          const allSel = (list, root = document) => { for (const s of list || []) { try { const n = root.querySelectorAll(s); if (n && n.length) return Array.from(n); } catch {} } return []; };
-          const closestSel = (el, list) => { for (const s of list || []) { try { const h = el && el.closest(s); if (h) return h; } catch {} } return null; };
+          const firstSel = (list, root = document) => {
+            for (const s of list || []) { try { const e = root.querySelector(s); if (e) return e; } catch {} }
+            const roots = [root];
+            const visit = (r) => { try { for (const el of r.querySelectorAll('*')) if (el.shadowRoot) { roots.push(el.shadowRoot); visit(el.shadowRoot); } } catch (e) {} };
+            visit(root);
+            for (const s of list || []) for (const r of roots) { try { const e = r.querySelector(s); if (e) return e; } catch {} }
+            return null;
+          };
+          const allSel = (list, root = document) => {
+            const roots = [root];
+            const visit = (r) => { try { for (const el of r.querySelectorAll('*')) if (el.shadowRoot) { roots.push(el.shadowRoot); visit(el.shadowRoot); } } catch (e) {} };
+            visit(root);
+            for (const s of list || []) {
+              const out = [];
+              const seen = new Set();
+              for (const r of roots) { try { for (const el of r.querySelectorAll(s)) if (!seen.has(el)) { seen.add(el); out.push(el); } } catch (e) {} }
+              if (out.length) return out;
+            }
+            return [];
+          };
+          const closestSel = (el, list) => {
+            let cur = el;
+            while (cur) {
+              for (const s of list || []) { try { const h = cur.closest(s); if (h) return h; } catch {} }
+              let root = null;
+              try { root = cur.getRootNode ? cur.getRootNode() : null; } catch {}
+              if (root && root.host) cur = root.host; else break;
+            }
+            return null;
+          };
           const turns = [];
           const users = allSel(gscSel.user);
           const models = allSel(gscSel.modelText).length ? allSel(gscSel.modelText) : allSel(gscSel.model);
@@ -587,9 +659,36 @@
         target: { tabId: newTab.id },
         args: [text, GEMINI_SELECTORS],
         func: async (handoffText, gscSel) => {
-          const firstSel = (list, root = document) => { for (const s of list || []) { try { const e = root.querySelector(s); if (e) return e; } catch {} } return null; };
-          const allSel = (list, root = document) => { for (const s of list || []) { try { const n = root.querySelectorAll(s); if (n && n.length) return Array.from(n); } catch {} } return []; };
-          const closestSel = (el, list) => { for (const s of list || []) { try { const h = el && el.closest(s); if (h) return h; } catch {} } return null; };
+          const firstSel = (list, root = document) => {
+            for (const s of list || []) { try { const e = root.querySelector(s); if (e) return e; } catch {} }
+            const roots = [root];
+            const visit = (r) => { try { for (const el of r.querySelectorAll('*')) if (el.shadowRoot) { roots.push(el.shadowRoot); visit(el.shadowRoot); } } catch (e) {} };
+            visit(root);
+            for (const s of list || []) for (const r of roots) { try { const e = r.querySelector(s); if (e) return e; } catch {} }
+            return null;
+          };
+          const allSel = (list, root = document) => {
+            const roots = [root];
+            const visit = (r) => { try { for (const el of r.querySelectorAll('*')) if (el.shadowRoot) { roots.push(el.shadowRoot); visit(el.shadowRoot); } } catch (e) {} };
+            visit(root);
+            for (const s of list || []) {
+              const out = [];
+              const seen = new Set();
+              for (const r of roots) { try { for (const el of r.querySelectorAll(s)) if (!seen.has(el)) { seen.add(el); out.push(el); } } catch (e) {} }
+              if (out.length) return out;
+            }
+            return [];
+          };
+          const closestSel = (el, list) => {
+            let cur = el;
+            while (cur) {
+              for (const s of list || []) { try { const h = cur.closest(s); if (h) return h; } catch {} }
+              let root = null;
+              try { root = cur.getRootNode ? cur.getRootNode() : null; } catch {}
+              if (root && root.host) cur = root.host; else break;
+            }
+            return null;
+          };
           const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
           const isVisible = (el) => {
             if (!el) return false;
@@ -608,7 +707,7 @@
           // 2. Try switching to 任务模式 / Task / Agent mode
           let taskModeSwitched = false;
           try {
-            const directBtns = Array.from(document.querySelectorAll('button, [role="button"], [role="tab"], [role="menuitem"]')).filter(isVisible);
+            const directBtns = allSel(['button, [role="button"], [role="tab"], [role="menuitem"]']).filter(isVisible);
             const direct = directBtns.find((b) => {
               const t = (b.innerText || b.getAttribute('aria-label') || '').trim();
               return /^(任务模式|任务|代理模式|Agent)$/i.test(t);
@@ -627,7 +726,7 @@
               if (toolsBtn) {
                 toolsBtn.click();
                 await sleep(400);
-                const items = Array.from(document.querySelectorAll('[role="menuitem"], [role="option"], button, .mat-mdc-menu-item')).filter(isVisible);
+                const items = allSel(['[role="menuitem"], [role="option"], button, .mat-mdc-menu-item']).filter(isVisible);
                 const taskItem = items.find((el) => /任务模式|任务|代理|Agent/i.test((el.innerText || el.getAttribute('aria-label') || '').trim()));
                 if (taskItem) {
                   taskItem.click();
@@ -657,7 +756,7 @@
           // 4. Click Send button
           let sent = false;
           for (let i = 0; i < 12; i++) {
-            const sendBtn = Array.from(document.querySelectorAll('button')).find((b) => {
+            const sendBtn = allSel(['button']).find((b) => {
               if (!isVisible(b) || b.disabled || b.getAttribute('aria-disabled') === 'true') return false;
               const lbl = (b.getAttribute('aria-label') || b.title || b.innerText || '').trim();
               return /发送|Send|提交/i.test(lbl) || b.classList.contains('send-button');
@@ -939,13 +1038,40 @@
         world: 'MAIN',
         args: [count, GEMINI_SELECTORS],
         func: async (nArg, gscSel) => {
-          const firstSel = (list, root = document) => { for (const s of list || []) { try { const e = root.querySelector(s); if (e) return e; } catch {} } return null; };
-          const allSel = (list, root = document) => { for (const s of list || []) { try { const n = root.querySelectorAll(s); if (n && n.length) return Array.from(n); } catch {} } return []; };
-          const closestSel = (el, list) => { for (const s of list || []) { try { const h = el && el.closest(s); if (h) return h; } catch {} } return null; };
+          const firstSel = (list, root = document) => {
+            for (const s of list || []) { try { const e = root.querySelector(s); if (e) return e; } catch {} }
+            const roots = [root];
+            const visit = (r) => { try { for (const el of r.querySelectorAll('*')) if (el.shadowRoot) { roots.push(el.shadowRoot); visit(el.shadowRoot); } } catch (e) {} };
+            visit(root);
+            for (const s of list || []) for (const r of roots) { try { const e = r.querySelector(s); if (e) return e; } catch {} }
+            return null;
+          };
+          const allSel = (list, root = document) => {
+            const roots = [root];
+            const visit = (r) => { try { for (const el of r.querySelectorAll('*')) if (el.shadowRoot) { roots.push(el.shadowRoot); visit(el.shadowRoot); } } catch (e) {} };
+            visit(root);
+            for (const s of list || []) {
+              const out = [];
+              const seen = new Set();
+              for (const r of roots) { try { for (const el of r.querySelectorAll(s)) if (!seen.has(el)) { seen.add(el); out.push(el); } } catch (e) {} }
+              if (out.length) return out;
+            }
+            return [];
+          };
+          const closestSel = (el, list) => {
+            let cur = el;
+            while (cur) {
+              for (const s of list || []) { try { const h = cur.closest(s); if (h) return h; } catch {} }
+              let root = null;
+              try { root = cur.getRootNode ? cur.getRootNode() : null; } catch {}
+              if (root && root.host) cur = root.host; else break;
+            }
+            return null;
+          };
           const n = Math.max(1, Math.min(10, Number(nArg) || 1));
           const imgs = [];
           const seen = new Set();
-          for (const img of document.querySelectorAll('img')) {
+          for (const img of allSel(['img'])) {
             const w = img.naturalWidth || 0;
             const h = img.naturalHeight || 0;
             if (w < 400 || h < 400) continue;
@@ -1283,8 +1409,26 @@
         target: { tabId: tab.id },
         args: [GEMINI_SELECTORS],
         func: (gscSel) => {
-          const allSel = (list, root = document) => { for (const s of list || []) { try { const n = root.querySelectorAll(s); if (n && n.length) return Array.from(n); } catch {} } return []; };
-          const one = (list, root = document) => { for (const s of list || []) { try { const e = root.querySelector(s); if (e) return e; } catch {} } return null; };
+          const allSel = (list, root = document) => {
+            const roots = [root];
+            const visit = (r) => { try { for (const el of r.querySelectorAll('*')) if (el.shadowRoot) { roots.push(el.shadowRoot); visit(el.shadowRoot); } } catch (e) {} };
+            visit(root);
+            for (const s of list || []) {
+              const out = [];
+              const seen = new Set();
+              for (const r of roots) { try { for (const el of r.querySelectorAll(s)) if (!seen.has(el)) { seen.add(el); out.push(el); } } catch (e) {} }
+              if (out.length) return out;
+            }
+            return [];
+          };
+          const one = (list, root = document) => {
+            for (const s of list || []) { try { const e = root.querySelector(s); if (e) return e; } catch {} }
+            const roots = [root];
+            const visit = (r) => { try { for (const el of r.querySelectorAll('*')) if (el.shadowRoot) { roots.push(el.shadowRoot); visit(el.shadowRoot); } } catch (e) {} };
+            visit(root);
+            for (const s of list || []) for (const r of roots) { try { const e = r.querySelector(s); if (e) return e; } catch {} }
+            return null;
+          };
           const models = allSel(gscSel.model);
           const last = models.length ? models[models.length - 1] : null;
           if (!last) return '';
@@ -1341,12 +1485,23 @@
         target: { tabId: tab.id },
         args: [GEMINI_SELECTORS],
         func: (gscSel) => {
-          const allSel = (list, root = document) => { for (const s of list || []) { try { const n = root.querySelectorAll(s); if (n && n.length) return Array.from(n); } catch {} } return []; };
+          const allSel = (list, root = document) => {
+            const roots = [root];
+            const visit = (r) => { try { for (const el of r.querySelectorAll('*')) if (el.shadowRoot) { roots.push(el.shadowRoot); visit(el.shadowRoot); } } catch (e) {} };
+            visit(root);
+            for (const s of list || []) {
+              const out = [];
+              const seen = new Set();
+              for (const r of roots) { try { for (const el of r.querySelectorAll(s)) if (!seen.has(el)) { seen.add(el); out.push(el); } } catch (e) {} }
+              if (out.length) return out;
+            }
+            return [];
+          };
           const responses = allSel(gscSel.model);
           const lastResp = responses.length ? responses[responses.length - 1] : null;
           const pickFrom = (root) => {
             if (!root) return '';
-            const blocks = Array.from(root.querySelectorAll('pre code, code-block code, pre'));
+            const blocks = allSel(['pre code, code-block code, pre'], root);
             for (let i = blocks.length - 1; i >= 0; i--) {
               const t = (blocks[i].innerText || '').trim();
               if (t) return t;
@@ -1374,7 +1529,18 @@
         target: { tabId: tab.id },
         args: [GEMINI_SELECTORS],
         func: (gscSel) => {
-          const allSel = (list, root = document) => { for (const s of list || []) { try { const n = root.querySelectorAll(s); if (n && n.length) return Array.from(n); } catch {} } return []; };
+          const allSel = (list, root = document) => {
+            const roots = [root];
+            const visit = (r) => { try { for (const el of r.querySelectorAll('*')) if (el.shadowRoot) { roots.push(el.shadowRoot); visit(el.shadowRoot); } } catch (e) {} };
+            visit(root);
+            for (const s of list || []) {
+              const out = [];
+              const seen = new Set();
+              for (const r of roots) { try { for (const el of r.querySelectorAll(s)) if (!seen.has(el)) { seen.add(el); out.push(el); } } catch (e) {} }
+              if (out.length) return out;
+            }
+            return [];
+          };
           const els = allSel(gscSel.user);
           const last = els.length ? els[els.length - 1] : null;
           if (!last) return '';

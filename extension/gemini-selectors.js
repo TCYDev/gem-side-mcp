@@ -5,16 +5,20 @@
 // are fallbacks for Gemini UI rollouts.
 (function (root) {
   const GEMINI_SELECTORS = {
-    user: ['user-query', '.user-query-container'],
-    model: ['model-response', '.model-response-container'],
+    user: ['user-query', '.user-query-container', '.user-query'],
+    model: ['model-response', '.model-response-container', '.response-content', 'message-content', '.message-content'],
     queryText: ['.query-text', '.query-text-line'],
-    modelText: ['.model-response-text'],
+    modelText: ['.model-response-text', '.response-content', 'message-content'],
     editor: [
       'div.ql-editor[role="textbox"]',
       'rich-textarea [contenteditable="true"]',
       '[contenteditable="true"][role="textbox"]',
       '.ql-editor[contenteditable="true"]',
       '.ql-editor',
+      '[role="textbox"]',
+      'div[contenteditable="true"]',
+      '[contenteditable="true"]',
+      'textarea',
     ],
     attachments: [
       'uploader-file-preview',
@@ -30,12 +34,40 @@
     sendButton: ['button.send-button', 'button[aria-label*="Send"]', 'button[aria-label*="发送"]'],
   };
 
+  function gscRoots(rootEl = document) {
+    const roots = [rootEl];
+    const visit = (root) => {
+      let els = [];
+      try { els = Array.from(root.querySelectorAll('*')); } catch {}
+      for (const el of els) {
+        if (el.shadowRoot) {
+          roots.push(el.shadowRoot);
+          visit(el.shadowRoot);
+        }
+      }
+    };
+    // Include the search root's own shadow tree before walking descendants.
+    if (rootEl && rootEl.shadowRoot) {
+      roots.push(rootEl.shadowRoot);
+      visit(rootEl.shadowRoot);
+    }
+    visit(rootEl);
+    return roots;
+  }
+
   function gscAll(list, rootEl = document) {
+    const roots = gscRoots(rootEl);
     for (const selector of list || []) {
-      try {
-        const nodes = rootEl.querySelectorAll(selector);
-        if (nodes && nodes.length) return Array.from(nodes);
-      } catch {}
+      const out = [];
+      const seen = new Set();
+      for (const root of roots) {
+        try {
+          for (const el of root.querySelectorAll(selector)) {
+            if (!seen.has(el)) { seen.add(el); out.push(el); }
+          }
+        } catch {}
+      }
+      if (out.length) return out;
     }
     return [];
   }
@@ -47,16 +79,31 @@
         if (node) return node;
       } catch {}
     }
+    const roots = gscRoots(rootEl);
+    for (const selector of list || []) {
+      for (const root of roots) {
+        try {
+          const node = root.querySelector(selector);
+          if (node) return node;
+        } catch {}
+      }
+    }
     return null;
   }
 
   function gscClosest(el, list) {
-    if (!el) return null;
-    for (const selector of list || []) {
-      try {
-        const hit = el.closest(selector);
-        if (hit) return hit;
-      } catch {}
+    let cur = el;
+    while (cur) {
+      for (const selector of list || []) {
+        try {
+          const hit = cur.closest(selector);
+          if (hit) return hit;
+        } catch {}
+      }
+      let root = null;
+      try { root = cur.getRootNode ? cur.getRootNode() : null; } catch {}
+      if (root && root.host) cur = root.host;
+      else break;
     }
     return null;
   }
@@ -65,4 +112,5 @@
   root.gscAll = gscAll;
   root.gscFirst = gscFirst;
   root.gscClosest = gscClosest;
+  root.gscRoots = gscRoots;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

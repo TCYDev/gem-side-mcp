@@ -4,6 +4,14 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.22] - 2026-12-16
+
+### Fixed
+- **Shadow DOM support**: Gemini renders conversation components (and parts of the composer) inside open shadow roots. Selector helpers now pierce open shadow roots, and `gscClosest` follows shadow hosts, so user/model message detection no longer fails with the false "Gemini conversation/editor structure not detected" warning.
+- **Conversation path clicks in Shadow DOM**: when `document.caretRangeFromPoint` returns an element instead of a text node, the content script now falls back to point-based token extraction using shadow-aware `elementFromPoint` and `Range.getClientRects()`. The hover hint and click-to-preview actions work for paths inside shadow-rendered messages again.
+- DOM health warning no longer claims upload/send/wake/quota are all broken when only conversation messages are missing; it distinguishes editor failure from message failure and reports recovery. New-chat /app pages are not treated as having missing conversation structure.
+- Page-injected side-panel helpers (upload previews, send-button detection, reply/code extraction, image harvest) now use shadow-aware selectors too.
+
 ## [1.0.21] - 2026-12-16
 
 ### Fixed
