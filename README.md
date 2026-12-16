@@ -32,7 +32,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 - **Official Protocol Only**: Connects to `gemini.google.com` via Gemini's native Remote MCP (OAuth 2.1 + PKCE) over your own HTTPS tunnel (Tailscale Funnel, Cloudflare Tunnel, or a Caddy/Nginx HTTPS ingress).
 - **100% Zero CDP / Zero `9222`**: All browser interactions (file/video uploads, image harvesting, tab screenshots, auto-wake) run through standard Chrome Extension RPC — no debug flags, no dedicated Chrome profile.
-- **Strict Permission Scope**: Extension `host_permissions` are locked to `https://gemini.google.com/*`, `http://127.0.0.1/*`, and `http://localhost/*`. Tab screenshots need Chrome's `<all_urls>` permission, so it is declared as an **optional** host permission and requested only when you click **Allow tab screenshots** in the Side Panel settings (content scripts remain injected only on `gemini.google.com`). On request, the extension never touches third-party websites or external cookies for content-script work.
+- **Strict Permission Scope**: Extension `host_permissions` are locked to `https://gemini.google.com/*`, `http://127.0.0.1/*`, and `http://localhost/*`. Tab screenshots need Chrome's `<all_urls>` permission, so it is declared as an **optional** host permission and requested only when you click **Allow tab screenshots** in the Side Panel settings; the same button revokes it via `chrome.permissions.remove`. Capture is refused unless the active tab in the Side Panel's window is Gemini (content scripts remain injected only on `gemini.google.com`). On request, the extension never touches third-party websites or external cookies for content-script work.
 - **Workspace Boundaries & 3-Level Permissions**: File tools and `run_cmd` working directories are restricted to the active workspace with live switching between **Read-only**, **Workspace**, and **Full** modes. `run_cmd` runs with your OS user privileges. On **Windows and macOS** it runs in a narrow sandbox in every permission mode: commands cannot read the bridge `data/` directory (secrets) or the extension's token storage, cannot modify the bridge, helper or extension code, and on Windows are de-elevated even if the bridge runs as administrator. This is not a general OS sandbox: **with write permission a command can still change anything else your account can and take over the account, and through it the bridge.** Linux has no sandbox.
 
 ## What It Can Do
@@ -48,7 +48,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 ### 3. Zero-CDP Multimodal Bridge & Local Web Preview
 - **Reverse Feed to Chat**: Send local images, video frames, **full MP4/WebM videos** (3MB chunked MAIN-world injection, up to 100MB), PDFs, and audio straight into Gemini's composer.
-- **Harvest, Screenshot & Contact Sheets**: Save Gemini-generated images back to disk with zero tokens (`harvest_gemini_images`), capture full desktop (Windows PowerShell) or active tab screenshots (`capture_screenshot`; tab capture needs the side panel open and a one-time **Allow tab screenshots** permission grant), and stitch multi-image or multi-page PDF grids (`preview_grid`).
+- **Harvest, Screenshot & Contact Sheets**: Save Gemini-generated images back to disk with zero tokens (`harvest_gemini_images`), capture full desktop (Windows PowerShell) or active tab screenshots (`capture_screenshot`; tab capture needs the side panel open, a one-time **Allow tab screenshots** permission grant (revocable in the same settings card), and the active tab in the Side Panel's window must be Gemini; otherwise the capture is refused), and stitch multi-image or multi-page PDF grids (`preview_grid`).
 - **Inline Local Web Preview**: Preview local `.html` files (with Source/Page toggle) or `localhost` dev servers right inside the Side Panel.
 
 ### 4. Warm Desktop Side Panel & 3x3 Chat Control Deck
@@ -97,7 +97,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 - **Header**: MCP online/offline pill, auto-wake toggle (pause goal/background wakes; see Goals below), EN/中文 toggle, light/dark toggle (first run follows the system preference, then remembers), quota update time and ↻ refresh.
 - **Path tokens**: hovering shows a hint (click = panel preview, Ctrl = locate, Alt = open). If the side panel is closed, clicking a path opens it automatically and then shows the file.
 - **Save Img**: the 3×3 deck button downloads the latest generated image via the browser (Downloads folder); the MCP tool `harvest_gemini_images` writes images into the workspace instead.
-- **Tool caveats**: `capture_screenshot` desktop mode is Windows-only (PowerShell, DPI-aware primary screen); `mode="tab"` requires the side panel open. `open_file` / Open only allow document/media extensions (PDF, images, Office, text, common audio/video); executables, scripts and macOS `.app` bundles are rejected — use `run_cmd` for those. Locate and folder opens are unrestricted. `capture_screenshot mode="tab"` additionally needs the optional tab-screenshot grant from the Side Panel settings. Workspace HTML previews run in a sandboxed iframe with same-origin for the separate preview origin (CSP blocks external connections/images/forms while allowing local fetch and inline scripts/styles); root-level HTML previews can read the whole workspace and show a warning, so only preview trusted pages. localhost dev-server previews stay unsandboxed. On macOS/Linux, killed/timed-out commands terminate the whole process group.
+- **Tool caveats**: `capture_screenshot` desktop mode is Windows-only (PowerShell, DPI-aware primary screen); `mode="tab"` requires the side panel open. `open_file` / Open only allow document/media extensions (PDF, images, Office, text, common audio/video); executables, scripts and macOS `.app` bundles are rejected — use `run_cmd` for those. Locate and folder opens are unrestricted. `capture_screenshot mode="tab"` additionally needs the optional tab-screenshot grant from the Side Panel settings (revocable there) and refuses unless the active tab in the Side Panel's window is Gemini, so it cannot capture another site's active tab. Workspace HTML previews run in a sandboxed iframe with same-origin for the separate preview origin (CSP blocks external connections/images/forms while allowing local fetch and inline scripts/styles); root-level HTML previews can read the whole workspace and show a warning, so only preview trusted pages. localhost dev-server previews stay unsandboxed. On macOS/Linux, killed/timed-out commands terminate the whole process group.
 
 ### 6. Goals, Reminders & Auto-Wake
 
@@ -216,7 +216,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
    - 顶栏「命令」三选一或连接设置里可切「命令确认策略」：自动（仅高危，默认）/逐条确认/完全（不审批；权限档位和命令沙箱仍生效，但写权限下等于让模型不经你同意以你的身份做事）；没有白名单，也没有「始终允许」；前台、后台、内联 Python/Node 同规则。通过接口调高权限、放宽命令策略都要在侧栏确认后才生效。
 3. **零 9222 多模态双向传输与本地网页预览**
    - 侧栏一键向对话发送本地原图、视频当前帧、**整段视频**（3MB 分片直传，最高 100MB）、PDF 与音频；
-   - 支持零额度保存 Gemini 生成图（`harvest_gemini_images`）、桌面全屏（Windows）/ 标签页截图（`capture_screenshot`，标签页截图需侧栏打开）、多图与大 PDF 按页拼图（`preview_grid`）；
+   - 支持零额度保存 Gemini 生成图（`harvest_gemini_images`）、桌面全屏（Windows）/ 标签页截图（`capture_screenshot`，标签页截图需侧栏打开、当前窗口活动标签为 Gemini 且已授权，权限可在设置里撤销）、多图与大 PDF 按页拼图（`preview_grid`）；
    - 内置 **本地网站预览**，支持工作区 `.html`（网页/源码一键切换）及 `localhost` 开发服务器内联预览。
 4. **温润桌面风侧栏 & 3×3 对话控制台**
    - 统一 1.5px 单色线性 SVG 图标，支持 **浅色 / 深色主题** 与 **全量中 / 英双语** 实时切换；
@@ -264,7 +264,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 - **顶栏**：MCP 在线 / 离线状态灯、自动唤醒总开关（暂停目标/后台完成唤醒）、中 / EN 切换、浅 / 深主题（首次跟随系统，之后记住选择）、额度更新时间与 ↻ 刷新。
 - **路径点击**：悬停有提示（点击 = 侧栏预览，Ctrl = 定位，Alt = 打开）；侧栏没开时点击路径会自动打开侧栏再定位到该文件。
 - **保存新图**：3×3 的「保存新图」通过浏览器下载最新生成图（进浏览器下载目录）；MCP 工具 `harvest_gemini_images` 则是把图存进工作区。
-- **工具注意**：`capture_screenshot` 的 desktop 模式仅 Windows（PowerShell，DPI 感知主屏全屏）；`mode="tab"` 需要侧栏打开。`open_file` / 「打开」只允许 PDF、图片、Office、纯文本与常见音视频，脚本/可执行文件和 macOS `.app` 包会被拒绝（请用 `run_cmd`）；定位和打开文件夹不受限。工作区 HTML 预览在独立预览源中允许 same-origin（CSP 禁止外部连接/图片/表单，保留本地 fetch 与内联脚本/样式）；根目录 HTML 仍可读取整个工作区并会提示，只预览可信页面。localhost 开发服务器预览不受影响。macOS/Linux 上超时或终止会结束整个进程组。
+- **工具注意**：`capture_screenshot` 的 desktop 模式仅 Windows（PowerShell，DPI 感知主屏全屏）；`mode="tab"` 需要侧栏打开、当前窗口活动标签为 Gemini 且已授权（可在设置里撤销）；否则拒绝截图。`open_file` / 「打开」只允许 PDF、图片、Office、纯文本与常见音视频，脚本/可执行文件和 macOS `.app` 包会被拒绝（请用 `run_cmd`）；定位和打开文件夹不受限。工作区 HTML 预览在独立预览源中允许 same-origin（CSP 禁止外部连接/图片/表单，保留本地 fetch 与内联脚本/样式）；根目录 HTML 仍可读取整个工作区并会提示，只预览可信页面。localhost 开发服务器预览不受影响。macOS/Linux 上超时或终止会结束整个进程组。
 
 ### 6. 目标、提醒与自动唤醒
 

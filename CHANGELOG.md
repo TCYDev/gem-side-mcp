@@ -4,6 +4,15 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.17] - 2026-12-16
+
+### Fixed
+- N6: tab capture now only captures the **active Gemini tab in the Side Panel's own window**; if the visible tab is another site, it refuses instead of capturing the current window's active page.
+- The tab-screenshot permission button now toggles between granting and revoking `<all_urls>` via chrome.permissions.remove.
+
+### Documentation
+- README/SECURITY clarify the active-Gemini-tab prerequisite and revoke control for tab screenshots.
+
 ## [1.0.16] - 2026-12-16
 
 ### Fixed

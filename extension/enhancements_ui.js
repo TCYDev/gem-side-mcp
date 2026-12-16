@@ -1039,8 +1039,19 @@
 
       if (action === 'capture-tab') {
         msg('正在截取当前 Gemini 标签页…');
-        const tab = await findGeminiTab();
-        if (!tab) return replyExtRpc(id, { ok: false, error: '未找到打开的 Gemini 标签页' });
+        const tab = await new Promise((resolve) => {
+          chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+            const target = (tabs || []).find((t) => (t.url || '').includes('gemini.google.com'));
+            resolve(target || null);
+          });
+        });
+        if (!tab) {
+          return replyExtRpc(id, { ok: false, error: '截图前请先切到当前窗口里正在显示的 Gemini 标签页；为避免截到其他网站，本次截图已拒绝。', needs_permission: false });
+        }
+        const activeTab = await new Promise((resolve) => chrome.tabs.query({ active: true, windowId: tab.windowId }, (tabs) => resolve((tabs || [])[0] || null)));
+        if (!tab.active || !activeTab || activeTab.id !== tab.id) {
+          return replyExtRpc(id, { ok: false, error: '目标 Gemini 标签页当前没有显示；为避免截到其他网站，本次截图已拒绝。请切换回 Gemini 标签页后重试。' });
+        }
         try {
           const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
           const base64 = String(dataUrl || '').split(',')[1] || '';

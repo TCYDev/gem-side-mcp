@@ -1326,7 +1326,7 @@ window.__gscShowPath = showPath;
       cat_content: '内容', btn_copy_reply: '复制回复', btn_save_img: '保存新图', btn_copy_code: '复制代码',
       cat_tools: '协作', btn_call_mcp: '调用 MCP', btn_retry_at: '补 @ 重发', btn_open_dir: '打开目录',
       tab_tools: '工具', tab_running: '运行中', tab_artifacts: '交付', tab_changes: '变更', tab_goals: '目标',
-      auto_wake: '自动唤醒', ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', cfg_tunnel_auto: '随浏览器启停 Tailscale 隧道（关闭浏览器约 2–3 分钟后自动关闭；仅 Tailscale）', tunnel_toggle: '隧道', cfg_cmd_mode: '命令确认策略', cfg_cmd_auto: '自动（仅高危）', cfg_cmd_every: '逐条确认', cfg_cmd_full: '完全（不审批）', cmd_mode_prefix: '命令', cmd_quick_auto: '自动', cmd_quick_every: '逐条', cmd_quick_full: '不审批', cfg_shot_perm: '标签页截图权限', cfg_shot_grant: '允许截取标签页', cfg_shot_granted: '已授权', cfg_shot_not_granted: '未授权', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '取消',
+      auto_wake: '自动唤醒', ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', cfg_tunnel_auto: '随浏览器启停 Tailscale 隧道（关闭浏览器约 2–3 分钟后自动关闭；仅 Tailscale）', tunnel_toggle: '隧道', cfg_cmd_mode: '命令确认策略', cfg_cmd_auto: '自动（仅高危）', cfg_cmd_every: '逐条确认', cfg_cmd_full: '完全（不审批）', cmd_mode_prefix: '命令', cmd_quick_auto: '自动', cmd_quick_every: '逐条', cmd_quick_full: '不审批', cfg_shot_perm: '标签页截图权限', cfg_shot_grant: '允许截取标签页', cfg_shot_revoke: '撤销标签页截图权限', cfg_shot_granted: '已授权', cfg_shot_not_granted: '未授权', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '取消',
     },
     en: {
       ws_switch: 'Switch', ws_ph: 'Workspace path, e.g. D:\\Projects\\my-app',
@@ -1336,7 +1336,7 @@ window.__gscShowPath = showPath;
       cat_content: 'Data', btn_copy_reply: 'Copy Reply', btn_save_img: 'Save Img', btn_copy_code: 'Copy Code',
       cat_tools: 'MCP', btn_call_mcp: 'Call MCP', btn_retry_at: 'Retry @', btn_open_dir: 'Open Dir',
       tab_tools: 'Tools', tab_running: 'Active', tab_artifacts: 'Outputs', tab_changes: 'Diffs', tab_goals: 'Goals',
-      auto_wake: 'Auto-Wake', ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', cfg_tunnel_auto: 'Auto Tailscale tunnel while the browser is open (closes ~2–3 min after the browser closes)', tunnel_toggle: 'Tunnel', cfg_cmd_mode: 'Command confirmation policy', cfg_cmd_auto: 'Auto (high-risk only)', cfg_cmd_every: 'Confirm every command', cfg_cmd_full: 'Full (no approval)', cmd_mode_prefix: 'Cmd', cmd_quick_auto: 'Auto', cmd_quick_every: 'Every', cmd_quick_full: 'Full', cfg_shot_perm: 'Tab screenshot permission', cfg_shot_grant: 'Allow tab screenshots', cfg_shot_granted: 'Granted', cfg_shot_not_granted: 'Not granted', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
+      auto_wake: 'Auto-Wake', ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', cfg_tunnel_auto: 'Auto Tailscale tunnel while the browser is open (closes ~2–3 min after the browser closes)', tunnel_toggle: 'Tunnel', cfg_cmd_mode: 'Command confirmation policy', cfg_cmd_auto: 'Auto (high-risk only)', cfg_cmd_every: 'Confirm every command', cfg_cmd_full: 'Full (no approval)', cmd_mode_prefix: 'Cmd', cmd_quick_auto: 'Auto', cmd_quick_every: 'Every', cmd_quick_full: 'Full', cfg_shot_perm: 'Tab screenshot permission', cfg_shot_grant: 'Allow tab screenshots', cfg_shot_revoke: 'Revoke tab screenshot permission', cfg_shot_granted: 'Granted', cfg_shot_not_granted: 'Not granted', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
     },
   };
 
@@ -1427,7 +1427,9 @@ window.__gscShowPath = showPath;
     if (!cfgShotPerm || !cfgShotState) return;
     try {
       const granted = !!(await chrome.permissions.contains({ origins: ['<all_urls>'] }));
-      cfgShotPerm.disabled = granted;
+      cfgShotPerm.disabled = false;
+      cfgShotPerm.setAttribute('data-i18n', granted ? 'cfg_shot_revoke' : 'cfg_shot_grant');
+      cfgShotPerm.textContent = granted ? L('撤销标签页截图权限', 'Revoke tab screenshot permission') : L('允许截取标签页', 'Allow tab screenshots');
       cfgShotState.textContent = granted ? L('已授权', 'Granted') : L('未授权', 'Not granted');
     } catch (e) {
       cfgShotState.textContent = L('权限检查失败', 'Permission check failed');
@@ -1436,12 +1438,18 @@ window.__gscShowPath = showPath;
   if (cfgShotPerm) {
     cfgShotPerm.onclick = async () => {
       try {
-        const granted = await chrome.permissions.request({ origins: ['<all_urls>'] });
-        if (granted) msg(L('已允许标签页截图；现在可以重试截图。', 'Tab screenshot permission granted; retry the capture.'));
-        else msg(L('未授予标签页截图权限。', 'Tab screenshot permission was not granted.'));
+        const currentlyGranted = await chrome.permissions.contains({ origins: ['<all_urls>'] });
+        if (currentlyGranted) {
+          const removed = await chrome.permissions.remove({ origins: ['<all_urls>'] });
+          msg(removed ? L('已撤销标签页截图权限。', 'Tab screenshot permission revoked.') : L('撤销截图权限失败。', 'Failed to revoke tab screenshot permission.'));
+        } else {
+          const granted = await chrome.permissions.request({ origins: ['<all_urls>'] });
+          if (granted) msg(L('已允许标签页截图；现在可以重试截图。', 'Tab screenshot permission granted; retry the capture.'));
+          else msg(L('未授予标签页截图权限。', 'Tab screenshot permission was not granted.'));
+        }
         await refreshShotPermission();
       } catch (e) {
-        msg(L('请求权限失败：', 'Permission request failed: ') + (e.message || e));
+        msg(L('权限操作失败：', 'Permission operation failed: ') + (e.message || e));
       }
     };
   }
