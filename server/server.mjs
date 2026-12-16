@@ -16,6 +16,15 @@ import { createCheckpointManager, createPanelFocus, buildHandoff, createApproval
 import { createTunnelManager } from './tunnel_manager.mjs';
 import { systemBin, trustedEnv, findTailscale } from './trusted_bin.mjs';
 import { createKeySandbox } from './key_sandbox.mjs';
+import { createInterface } from 'node:readline';
+
+// Glama (and other stdio-only MCP clients) run the server through a stdio proxy.
+// Keep stdout reserved for JSON-RPC and send diagnostics to stderr in that mode.
+const STDIO_MODE = process.argv.includes('--stdio') || process.env.MCP_TRANSPORT === 'stdio';
+if (STDIO_MODE) {
+  console.log = (...args) => console.error(...args);
+  console.info = (...args) => console.error(...args);
+}
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -3250,7 +3259,49 @@ const baseHandler = async (req, res) => {
   res.end('not found');
 };
 
-startFsWatch();
+function startStdioServer() {
+  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  const writeMessage = (message) => {
+    if (process.stdout.writable) process.stdout.write(JSON.stringify(message) + '\n');
+  };
+  rl.on('line', (line) => {
+    const raw = String(line || '').trim();
+    if (!raw) return;
+    let payload;
+    try {
+      payload = JSON.parse(raw);
+    } catch {
+      writeMessage({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } });
+      return;
+    }
+    const batch = Array.isArray(payload);
+    const items = batch ? payload : [payload];
+    void (async () => {
+      const responses = [];
+      for (const item of items) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) {
+          responses.push({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } });
+          continue;
+        }
+        const hasId = Object.prototype.hasOwnProperty.call(item, 'id');
+        try {
+          const response = await handleRpc(item);
+          if (hasId && response) responses.push(response);
+        } catch (e) {
+          if (hasId) {
+            responses.push({ jsonrpc: '2.0', id: item.id ?? null, error: { code: -32603, message: String(e?.message || e) } });
+          }
+        }
+      }
+      if (!responses.length) return;
+      if (batch) writeMessage(responses);
+      else writeMessage(responses[0]);
+    })();
+  });
+  rl.on('close', () => { setTimeout(() => process.exit(0), 50); });
+}
+
+if (!STDIO_MODE) startFsWatch();
 
 function makeServer(role) {
   return http.createServer((req, res) => {
@@ -3263,25 +3314,29 @@ function makeServer(role) {
     });
   });
 }
-const server = makeServer('mcp');
-const sidecarServer = makeServer('sidecar');
-const previewServer = makeServer('preview');
+if (STDIO_MODE) {
+  startStdioServer();
+} else {
+  const server = makeServer('mcp');
+  const sidecarServer = makeServer('sidecar');
+  const previewServer = makeServer('preview');
 
-server.listen(PORT, HOST, () => {
-  console.log('');
-  console.log('  MCP 端点   ' + PUBLIC_URL + '/mcp');
-  console.log('  侧栏接口   http://127.0.0.1:' + SIDECAR_PORT + '/api');
-  console.log('  预览接口   http://127.0.0.1:' + PREVIEW_PORT + '/preview');
-  console.log('  客户端 ID  ' + CLIENT_ID);
-  console.log('  工作区     ' + WORKSPACE);
-  console.log('  工具       ' + TOOLS.map((t) => t.name).join(', '));
-  console.log('');
-});
-sidecarServer.on('error', (e) => console.error('Sidecar listener error:', e.message));
-sidecarServer.listen(SIDECAR_PORT, '127.0.0.1', () => {
-  console.log('  Sidecar (local only) http://127.0.0.1:' + SIDECAR_PORT + '/api');
-});
-previewServer.on('error', (e) => console.error('Preview listener error:', e.message));
-previewServer.listen(PREVIEW_PORT, '127.0.0.1', () => {
-  console.log('  Preview (local only) http://127.0.0.1:' + PREVIEW_PORT + '/preview');
-});
+  server.listen(PORT, HOST, () => {
+    console.log('');
+    console.log('  MCP 端点   ' + PUBLIC_URL + '/mcp');
+    console.log('  侧栏接口   http://127.0.0.1:' + SIDECAR_PORT + '/api');
+    console.log('  预览接口   http://127.0.0.1:' + PREVIEW_PORT + '/preview');
+    console.log('  客户端 ID  ' + CLIENT_ID);
+    console.log('  工作区     ' + WORKSPACE);
+    console.log('  工具       ' + TOOLS.map((t) => t.name).join(', '));
+    console.log('');
+  });
+  sidecarServer.on('error', (e) => console.error('Sidecar listener error:', e.message));
+  sidecarServer.listen(SIDECAR_PORT, '127.0.0.1', () => {
+    console.log('  Sidecar (local only) http://127.0.0.1:' + SIDECAR_PORT + '/api');
+  });
+  previewServer.on('error', (e) => console.error('Preview listener error:', e.message));
+  previewServer.listen(PREVIEW_PORT, '127.0.0.1', () => {
+    console.log('  Preview (local only) http://127.0.0.1:' + PREVIEW_PORT + '/preview');
+  });
+}

@@ -704,6 +704,33 @@ try {
   check(JSON.stringify(g1) === JSON.stringify([path.join(R, 'hh', 'uu', 'a'), path.join(R, 'hh', 'uu')]), 'guard chain stops at the home directory');
   const g2 = ancestorsToGuard(path.join(R, 'xx', 'yy', 'zz'), { home: path.join(R, 'hh', 'uu') });
   check(JSON.stringify(g2) === JSON.stringify([path.join(R, 'xx', 'yy'), path.join(R, 'xx')]), 'guard chain never includes the volume root');
+
+  // Glama and other stdio-only MCP clients can run the server with --stdio.
+  const stdioData = path.join(tmp, 'stdio-data'), stdioWs = path.join(tmp, 'stdio-ws');
+  fs.mkdirSync(stdioData, { recursive: true });
+  fs.mkdirSync(stdioWs, { recursive: true });
+  const stdio = spawn(process.execPath, [SERVER, '--stdio'], {
+    cwd: tmp,
+    env: { ...env, MCP_DATA_DIR: stdioData, MCP_WORKSPACE: stdioWs },
+    stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+  let stdioOut = '';
+  stdio.stdout.on('data', (d) => { stdioOut += d; });
+  stdio.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1.0.0' } } }) + '\n');
+  stdio.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }) + '\n');
+  let stdioMsgs = [];
+  for (let i = 0; i < 100; i++) {
+    stdioMsgs = stdioOut.split(/\r?\n/).filter(Boolean).map((line) => { try { return JSON.parse(line); } catch { return null; } });
+    if (stdioMsgs.filter(Boolean).length >= 2) break;
+    await sleep(100);
+  }
+  const stdioInit = stdioMsgs.find((m) => m && m.id === 1);
+  const stdioList = stdioMsgs.find((m) => m && m.id === 2);
+  check(stdioMsgs.length >= 2 && stdioMsgs.every(Boolean), 'stdio mode keeps stdout JSON-RPC only');
+  check(!!stdioInit?.result?.serverInfo && (stdioList?.result?.tools || []).length === Object.keys(toolMap).length, 'stdio mode exposes all tools for Glama');
+  stdio.kill();
+  await Promise.race([new Promise((r) => stdio.once('exit', r)), sleep(1500)]);
 } finally {
   child.kill();
   await Promise.race([new Promise((r) => child.once('exit', r)), sleep(1500)]);
