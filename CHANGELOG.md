@@ -4,6 +4,12 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.15] - 2026-12-16
+
+### Fixed
+- `wake_gemini` called by the model during its own active reply no longer times out on the disabled/stop send button. The extension inserts the wake text, returns `queued: true`, and sends it after the current Gemini reply finishes; repeated calls replace the pending text instead of stacking sends.
+- `wake_gemini` reports `queued: true` and describes the deferred behavior in its tool description.
+
 ## [1.0.14] - 2026-12-16
 
 ### Fixed

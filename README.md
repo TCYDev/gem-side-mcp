@@ -106,7 +106,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 - **Wake on reminder**: when a goal fires with `wake_text`, the message is sent to the current Gemini conversation — panel open via SSE (content script), panel closed via the extension's background alarm polling `/api/reminders` every minute (system notification + send). Wakes trigger a reply and consume quota.
 - **Wake on job completion**: background `run_cmd` supports `wake_on_done` + `wake_text`; when the job finishes, the chat is woken automatically so Gemini can continue without you polling.
 - **Wake after delayed approval**: if you click "Allow" after the 18s fast path already returned `pending_approval`, the server issues a 5-minute one-time grant and wakes the chat to re-run the blocked command.
-- **`wake_gemini` / direct send**: sends an immediate message to the current Gemini tab (no debug port) — used for manual nudges and the automation above.
+- **`wake_gemini` / direct send**: sends a message to the current Gemini tab (no debug port) — used for manual nudges and the automation above. When the model calls it during its own active reply, the wake text is queued and sent after that reply ends; repeated calls replace the pending text rather than stacking sends.
 - **Handoff / Pack & New**: builds a project handoff (workspace, permission, panel focus, goals, artifacts, checkpoints, recent jobs, conversation summary) and injects it as the first message of a new chat.
 
 ### Complete MCP Toolset
@@ -273,7 +273,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 - **到点自动唤醒**：带 `wake_text` 的目标触发时自动给当前 Gemini 对话发消息——侧栏开着走 SSE（内容脚本发送）；侧栏关着由扩展后台每分钟轮询 `/api/reminders`（系统通知 + 内容脚本发送）。唤醒会带动一轮回复、消耗额度。
 - **运行结束唤醒**：后台 `run_cmd` 支持 `wake_on_done` + `wake_text`，命令跑完自动唤醒对话让 Gemini 继续处理。
 - **延迟审批后唤醒**：若在 18 秒快速通道返回 `pending_approval` 之后才点「允许执行」，服务端颁发 5 分钟一次性放行凭证并自动唤醒对话重跑被拦截的命令。
-- **`wake_gemini` / 直接发送**：无需调试端口，立即向当前 Gemini 标签页发送一条消息；手动催办和上面的自动唤醒都走它。
+- **`wake_gemini` / 直接发送**：无需调试端口，向当前 Gemini 标签页发送一条消息；手动催办和上面的自动唤醒都走它。模型在本轮回复执行期间调用时，消息会排队到本轮结束后自动发送（重复调用只替换待发文本，不叠加发送）。
 - **交接（Handoff / Pack & New）**：把工作区、权限、侧栏焦点、目标、交付物、检查点、最近后台任务、最近对话打包成新对话的第一段消息。
 
 ### 差异化亮点

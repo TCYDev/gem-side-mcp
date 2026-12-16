@@ -174,7 +174,40 @@
   });
 
   // —— 侧栏/后台要求发送一条消息（定时唤醒用）——
-  async function sendTextToPage(text) {
+  let deferredTextSendActive = false;
+  function pageBusyForSend() {
+    return [...document.querySelectorAll('button')].some((b) => /停止|stop/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.innerText || '')));
+  }
+  function findSendButton() {
+    return [...document.querySelectorAll('button')].find((b) => {
+      const a = ((b.getAttribute('aria-label') || '') + ' ' + (b.title || '')).toLowerCase();
+      return a.includes('发送') || a.includes('send') || b.classList.contains('send-button');
+    });
+  }
+  function queueDeferredSend(timeoutMs = 120000) {
+    if (deferredTextSendActive) return;
+    deferredTextSendActive = true;
+    const deadline = Date.now() + timeoutMs;
+    const tick = () => {
+      if (!deferredTextSendActive) return;
+      const editor = gscFirst(S.editor);
+      const hasText = !!(editor && (editor.innerText || '').trim().length > 0);
+      if (!hasText) { deferredTextSendActive = false; return; }
+      if (Date.now() > deadline) { deferredTextSendActive = false; return; }
+      const busy = pageBusyForSend();
+      const btn = findSendButton();
+      const enabled = !!(btn && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true');
+      if (!busy && enabled) {
+        deferredTextSendActive = false;
+        try { btn.focus(); btn.click(); } catch {}
+        return;
+      }
+      setTimeout(tick, 700);
+    };
+    setTimeout(tick, 500);
+  }
+  async function sendTextToPage(text, opts = {}) {
+    const defer = !!(opts && opts.defer);
     const editor = gscFirst(S.editor);
     if (!editor) return { ok: false, error: '未找到输入框' };
     editor.focus();
@@ -185,16 +218,17 @@
     sel.addRange(r);
     document.execCommand('delete');
     document.execCommand('insertText', false, text);
-    await new Promise((res) => setTimeout(res, 500));
+    await new Promise((res) => setTimeout(res, defer ? 150 : 500));
+    if (defer) {
+      queueDeferredSend();
+      return { ok: true, queued: true, sent: false };
+    }
 
     const deadline = Date.now() + 15000;
     while (Date.now() < deadline) {
       const hasText = (editor.innerText || '').trim().length > 0;
-      const busy = [...document.querySelectorAll('button')].some((b) => /停止|stop/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.innerText || '')));
-      const btn = [...document.querySelectorAll('button')].find((b) => {
-        const a = ((b.getAttribute('aria-label') || '') + ' ' + (b.title || '')).toLowerCase();
-        return a.includes('发送') || a.includes('send') || b.classList.contains('send-button');
-      });
+      const busy = pageBusyForSend();
+      const btn = findSendButton();
       const enabled = !!(btn && !btn.disabled && btn.getAttribute('aria-disabled') !== 'true');
       if (hasText && !busy && enabled) {
         btn.focus();
@@ -251,7 +285,7 @@
 
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg && msg.type === 'gsc-send-text') {
-      sendTextToPage(String(msg.text || '')).then((r) => sendResponse(r)).catch((e) => sendResponse({ ok: false, error: String(e) }));
+      sendTextToPage(String(msg.text || ''), { defer: !!msg.defer }).then((r) => sendResponse(r)).catch((e) => sendResponse({ ok: false, error: String(e) }));
       return true;
     }
     if (msg && msg.type === 'gsc-insert-text') {

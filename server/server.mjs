@@ -82,7 +82,7 @@ function killTree(pid) {
 const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'gsc-run-'));
 const SERVER_NAME = 'gem-side-mcp';
 const PREVIEW_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; form-action 'self'; frame-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; sandbox allow-scripts allow-same-origin allow-forms allow-modals";
-const SERVER_VERSION = '1.0.14';
+const SERVER_VERSION = '1.0.15';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 // Paths run_cmd children may read but never modify: the bridge code, the repo
 // it was started from, the Node runtime running it, plus MCP_PROTECT_PATHS
@@ -1318,9 +1318,9 @@ async function toolWakeGemini({ text = '' }) {
   const body = String(text || '').trim();
   if (!body) throw new Error('text 不能为空');
   if (panelSubs.size <= 0) throw new Error(PANEL_REQUIRED);
-  const r = await callSidepanelRpc('send-text', { text: body }, 20000);
+  const r = await callSidepanelRpc('send-text', { text: body, defer: true }, 20000);
   if (!r || !r.ok) throw new Error((r && r.error) || '扩展发送失败');
-  return ok({ sent: !!r.sent, via: 'extension', hint: r.sent ? '已发送' : '未发送（输入框或发送按钮状态异常）' });
+  return ok({ sent: !!r.sent, queued: !!r.queued, via: 'extension', hint: r.queued ? '已排队，等本轮 Gemini 回复结束后自动发送' : r.sent ? '已发送' : '未发送（输入框或发送按钮状态异常）' });
 }
 
 async function toolShowInPanel({ path: relPath = '', url: webUrl = '', mode = 'auto', note = '' }) {
@@ -1598,7 +1598,7 @@ const TOOLS = [
   },
   {
     name: 'wake_gemini',
-    description: '立即向当前 Gemini 对话发送一条消息（模拟用户发送），用于定时唤醒自己继续干活。需保持右侧 GemSideMCP 侧栏开启，无需调试端口。',
+    description: '向当前 Gemini 对话发送一条消息（模拟用户发送），用于定时唤醒自己继续干活；若模型在本轮回复执行期间调用，会排队到本轮结束后自动发送，不会打断当前输出。需保持右侧 GemSideMCP 侧栏开启，无需调试端口。',
     inputSchema: {
       type: 'object',
       properties: {

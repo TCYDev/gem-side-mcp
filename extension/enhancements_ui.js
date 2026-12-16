@@ -1025,9 +1025,9 @@
       if (action === 'send-text') {
         const text = String(payload.text || '').trim();
         if (!text) return replyExtRpc(id, { ok: false, error: 'text 为空' });
-        msg('正在发送唤醒消息…');
-        const r = await sendToGeminiTab({ type: 'gsc-send-text', text });
-        return replyExtRpc(id, { ok: !!(r && r.ok), sent: !!(r && r.sent), error: r && r.error });
+        msg(payload.defer ? '正在排队唤醒消息…' : '正在发送唤醒消息…');
+        const r = await sendToGeminiTab({ type: 'gsc-send-text', text, defer: !!payload.defer });
+        return replyExtRpc(id, { ok: !!(r && r.ok), sent: !!(r && r.sent), queued: !!(r && r.queued), error: r && r.error });
       }
 
       if (action === 'harvest-images') {
