@@ -4,6 +4,16 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.12] - 2026-12-16
+
+### Security
+- **Programs the bridge runs outside the sandbox no longer come from PATH.** `taskkill`, PowerShell (desktop screenshots), the file opener (`cmd start` / `explorer` / `open` / `xdg-open`) and `tailscale` were started by bare name. PATH on a real machine contained a folder writable by sandboxed commands ahead of System32 and Tailscale, so a command could plant a same-named program that the bridge would then run with its own rights, reaching the keys. They are now started by absolute path (new `server/trusted_bin.mjs`).
+- Those programs also get an environment without per-user code-loading hooks: `NODE_OPTIONS`, `PYTHON*`, .NET profiler variables (`COR_*`, `CORECLR_*`, `COMPLUS_*`, `DOTNET_*`), `DYLD_*`, `LD_PRELOAD`/`LD_LIBRARY_PATH` are removed, and PowerShell loads modules only from the system folder (by default the per-user Documents module folder comes first, and commands can write it).
+- Tailscale is used only from its standard install location or `MCP_TAILSCALE_BIN`; if neither exists, the auto tunnel reports it instead of searching PATH. On macOS the resolved Tailscale binary (often in a user-writable Homebrew prefix) is write-protected for commands.
+
+### Added
+- Tests for the absolute paths, the cleaned environment, the Tailscale lookup and the tunnel refusing to start without a trusted Tailscale path.
+
 ## [1.0.11] - 2026-12-15
 
 ### Security

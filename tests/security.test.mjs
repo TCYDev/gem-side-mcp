@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createTunnelManager } from '../server/tunnel_manager.mjs';
 import { ancestorsToGuard, removeSandboxAcl } from '../server/key_sandbox.mjs';
+import { systemBin, trustedEnv, findTailscale } from '../server/trusted_bin.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER = path.resolve(HERE, '..', 'server', 'server.mjs');
@@ -435,7 +436,7 @@ try {
       c.stderr = new EventEmitter();
       return c;
     };
-    const m = createTunnelManager({ dataDir: tdir, port: 8768, execFn, spawnFn, tickMs: 3600000 });
+    const m = createTunnelManager({ dataDir: tdir, port: 8768, bin: 'tailscale', execFn, spawnFn, tickMs: 3600000 });
     m.config({ enabled: true });
     m.heartbeat({ sessionId: 'sess', active: true });
     return { m, calls, spawned };
@@ -466,6 +467,30 @@ try {
     t.m.stop();
     check(!t.calls.some((c) => /reset|\boff\b/.test(c)), 'stopping foreground tunnel leaves other ports untouched', t.calls.join(' | '));
     t.m.config({ enabled: false }); t.m.dispose();
+  }
+
+  // Programs the bridge runs outside the sandbox: absolute paths, no PATH lookup, no per-user hooks
+  {
+    const srv = fs.readFileSync(path.join(HERE, '..', 'server', 'server.mjs'), 'utf8');
+    const tun = fs.readFileSync(path.join(HERE, '..', 'server', 'tunnel_manager.mjs'), 'utf8');
+    const bare = /\b(spawn|spawnSync|launchDetached)\(\s*'(taskkill|powershell(\.exe)?|cmd(\.exe)?|explorer(\.exe)?|open|tailscale)'/;
+    check(!bare.test(srv) && !bare.test(tun), 'no bare program names for unsandboxed launches');
+    check(!/MCP_TAILSCALE_BIN \|\| 'tailscale'/.test(tun), 'tunnel manager does not fall back to PATH for tailscale');
+    const wenv = { SystemRoot: 'C:\\Windows', ProgramFiles: 'C:\\Program Files' };
+    check(systemBin('taskkill', { env: wenv, platform: 'win32' }) === 'C:\\Windows\\System32\\taskkill.exe'
+      && systemBin('powershell', { env: wenv, platform: 'win32' }) === 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
+      && systemBin('open', { platform: 'darwin' }) === '/usr/bin/open', 'system programs resolve to absolute paths');
+    const te = trustedEnv({ Path: 'x', NODE_OPTIONS: '--require evil', PYTHONPATH: 'p', COR_ENABLE_PROFILING: '1', COR_PROFILER_PATH: 'd', PSMODULEPATH: 'C:\\Users\\u\\Documents\\WindowsPowerShell\\Modules', SystemRoot: 'C:\\Windows' }, { platform: 'win32' });
+    check(te.Path === 'x' && !('NODE_OPTIONS' in te) && !('PYTHONPATH' in te) && !('COR_ENABLE_PROFILING' in te) && !('COR_PROFILER_PATH' in te) && !('PSMODULEPATH' in te)
+      && te.PSModulePath === 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules', 'unsandboxed programs get no per-user code-loading hooks');
+    check(findTailscale({ env: wenv, platform: 'win32', exists: (p) => p === 'C:\\Program Files\\Tailscale\\tailscale.exe' }) === 'C:\\Program Files\\Tailscale\\tailscale.exe'
+      && findTailscale({ env: {}, platform: 'win32', exists: () => false }) === ''
+      && findTailscale({ env: { MCP_TAILSCALE_BIN: 'D:\\ts\\tailscale.exe' }, platform: 'win32', exists: () => false }) === 'D:\\ts\\tailscale.exe', 'tailscale only from its install location or MCP_TAILSCALE_BIN');
+    const spawned = [];
+    const mt = createTunnelManager({ dataDir: tdir, port: 8768, bin: '', execFn: () => ({ status: 0, stdout: '{}' }), spawnFn: (...a) => { spawned.push(a); return new EventEmitter(); }, tickMs: 3600000 });
+    mt.config({ enabled: true }); mt.heartbeat({ sessionId: 's', active: true });
+    check(spawned.length === 0 && /MCP_TAILSCALE_BIN/.test(mt.state().error), 'tunnel refuses to start without a trusted tailscale path', mt.state().error);
+    mt.config({ enabled: false }); mt.dispose();
   }
 
   // N5 guard boundary helper

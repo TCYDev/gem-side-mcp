@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createCheckpointManager, createPanelFocus, buildHandoff, createApprovalGate } from './enhancements.mjs';
 import { createTunnelManager } from './tunnel_manager.mjs';
+import { systemBin, trustedEnv, findTailscale } from './trusted_bin.mjs';
 import { createKeySandbox } from './key_sandbox.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -70,7 +71,7 @@ function killTree(pid) {
   if (!pid) return;
   try {
     if (process.platform === 'win32') {
-      const k = spawn('taskkill', ['/T', '/F', '/PID', String(pid)], { windowsHide: true, stdio: 'ignore' });
+      const k = spawn(systemBin('taskkill'), ['/T', '/F', '/PID', String(pid)], { windowsHide: true, stdio: 'ignore' });
       k.on('error', () => {});
     } else {
       try { process.kill(-pid, 'SIGTERM'); } catch { try { process.kill(pid, 'SIGTERM'); } catch {} }
@@ -81,7 +82,7 @@ function killTree(pid) {
 const RUN_TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'gsc-run-'));
 const SERVER_NAME = 'gem-side-mcp';
 const PREVIEW_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; form-action 'self'; frame-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; sandbox allow-scripts allow-same-origin allow-forms allow-modals";
-const SERVER_VERSION = '1.0.11';
+const SERVER_VERSION = '1.0.12';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 // Paths run_cmd children may read but never modify: the bridge code, the repo
 // it was started from, the Node runtime running it, plus MCP_PROTECT_PATHS
@@ -97,6 +98,11 @@ const SANDBOX_WRITE_PROTECT = (() => {
       if (pj && pj.name === 'gem-side-mcp' && path.resolve(ROOT, 'server') === HERE) out.push(ROOT);
     } catch {}
     out.push(path.dirname(process.execPath));
+    // macOS: a Homebrew-installed tailscale lives in a user-writable prefix.
+    if (process.platform === 'darwin') {
+      const ts = findTailscale();
+      if (ts) { out.push(ts); try { out.push(path.dirname(fs.realpathSync(ts))); } catch {} }
+    }
   }
   for (const p of String(process.env.MCP_PROTECT_PATHS || '').split(path.delimiter)) {
     const t = p.trim();
@@ -759,7 +765,7 @@ $bmp.Save('${abs.replace(/'/g, "''")}', [System.Drawing.Imaging.ImageFormat]::Pn
 $g.Dispose(); $bmp.Dispose()
 `;
     await new Promise((resolve, reject) => {
-      const child = spawn('powershell.exe', ['-WindowStyle', 'Hidden', '-NoProfile', '-NonInteractive', '-Command', psCode], { windowsHide: true });
+      const child = spawn(systemBin('powershell'), ['-WindowStyle', 'Hidden', '-NoProfile', '-NonInteractive', '-Command', psCode], { windowsHide: true, env: trustedEnv() });
       let err = '';
       child.stderr.on('data', (d) => { err += d.toString(); });
       child.on('error', reject);
@@ -893,7 +899,7 @@ function openTargetAllowed(target) {
 function launchDetached(cmd, args, opts = {}) {
   return new Promise((resolve) => {
     let settled = false;
-    const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true, ...opts });
+    const child = spawn(cmd, args, { detached: true, stdio: 'ignore', windowsHide: true, env: trustedEnv(), ...opts });
     child.once('error', (e) => {
       if (settled) return;
       settled = true;
@@ -917,13 +923,13 @@ async function desktopRequest(payload) {
   }
   try {
     if (process.platform === 'win32') {
-      if (action === 'reveal') return await launchDetached('explorer.exe', ['/select,' + target], { windowsHide: false });
-      return await launchDetached('cmd.exe', ['/c', 'start', '', target]);
+      if (action === 'reveal') return await launchDetached(systemBin('explorer'), ['/select,' + target], { windowsHide: false });
+      return await launchDetached(systemBin('cmd'), ['/d', '/c', 'start', '', target]);
     } else if (process.platform === 'darwin') {
-      return await launchDetached('open', action === 'reveal' ? ['-R', target] : [target]);
+      return await launchDetached(systemBin('open'), action === 'reveal' ? ['-R', target] : [target]);
     } else {
       const dir = action === 'reveal' ? path.dirname(target) : target;
-      return await launchDetached('xdg-open', [dir]);
+      return await launchDetached(fs.existsSync(systemBin('xdg-open')) ? systemBin('xdg-open') : 'xdg-open', [dir]);
     }
   } catch (e) {
     return { ok: false, error: String(e.message || e) };

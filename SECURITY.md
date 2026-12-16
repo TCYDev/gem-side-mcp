@@ -16,6 +16,8 @@ Every `run_cmd` (foreground, background, inline Python/Node) and the bundled Pyt
 - **macOS**: a Seatbelt (`sandbox-exec`) profile with the same three classes of rules. It has not been tested on a Mac.
 - **Linux**: no sandbox; commands can read the data directory.
 - Model file tools refuse the data directory and the read-only directories above in every mode.
+- Programs the bridge itself starts outside the sandbox (taskkill, PowerShell for desktop screenshots, the file opener, tailscale) are started by absolute path, never looked up in PATH: PATH often contains folders that sandboxed commands can write (an installer that granted Users write access, `%LOCALAPPDATA%\Microsoft\WindowsApps`, Homebrew prefixes, or a listed folder that does not exist yet), and a same-named program planted there would run with the bridge's rights. They also get an environment without per-user code-loading hooks (`NODE_OPTIONS`, `PYTHON*`, .NET profiler variables, `DYLD_*`/`LD_PRELOAD`; PowerShell modules from the system folder only). Tailscale is used only from its standard install location or `MCP_TAILSCALE_BIN`.
+- If you add your own helpers that the bridge runs outside the sandbox, keep their scripts and interpreters where commands cannot write (for example the data directory or a path in `MCP_PROTECT_PATHS`).
 
 What it does not cover: anything else your account can change (see above), reading the memory of other processes of the same user (including the browser), and tampering with the browser profile or other programs to run code later.
 

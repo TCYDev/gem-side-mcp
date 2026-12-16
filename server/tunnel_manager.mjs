@@ -15,11 +15,12 @@ const FUNNEL_HTTPS_PORT = 443;
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { findTailscale, systemBin, trustedEnv } from './trusted_bin.mjs';
 
 export function createTunnelManager({
   dataDir,
   port,
-  bin = process.env.MCP_TAILSCALE_BIN || 'tailscale',
+  bin = findTailscale(),
   graceMs = 150000,
   tickMs = 10000,
   spawnFn = spawn,
@@ -143,9 +144,9 @@ export function createTunnelManager({
       if (process.platform === 'win32') {
         const args = ['/PID', String(c.pid), '/T', '/F'];
         if (sync) {
-          spawnSync('taskkill', args, { windowsHide: true, stdio: 'ignore' });
+          spawnSync(systemBin('taskkill'), args, { windowsHide: true, stdio: 'ignore' });
         } else {
-          const k = spawn('taskkill', args, { windowsHide: true, stdio: 'ignore' });
+          const k = spawn(systemBin('taskkill'), args, { windowsHide: true, stdio: 'ignore' });
           k.on?.('error', () => {});
         }
       } else {
@@ -192,6 +193,11 @@ export function createTunnelManager({
     if (now() - lastStartAttempt < 30000) return;
     lastStartAttempt = now();
     error = '';
+    if (!bin) {
+      error = '未在标准安装位置找到 Tailscale（不会从 PATH 里找，避免被同名程序冒充）；可用环境变量 MCP_TAILSCALE_BIN 指定完整路径。';
+      notify();
+      return;
+    }
     const probe = probeFunnel();
     if (probe.state === 'ours') {
       adopted = true;
@@ -219,7 +225,7 @@ export function createTunnelManager({
         detached: process.platform !== 'win32',
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: process.env,
+        env: trustedEnv(),
       });
       child = c;
       let errBuf = '';
