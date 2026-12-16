@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="google-site-verification" content="iwr1kBgXd9DiU5uJbx5mc7rqQQG-b6lF3YOsa0in4uc" />
 <title>GemSideMCP — 用 Gemini 网页版操作本地文件｜Chrome 侧栏 + Remote MCP（零 API Key / 零 CDP）</title>
-<meta name="description" content="GemSideMCP 把官方 Gemini 网页版（gemini.google.com）变成本地编程与工作区 Agent：Chrome Manifest V3 侧栏扩展 + 零依赖 Node.js Remote MCP 服务器。零 API Key、零反代、零 CDP/9222，支持本地文件编辑与撤回、终端命令审批、图片/视频/PDF 双向传输。">
-<meta name="keywords" content="Gemini MCP server, Gemini Web MCP, Gemini 网页版 本地文件, Chrome side panel extension, Remote MCP, OAuth 2.1 PKCE, 零 CDP, 零 API Key, AI coding agent, Claude Code, Cursor">
+<meta name="description" content="GemSideMCP 把官方 Gemini 网页版（gemini.google.com）变成本地编程与工作区 Agent：Chrome Manifest V3 侧栏扩展 + 零依赖 Node.js Remote MCP 服务器。零 API Key、零反代、零 CDP/9222，支持本地文件编辑与撤回、终端命令审批、图片/视频/PDF 双向传输、交互式 HTML 看板与新版 Gemini UI 路径点击。">
+<meta name="keywords" content="Gemini MCP server, Gemini Web MCP, Gemini 网页版 本地文件, Chrome side panel extension, Remote MCP, OAuth 2.1 PKCE, 零 CDP, 零 API Key, AI coding agent, Claude Code, Cursor, interactive HTML, 交互式 HTML 看板">
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="canonical" href="https://tcydev.github.io/gem-side-mcp/">
 <link rel="alternate" hreflang="zh-CN" href="https://tcydev.github.io/gem-side-mcp/">
@@ -17,7 +17,7 @@
 <meta property="og:locale" content="zh_CN">
 <meta property="og:locale:alternate" content="en_US">
 <meta property="og:title" content="GemSideMCP — Gemini 网页版本地工作区">
-<meta property="og:description" content="把 Gemini Web 变成能读写本地文件、跑命令、收发多模态素材的桌面级 AI 工作台。零 CDP、零反代、零 API Key。">
+<meta property="og:description" content="把 Gemini Web 变成能读写本地文件、跑命令、收发多模态素材的桌面级 AI 工作台。零 CDP、零反代、零 API Key；支持交互式 HTML 看板保存与新版 Gemini UI 路径点击。">
 <meta property="og:image" content="https://raw.githubusercontent.com/TCYDev/gem-side-mcp/main/assets/preview-themes.png">
 <meta name="twitter:card" content="summary_large_image">
 <style>
@@ -37,6 +37,7 @@ h1{font-size:40px;line-height:1.2;margin:0 0 12px;letter-spacing:-.5px}
 .btns{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:34px}
 .btn{display:inline-block;padding:10px 18px;border-radius:9px;text-decoration:none;font-weight:600;font-size:15px;border:1px solid var(--border);color:var(--fg);background:#fff}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.notice{border:1px solid var(--border);background:#fff;border-radius:10px;padding:12px 16px;margin:0 0 22px;font-size:15px}
 .shot{border:1px solid var(--border);border-radius:12px;overflow:hidden;background:#fff;margin:26px 0}
 .shot img{display:block;width:100%;height:auto}
 h2{font-size:24px;margin:44px 0 14px}
@@ -63,6 +64,7 @@ a{color:var(--accent)}
     {
       "@type": "SoftwareSourceCode",
       "name": "GemSideMCP",
+      "version": "1.0.25",
       "description": "Turn official Gemini Web (gemini.google.com) into a local coding, frontend dev & workspace agent via Chrome Side Panel + Remote MCP — zero npm deps, zero reverse proxy, zero CDP/9222.",
       "codeRepository": "https://github.com/TCYDev/gem-side-mcp",
       "license": "https://github.com/TCYDev/gem-side-mcp/blob/main/LICENSE",
@@ -74,6 +76,8 @@ a{color:var(--accent)}
       "mainEntity": [
         {"@type": "Question", "name": "需要 Gemini API Key 吗？", "acceptedAnswer": {"@type": "Answer", "text": "不需要。GemSideMCP 通过 Gemini 官方 Remote MCP 连接器和你自己的 gemini.google.com 会话工作，不用 API Key、不用反代、不抠 Cookie。"}},
         {"@type": "Question", "name": "必须开启 9222 / CDP 吗？", "acceptedAnswer": {"@type": "Answer", "text": "不用。所有浏览器操作（传文件、收图、唤醒、额度读取）都由 Chrome 侧栏扩展完成，不需要调试端口。"}},
+        {"@type": "Question", "name": "新版 Gemini 界面的路径点击还能用吗？", "acceptedAnswer": {"@type": "Answer", "text": "可以。GemSideMCP 同时识别旧版 user-query / model-response、Gemini 当前 main.chat-app article 纯标签界面和 open Shadow DOM 变体；对话里只出现文件名时可在工作区子目录中解析唯一匹配，遇到重名会列出候选而不会擅自打开。"}},
+        {"@type": "Question", "name": "交互式 HTML 看板能把选择结果保存给 Gemini 吗？", "acceptedAnswer": {"@type": "Answer", "text": "可以。页面声明 meta name=gsc-preview-save content=1 后才会注入 GSC.saveCurrentPage()；保存时写出 .saved.json、.saved.html 和 .saved-history/ 历史归档，需要写权限，拒绝符号链接目标，并自动创建 Checkpoint；保存后可自动唤醒 Gemini 读取。"}},
         {"@type": "Question", "name": "安全吗？", "acceptedAnswer": {"@type": "Answer", "text": "默认只读；OAuth 授权须输入本机授权码；动态注册客户端独立密钥；回调地址白名单；高危命令在侧栏审批并展示完整命令；命令策略可选自动/逐条确认/完全不审批。Windows/macOS 上 run_cmd 无法读取密钥目录、桥和扩展代码、扩展 token 存储，但写权限下命令仍以系统用户运行，可能接管账号与桥本身，不是通用 OS 沙箱；Linux 无密钥隔离。"}}
       ]
     }
@@ -92,6 +96,7 @@ a{color:var(--accent)}
     <a href="#faq">FAQ</a>
     <a href="https://github.com/TCYDev/gem-side-mcp">GitHub</a>
     <a href="https://github.com/TCYDev/gem-side-mcp/releases/latest">最新版</a>
+    <a href="https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md">更新日志</a>
     <a href="en/">English</a>
   </nav>
 </header>
@@ -103,6 +108,7 @@ a{color:var(--accent)}
   <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-blue.svg">
   <img alt="Node.js >= 20" src="https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=node.js&logoColor=white">
   <img alt="Chrome Manifest V3" src="https://img.shields.io/badge/Chrome-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white">
+  <img alt="Latest release" src="https://img.shields.io/github/v/release/TCYDev/gem-side-mcp?display_name=tag">
 </div>
 <div class="btns">
   <a class="btn primary" href="https://github.com/TCYDev/gem-side-mcp/releases/latest">下载最新版</a>
@@ -111,18 +117,21 @@ a{color:var(--accent)}
   <a class="btn" href="https://github.com/TCYDev/gem-side-mcp/blob/main/llms.txt">llms.txt</a>
 </div>
 
+<div class="notice"><b>最新 v1.0.25：</b>路径点击适配 Gemini 当前聊天 UI 与 open Shadow DOM；对话里只写文件名时可在工作区子目录解析唯一匹配；扩展更新后内容脚本自动强制重载并校验版本。交互式 HTML 看板支持保存页面状态、DOM 快照与历史归档。<a href="https://github.com/TCYDev/gem-side-mcp/releases/tag/v1.0.25">Release 说明</a></div>
+
 <div class="shot"><img src="https://raw.githubusercontent.com/TCYDev/gem-side-mcp/main/assets/preview-themes.png" alt="GemSideMCP 侧栏浅色/深色主题预览"></div>
 
 <h2 id="features">它能做什么</h2>
 <div class="grid">
   <div class="card"><h3>本地文件 + 一键撤回</h3><p><code>fs_read_batch</code> / <code>fs_write_batch</code> / <code>fs_edit_file</code> / <code>fs_manage</code> / <code>search_files</code>；每次写入自动存 Checkpoint，侧栏看红绿 Diff 一键撤回。</p></div>
   <div class="card"><h3>命令托管 + 高危审批</h3><p><code>run_cmd</code> 支持后台任务、内联 Python/Node、完成自动唤醒；高危命令弹出侧栏审批卡（展示完整命令，可展开确认）。</p></div>
-  <div class="card"><h3>多模态双向传输</h3><p>图片、视频、PDF、音频直接送进 Gemini 输入框；生成图一键回收到本地磁盘。<code>capture_screenshot</code>、<code>preview_grid</code> 拼图。</p></div>
+  <div class="card"><h3>多模态双向传输</h3><p>图片、视频、PDF、音频直接送进 Gemini 输入框；生成图一键回收到本地磁盘。<code>capture_screenshot</code> 桌面模式仅 Windows，标签页截图需侧栏打开、活动标签为 Gemini 并授权可撤销的 <code>&lt;all_urls&gt;</code> 权限；<code>preview_grid</code> 支持多图 / PDF 拼图。</p></div>
   <div class="card"><h3>官方协议直连</h3><p>Streamable HTTP + OAuth 2.1 PKCE，通过你自己的 HTTPS 隧道（Tailscale Funnel / Cloudflare Tunnel）接入 Gemini Web 的 Remote MCP。</p></div>
   <div class="card"><h3>侧栏控制台</h3><p>5 小时 / 每周额度、3×3 快捷操作、工具日志、运行中、交付物、变更、目标；浅色/深色主题，中/英实时切换。</p></div>
-  <div class="card"><h3>双向推送：对话 ⇄ 侧栏</h3><p><code>show_in_panel</code> 把文件 / 网址推到侧栏；回复里的路径可点击直接预览；生成图零额度回存；侧栏把原图、完整 PDF、整段视频、音频、视频帧直传进 Gemini 输入框，或插路径 / 插网址 / 发消息；侧栏焦点可被模型读取。</p></div>
+  <div class="card"><h3>双向推送：对话 ⇄ 侧栏</h3><p><code>show_in_panel</code> 把文件 / 网址推到侧栏；回复里的本地路径 / 文件名可点击预览（兼容新版 Gemini 聊天 UI 与 open Shadow DOM，只写文件名时在工作区子目录解析唯一匹配）；生成图零额度回存；侧栏把原图、完整 PDF、整段视频、音频、视频帧直传进 Gemini 输入框，或插路径 / 插网址 / 发消息；侧栏焦点可被模型读取。</p></div>
   <div class="card"><h3>侧栏直接看文件</h3><p>图片、内置 PDF 阅读、视频内嵌播放、Markdown / 源码文本预览、HTML 网页 / 源码切换、Office 文件一键定位 / 打开；音频可在预览工具栏发送到对话。</p></div>
   <div class="card"><h3>目标与自动唤醒</h3><p>目标周期提醒 + <code>wake_text</code> 到点自动发消息；后台 <code>run_cmd</code> 跑完 <code>wake_on_done</code> 唤醒；延迟审批放行后自动唤醒重跑；侧栏关着由扩展后台每分钟轮询提醒。</p></div>
+  <div class="card"><h3>交互式 HTML 看板</h3><p>页面声明 <code>&lt;meta name="gsc-preview-save" content="1"&gt;</code> 后才注入 <code>GSC.saveCurrentPage()</code>；一键保存自定义 <code>payload</code>、DOM 快照 <code>.saved.html</code> 和 <code>.saved-history/</code> 历史归档。保存需要写权限、拒绝符号链接、自动记 Checkpoint，并可通知 Gemini 读取结果。</p></div>
   <div class="card"><h3>本地前端边写边看</h3><p>让 Gemini 在工作区写 HTML / CSS / JS，侧栏直接预览（网页 / 源码切换、刷新），或把 Web 栏指向 <code>localhost</code> 开发服务器，改完即看。</p></div>
 </div>
 
@@ -169,6 +178,8 @@ node server/server.mjs
 <details open><summary>需要 Gemini API Key 吗？</summary><p>不需要。通过 Gemini 官方 Remote MCP 连接器和你自己的 <code>gemini.google.com</code> 会话工作，不用 API Key、不用反代、不抠 Cookie。</p></details>
 <details><summary>「零反代」是什么意思？</summary><p>指不反代 Gemini 网页接口、不抠 Cookie——Gemini 通过官方 MCP 连接器连本机桥。把本机桥暴露成 HTTPS 仍需要一个入口：Tailscale Funnel、Cloudflare Tunnel 或 Caddy / Nginx 都行。</p></details>
 <details><summary>必须开启 9222 / CDP 调试端口吗？</summary><p>不用。所有浏览器操作都由 Chrome 侧栏扩展完成，不需要调试端口或独立 Chrome Profile。</p></details>
+<details><summary>新版 Gemini 界面的路径点击还能用吗？</summary><p>可以。同时识别旧版 <code>user-query</code> / <code>model-response</code>、Gemini 当前 <code>main.chat-app article</code> 纯标签界面和 open Shadow DOM 变体；只写文件名时可在工作区子目录中解析唯一匹配，遇到重名会列出候选而不会擅自打开。</p></details>
+<details><summary>交互式 HTML 看板能把选择结果保存给 Gemini 吗？</summary><p>可以。页面声明 <code>&lt;meta name="gsc-preview-save" content="1"&gt;</code> 后才会注入 <code>GSC.saveCurrentPage()</code>；保存时写出 <code>.saved.json</code>、<code>.saved.html</code> 和 <code>.saved-history/</code>，需要写权限、拒绝符号链接并自动创建 Checkpoint，保存后可自动唤醒 Gemini 读取。</p></details>
 <details><summary>安全吗？</summary><p>默认只读；OAuth 授权页必须输入本机授权码；动态注册客户端独立密钥、回调白名单；高危命令需在侧栏确认并展示完整命令，命令策略可选自动（仅高危）/逐条确认/完全（不审批）。Windows/macOS 上 <code>run_cmd</code> 无法读取桥的 data 密钥目录、桥和扩展代码、扩展 token 存储；但写权限下命令仍以你的系统用户运行，可以修改其他程序和账户配置，甚至接管账号与桥本身，所以它不是通用 OS 沙箱；Linux 没有密钥隔离。只对信任的客户端提高权限，提高时优先选逐条确认。</p></details>
 <details><summary>支持哪些 MCP 客户端？</summary><p>任何支持 Streamable HTTP + OAuth 2.1 的客户端（Gemini Web 自定义连接器、Claude Code、Cursor 等）。侧栏 UI 主要面向 Gemini Web。</p></details>
 <details><summary>环境要求？</summary><p>Node.js ≥ 20、Chrome（Manifest V3）、一个把本机桥暴露成 HTTPS 的公网入口（Tailscale Funnel / Cloudflare Tunnel / Caddy、Nginx 等）；PDF 拼图可选安装 Python 依赖 <code>requirements-optional.txt</code>。</p></details>

@@ -1,17 +1,21 @@
 # GemSideMCP
-- Preview security: CSP + sandbox on the separate preview port; auto Tailscale tunnel lifecycle (opt-in, closes after the browser closes); single-target goal wakes via wake_target.
 
 > Turn official Gemini Web (gemini.google.com) into a local coding, frontend dev & workspace agent via Chrome Side Panel + Remote MCP — zero npm deps, zero reverse proxy, zero CDP/9222.
 
 GemSideMCP combines a zero-dependency Node.js Remote MCP server (Streamable HTTP + OAuth 2.1 PKCE) with a Chrome Manifest V3 Side Panel extension. Users run the server locally, expose it through their own HTTPS tunnel (Tailscale Funnel / Cloudflare Tunnel / custom proxy), load the extension, and add the URL as a custom Remote MCP server in Gemini Web. No API key and no reverse proxy are required — it uses the official Gemini Web MCP connector and the user's own browser session.
 
+Current release: **v1.0.25** (2026-12-16). Full history: https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md
+
 ## Quick facts
 
 - Official protocol only: Gemini Web Remote MCP connector (OAuth 2.1 + PKCE). No API key, no cookie scraping, no reverse proxy to Gemini's web API, no CDP/9222 debugging port.
 - Two-way workflow: chat -> side panel (show_in_panel, clickable path tokens, focus reporting via get_panel_state) and side panel -> chat (images, full PDFs, full videos <=100MB, audio, video frames, insert path/URL/@GemSideMCP, send text).
+- Clickable path tokens: click = Side Panel preview, Ctrl+click = reveal in file manager, Alt+click = open with OS default app. Detection supports the legacy `user-query` / `model-response` markup, Gemini's current (December 2026) plain-markup `main.chat-app article` UI, and open Shadow DOM variants. Bare filenames resolve in the current Side Panel folder first, then as a unique workspace subdirectory match; duplicate names return candidates instead of guessing.
+- Interactive HTML boards: an HTML page opts in with `<meta name="gsc-preview-save" content="1">`; only then does preview inject `GSC.saveCurrentPage(payload?, opts?)`. Saving writes `<name>.saved.json` (custom `payload`, or DOM-fallback `state`), `<name>.saved.html` and a timestamped archive under `<name>.saved-history/`. Requires write permission, refuses symlinked targets, records Checkpoints, and can auto-wake Gemini when auto-wake + Side Panel are active. Gemini reads the JSON with `fs_read_batch`.
 - Built-in side panel viewers: images, PDF reader, video playback, Markdown/source text, HTML page/source toggle, Office locate/open, localhost & workspace HTML preview; audio files can be sent from the preview toolbar (no inline player).
 - Side panel UX: workspace switch bar (with remembered history), breadcrumb/filter file browser, connection card with Test & Save, Locate/Open via OS commands, web bar (refresh / open in new tab / page-source toggle / insert URL), resizable dock (tools expand, job live tail + kill, line-numbered diff + undo, live watcher, outputs preview, goals done), MCP status pill, theme/lang toggles.
-- Notes: capture_screenshot desktop mode is Windows-only; tab mode needs the side panel open; Save Img downloads via the browser while harvest_gemini_images writes into the workspace.
+- Notes: `capture_screenshot` desktop mode is Windows-only; tab mode needs the Side Panel open, the active tab in the Side Panel's window to be Gemini, and the optional `<all_urls>` permission granted via the Side Panel (revocable there). Save Img downloads via the browser while `harvest_gemini_images` writes into the workspace.
+- Extension resilience: after extension reload/update, the background force-reinjects and version-checks the content script in already-open Gemini tabs, so old path handlers do not linger.
 - Goals & auto-wake: add_goal/update_goal/complete_goal/list_goals with wake_text; reminders auto-send to the chat; background run_cmd wake_on_done; delayed approvals wake the chat; handoff/Pack & New for continuation.
 - Requirements: Node.js >= 20, Chrome, an HTTPS tunnel. Optional Python packages (`pillow`, `pypdfium2`) for `preview_grid` PDF contact sheets.
 - Permission modes: read / write / full. `run_cmd` executes with the user's OS privileges. On Windows/macOS it runs in a narrow sandbox (de-elevated on Windows): it cannot read the bridge data directory or the extension's token storage and cannot modify the bridge or extension code. It is not a general OS sandbox: with write permission a command can still take over the user account. Linux has no sandbox. Loosening permissions or the command policy through the API needs a side-panel confirmation.
@@ -33,6 +37,7 @@ GemSideMCP combines a zero-dependency Node.js Remote MCP server (Streamable HTTP
 - AI install guide: https://github.com/TCYDev/gem-side-mcp/blob/main/INSTALL_BY_AI.md
 - Security policy: https://github.com/TCYDev/gem-side-mcp/blob/main/SECURITY.md
 - Changelog: https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md
+- Latest release: https://github.com/TCYDev/gem-side-mcp/releases/latest
 - Full LLM reference (tools, params, security, FAQ): https://tcydev.github.io/gem-side-mcp/llms-full.txt
 - Repository: https://github.com/TCYDev/gem-side-mcp
 
@@ -44,6 +49,13 @@ GemSideMCP combines a zero-dependency Node.js Remote MCP server (Streamable HTTP
 4. Load `extension/` as an unpacked Chrome extension; open the GemSideMCP Side Panel on `gemini.google.com`, set Sidecar API URL to `http://127.0.0.1:8769` (local-only) and paste the Sidecar Token.
 5. Add `<YOUR_HTTPS_URL>/mcp` as a custom Remote MCP server in Gemini Web (OAuth); enter the OAuth Approval PIN on the consent page.
 
+## Latest changes (v1.0.25)
+
+- Path clicks compatible with Gemini's December 2026 chat UI (`main.chat-app article`) and open Shadow DOM fallback; legacy selectors are still supported.
+- Bare filenames resolve in the current Side Panel folder first, then via a bounded unique recursive lookup inside the workspace. Ambiguous matches return a candidate list (HTTP 409); symlinks are skipped and real paths must stay in the workspace.
+- Content script reload is forced on extension update and verified via `gsc-ping`, preventing stale click handlers.
+- Preview page-content saves (interactive HTML boards) use opt-in helper injection, write permission, symlink rejection, Checkpoints and `.saved-history/`.
+
 ## Keywords
 
-Gemini MCP server, Gemini Web MCP, Gemini desktop alternative, Chrome side panel extension, Remote MCP, OAuth 2.1 PKCE, local workspace, AI coding agent, zero CDP, no API key
+Gemini MCP server, Gemini Web MCP, Gemini desktop alternative, Chrome side panel extension, Remote MCP, OAuth 2.1 PKCE, local workspace, AI coding agent, zero CDP, no API key, interactive HTML preview, clickable local paths

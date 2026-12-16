@@ -5,6 +5,8 @@
 Repository: https://github.com/TCYDev/gem-side-mcp
 Landing page: https://tcydev.github.io/gem-side-mcp/
 License: MIT (not affiliated with Google)
+Current release: v1.0.25 (2026-12-16)
+Changelog: https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md
 
 ## What it is
 
@@ -102,7 +104,7 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 
 - `push_image_to_gemini` — inject local images, short videos (MP4/WebM, chunked up to 100MB), PDFs, or audio into the current Gemini composer via the extension (auto-send supported). Requires the Side Panel + Gemini tab open.
 - `harvest_gemini_images` — download the last N generated images from the current Gemini page to the workspace (no quota/tokens). Requires the Side Panel + Gemini tab open.
-- `capture_screenshot` — capture the full desktop (Windows only; PowerShell, DPI-aware) or the current Gemini tab (requires the side panel open); default output previews/screenshot-<mode>-<ts>.png; optional push_to_gemini.
+- `capture_screenshot` — capture the full desktop (Windows only; PowerShell, DPI-aware) or the current Gemini tab (requires the Side Panel open, the active tab in the Side Panel's window to be Gemini, and the optional `<all_urls>` permission granted via the Side Panel; revocable there); default output previews/screenshot-<mode>-<ts>.png; optional push_to_gemini.
 - `preview_grid` — stitch multiple images or PDF pages into a numbered contact sheet (2400px, configurable columns/pages); optionally push to Gemini.
 - `show_in_panel` — show a workspace file/directory in the user's Side Panel (image/PDF/video/text preview; Office shows locate/open buttons) or a localhost URL.
 - `get_panel_state` — read the panel's current directory, previewing file, permission mode, running jobs and pending approvals.
@@ -120,7 +122,8 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 ## Two-way interaction (chat ⇄ side panel)
 
 - Chat → panel: `show_in_panel(path|dir|url)` opens files/folders/localhost in the panel (images/PDF/video/text inline; Office Locate/Open); rapid pushes become numbered chips; last 3 minutes of pushes replay on panel open.
-- Clickable path tokens: paths in Gemini's reply open in the panel on click, Ctrl+click reveals in the file manager, Alt+click opens with the OS app.
+- Clickable path tokens: local paths/filenames in Gemini's reply open in the panel on click, Ctrl+click reveals in the file manager, Alt+click opens with the OS app. Detection supports legacy `user-query` / `model-response`, Gemini's current (December 2026) plain-markup `main.chat-app article` UI, and open Shadow DOM variants. Bare filenames resolve in the current Side Panel folder first, then as a unique recursive workspace match; duplicate matches return candidates instead of opening a guessed file.
+- Interactive HTML boards: pages opt in with `<meta name="gsc-preview-save" content="1">`; only then does preview inject `GSC.saveCurrentPage(payload?, opts?)`. A page button saves a custom `payload` (or DOM-fallback `state`) to `<name>.saved.json`, the DOM snapshot to `<name>.saved.html`, and a timestamped copy under `<name>.saved-history/`. The save endpoint is bound to the preview ticket, needs write permission, refuses symlinked targets, stays inside the workspace/ticket directory and records Checkpoints. Successful saves can notify Gemini through the deferred wake path (`notify:false` opts out); Gemini reads the JSON with `fs_read_batch`.
 - Focus reporting: the panel posts its current directory/file/kind to `/api/panel/focus`; `get_panel_state` returns focus, permission mode, active jobs and pending approvals to the model.
 - Panel → chat: push original images, full PDFs, full videos (≤100MB, 3MB chunks), audio, or the current video frame; "Path Only"; insert relative path / URL / @GemSideMCP; send a message; Copy Reply / Copy Code.
 - Generated images: `harvest_gemini_images` / "Save Img" saves the latest generated image(s) to the workspace with zero tokens; listed under Outputs.
@@ -156,9 +159,9 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 - Web bar: URL + Go (localhost/127.0.0.1 only), Refresh, open in new browser tab, Page/Source toggle for workspace HTML (source up to 30k chars), Insert URL into chat.
 - Bottom dock: drag splitter to resize (height remembered), collapse button; Tools rows expand to full args/result; Active Jobs rows tail log live (1.5 s) + Kill; recent jobs show done/failed badges (hover for tail); Changes: Diff view with line numbers, Undo, reverted badge, Live File Watcher rows preview on click; Outputs preview on click; Goals Done button.
 - Header: MCP online/offline pill, EN/ZH toggle, light/dark toggle (first run follows system preference, then stored), quota update time + manual refresh.
-- Path tokens: hover hint; click = panel preview, Ctrl = locate, Alt = open; if the side panel is closed, clicking a path opens it automatically then shows the file.
+- Path tokens: hover hint; click = panel preview, Ctrl = locate, Alt = open; if the side panel is closed, clicking a path opens it automatically then shows the file. Bare filenames can resolve under workspace subdirectories (current folder first); ordinary links, navigation, buttons and composer text are excluded. After extension reload/update the content script is force-reinjected and version-checked.
 - Save Img (3×3 deck) downloads the latest generated image via the browser (Downloads); MCP tool harvest_gemini_images writes images into the workspace.
-- capture_screenshot: desktop mode is Windows-only (PowerShell, DPI-aware primary screen); tab mode requires the side panel open. open_file / Locate / Open use OS commands directly (no helper process).
+- capture_screenshot: desktop mode is Windows-only (PowerShell, DPI-aware primary screen); tab mode requires the Side Panel open, the active tab in the Side Panel's window to be Gemini, and the optional `<all_urls>` permission (granted/revoked in the Side Panel settings). open_file / Locate / Open use OS commands directly (no helper process).
 
 ## Extension features
 
@@ -168,8 +171,9 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 - Quota widget: 5-hour & weekly Gemini usage fetched same-origin from the page content script; 15-minute polling + manual refresh button.
 - Quick actions: Pack & New, Handoff, New Chat, Copy Reply, Save Img, Copy Code, Call MCP, Retry @, Open Dir.
 - Bottom dock: Tools (expandable args/output), Active Jobs, Outputs, Changes (checkpoint diff/undo), Goals.
-- Inline local web preview for workspace .html and localhost dev servers.
-- SSE connection reconnects with fresh tickets; content scripts are re-injected after extension reload.
+- Inline local web preview for workspace .html and localhost dev servers; interactive HTML pages can opt into `GSC.saveCurrentPage()` (see Two-way interaction) for state/DOM saving and history.
+- Path detection supports Gemini's current `main.chat-app article` UI and open Shadow DOM variants, including names that only appear as bare filenames in the workspace.
+- SSE connection reconnects with fresh tickets; after extension reload/update the background force-reinjects the content scripts and verifies their version with `gsc-ping`.
 
 ## Data files (`data/`)
 
@@ -180,7 +184,9 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 - **API key needed?** No. Uses Gemini's official Remote MCP connector + the user's browser session.
 - **CDP/9222 needed?** No. Browser actions use the extension's RPC bridge.
 - **Is my machine exposed?** Only via `/mcp` (OAuth-protected) on the tunnel. OAuth consent requires the local Approval PIN. Sidecar APIs are local and require the Sidecar Token. Default permission is read-only.
-- **Is run_cmd sandboxed?** No — it runs with the user's privileges. Use read-only mode or run the bridge under a separate OS account/VM for real isolation.
+- **Do path clicks work with the new Gemini UI?** Yes. v1.0.25 supports legacy `user-query` / `model-response`, the current plain-markup `main.chat-app article` UI and open Shadow DOM variants. Bare filenames resolve in workspace subdirectories; duplicate names return candidates.
+- **Can Gemini save selections from an interactive HTML board?** Yes, if the page opts in with `<meta name="gsc-preview-save" content="1">`. `GSC.saveCurrentPage()` writes `.saved.json`, `.saved.html` and `.saved-history/`; the save endpoint requires write permission, refuses symlinked targets and records Checkpoints.
+- **Is run_cmd sandboxed?** Partially. On Windows/macOS it runs in a narrow OS sandbox that protects bridge secrets, bridge/extension code and extension token storage in every permission mode (de-elevated on Windows; Seatbelt on macOS). It still runs as the user; with write permission it can take over the account and bridge. Linux has no sandbox. Use a separate OS account/VM for real isolation.
 - **What does "zero reverse proxy" mean?** No reverse proxy to Gemini's web API and no cookie scraping. A public HTTPS ingress is still required to expose the local bridge (Tailscale Funnel, Cloudflare Tunnel, or Caddy/Nginx).
 - **Other MCP clients?** Any Streamable HTTP + OAuth 2.1 client works.
 
@@ -189,4 +195,4 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 - GitHub: https://github.com/TCYDev/gem-side-mcp
 - Glama: https://glama.ai/mcp/servers/TCYDev/gem-side-mcp
 - Site: https://tcydev.github.io/gem-side-mcp/
-- Keywords: Gemini MCP server, Gemini Web MCP, Gemini desktop alternative, Chrome side panel extension, Remote MCP, OAuth 2.1 PKCE, local workspace agent, zero CDP, no API key
+- Keywords: Gemini MCP server, Gemini Web MCP, Gemini desktop alternative, Chrome side panel extension, Remote MCP, OAuth 2.1 PKCE, local workspace agent, zero CDP, no API key, interactive HTML preview, clickable local paths
