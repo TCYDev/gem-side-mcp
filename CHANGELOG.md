@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Diff view fallback text for directory snapshots, binary/oversized files and no-line changes now follows the Side Panel language.
 
 ### Documentation
-- README Preview now uses the refreshed overview screenshot, end-to-end workflow GIF, gallery/auto-wake screenshot and checkpoint-diff screenshot. The English/Chinese website hero and diff screenshots and the Open Graph image were updated to the new assets, and the obsolete `preview-themes.png` / `preview-diffs.png` files were removed.
+- README Preview now uses the refreshed overview screenshot, end-to-end workflow GIF, gallery/auto-wake screenshot and checkpoint-diff screenshot. The English/Chinese website hero now uses the workflow GIF, the website diff screenshot uses the checkpoint-diff asset, and the Open Graph image uses the overview screenshot; the obsolete `preview-themes.png` / `preview-diffs.png` files were removed.
 
 ## [1.0.27] - 2026-12-16
 
