@@ -4,7 +4,7 @@
 
 GemSideMCP combines a zero-dependency Node.js Remote MCP server (Streamable HTTP + OAuth 2.1 PKCE) with a Chrome Manifest V3 Side Panel extension. Users run the server locally, expose it through their own HTTPS tunnel (Tailscale Funnel / Cloudflare Tunnel / custom proxy), load the extension, and add the URL as a custom Remote MCP server in Gemini Web. No API key and no reverse proxy are required — it uses the official Gemini Web MCP connector and the user's own browser session.
 
-Current release: **v1.0.25** (2026-12-16). Full history: https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md
+Current release: **v1.0.30** (2026-12-17). Full history: https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md
 
 ## Quick facts
 
@@ -49,12 +49,11 @@ Current release: **v1.0.25** (2026-12-16). Full history: https://github.com/TCYD
 4. Load `extension/` as an unpacked Chrome extension; open the GemSideMCP Side Panel on `gemini.google.com`, set Sidecar API URL to `http://127.0.0.1:8769` (local-only) and paste the Sidecar Token.
 5. Add `<YOUR_HTTPS_URL>/mcp` as a custom Remote MCP server in Gemini Web (OAuth); enter the OAuth Approval PIN on the consent page.
 
-## Latest changes (v1.0.25)
+## Latest changes (v1.0.30)
 
-- Path clicks compatible with Gemini's December 2026 chat UI (`main.chat-app article`) and open Shadow DOM fallback; legacy selectors are still supported.
-- Bare filenames resolve in the current Side Panel folder first, then via a bounded unique recursive lookup inside the workspace. Ambiguous matches return a candidate list (HTTP 409); symlinks are skipped and real paths must stay in the workspace.
-- Content script reload is forced on extension update and verified via `gsc-ping`, preventing stale click handlers.
-- Preview page-content saves (interactive HTML boards) use opt-in helper injection, write permission, symlink rejection, Checkpoints and `.saved-history/`.
+- New deep-blue browser/side-panel icon across the extension (16/32/48/128px), Side Panel header and docs favicon.
+- Refreshed README/website promotional assets (overview, workflow GIF, gallery/auto-wake, checkpoint diff, optional-path preview and social preview) with aligned Open Graph/Twitter metadata.
+- Added a `--stdio` transport and `glama.json` for Glama's sandboxed evaluation; Glama reports A overall quality (3.7/5, 19 tools; mean TDQS 3.9/5).
 
 ## Keywords
 

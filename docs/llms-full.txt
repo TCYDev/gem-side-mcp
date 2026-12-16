@@ -5,7 +5,7 @@
 Repository: https://github.com/TCYDev/gem-side-mcp
 Landing page: https://tcydev.github.io/gem-side-mcp/
 License: MIT (not affiliated with Google)
-Current release: v1.0.25 (2026-12-16)
+Current release: v1.0.30 (2026-12-17)
 Changelog: https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md
 
 ## What it is
@@ -184,7 +184,7 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 - **API key needed?** No. Uses Gemini's official Remote MCP connector + the user's browser session.
 - **CDP/9222 needed?** No. Browser actions use the extension's RPC bridge.
 - **Is my machine exposed?** Only via `/mcp` (OAuth-protected) on the tunnel. OAuth consent requires the local Approval PIN. Sidecar APIs are local and require the Sidecar Token. Default permission is read-only.
-- **Do path clicks work with the new Gemini UI?** Yes. v1.0.25 supports legacy `user-query` / `model-response`, the current plain-markup `main.chat-app article` UI and open Shadow DOM variants. Bare filenames resolve in workspace subdirectories; duplicate names return candidates.
+- **Do path clicks work with the new Gemini UI?** Yes. v1.0.30 supports legacy `user-query` / `model-response`, the current plain-markup `main.chat-app article` UI and open Shadow DOM variants. Bare filenames resolve in workspace subdirectories; duplicate names return candidates.
 - **Can Gemini save selections from an interactive HTML board?** Yes, if the page opts in with `<meta name="gsc-preview-save" content="1">`. `GSC.saveCurrentPage()` writes `.saved.json`, `.saved.html` and `.saved-history/`; the save endpoint requires write permission, refuses symlinked targets and records Checkpoints.
 - **Is run_cmd sandboxed?** Partially. On Windows/macOS it runs in a narrow OS sandbox that protects bridge secrets, bridge/extension code and extension token storage in every permission mode (de-elevated on Windows; Seatbelt on macOS). It still runs as the user; with write permission it can take over the account and bridge. Linux has no sandbox. Use a separate OS account/VM for real isolation.
 - **What does "zero reverse proxy" mean?** No reverse proxy to Gemini's web API and no cookie scraping. A public HTTPS ingress is still required to expose the local bridge (Tailscale Funnel, Cloudflare Tunnel, or Caddy/Nginx).

@@ -6,8 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [1.0.30] - 2026-12-17
 
+### Added
+- Added a `--stdio` transport for stdio-only MCP hosts and Glama's sandboxed build/evaluation. Glama tool discovery now succeeds with an overall quality score of **A (3.7/5)** and a mean TDQS of 3.9/5 across 19 tools.
+- Added `glama.json` so Glama can verify repository maintainers.
+
 ### Changed
 - Replaced the GemSideMCP icon with the new blue rounded-square browser/side-panel mark. The extension now ships 16/32/48/128px icons for Chrome's toolbar/side-panel chrome and notifications, and the Side Panel header brand uses the same icon instead of the previous monochrome SVG mark. The docs favicon was updated to the same icon.
+
+### Documentation
+- Refreshed the README and bilingual website promotional assets (overview, workflow GIF, gallery/auto-wake, checkpoint diff, optional-path preview and social preview), aligned Open Graph/Twitter metadata, added a backup high-resolution demo MP4, added the Glama quality-score badge to the README, and unified current-version notices at v1.0.30.
 
 ## [1.0.29] - 2026-12-17
 

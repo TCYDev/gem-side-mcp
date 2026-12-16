@@ -7,6 +7,7 @@
 [![GitHub Release](https://img.shields.io/github/v/release/TCYDev/gem-side-mcp?display_name=tag)](https://github.com/TCYDev/gem-side-mcp/releases)
 [![Last Commit](https://img.shields.io/github/last-commit/TCYDev/gem-side-mcp)](https://github.com/TCYDev/gem-side-mcp/commits/main)
 [![Glama MCP server](https://glama.ai/mcp/servers/TCYDev/gem-side-mcp/badges/score.svg)](https://glama.ai/mcp/servers/TCYDev/gem-side-mcp)
+[![Glama quality score: A (3.7/5)](https://img.shields.io/badge/Glama%20quality-A%203.7%2F5-brightgreen)](https://glama.ai/mcp/servers/TCYDev/gem-side-mcp/score)
 [![Website](https://img.shields.io/badge/Website-tcydev.github.io%2Fgem--side--mcp-1a73e8)](https://tcydev.github.io/gem-side-mcp/)
 
 **Turn official Gemini Web (`gemini.google.com`) into a local desktop AI workspace — zero reverse proxy, zero Cookie scraping, zero CDP/9222 debugging port.**
@@ -15,11 +16,11 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 [English Overview](#what-it-can-do) · [Quick Start](#quick-start-step-by-step) · [中文完整介绍与使用指南](#中文完整介绍与使用指南) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases)
 
-> **Latest — v1.0.29 (December 2026)**
+> **Latest — v1.0.30 (December 2026)**
 >
-> - Approval decisions are single-submit and idempotent: Allow/Deny lock while a decision is in flight, and a double click can no longer replace the result with "approval not found or expired." Side Panel localization now covers approval banners, message-bar/server error details, tool logs, native confirmations, quota and local-preview labels, and server-generated wake text.
-> - Tool logs translate bridge notes, hints and errors without altering file paths or command output; nested bridge errors (paths, permissions, checkpoints, preview saves, approvals, goals) follow the selected language in Side Panel messages.
-> - The Preview section and bilingual website use the refreshed overview screenshot, end-to-end workflow GIF, gallery/auto-wake screenshot and checkpoint-diff screenshot.
+> - New deep-blue browser/side-panel icon across the extension (16/32/48/128px), the Side Panel header, and the docs favicon.
+> - Refreshed README and bilingual website promotional assets (overview, workflow GIF, gallery/auto-wake, checkpoint diff, optional-path preview, and social preview) with aligned Open Graph / Twitter image metadata.
+> - Added a `--stdio` transport and `glama.json` for Glama's sandboxed build and evaluation. Glama quality score: **A (3.7/5 overall, 19 tools)**.
 >
 > Full history: [CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases).
 
@@ -220,10 +221,10 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 > 界面预览：见上方 [Preview](#preview)（完整界面、操作流程 GIF、画廊保存/自动唤醒与 Checkpoint Diff）。
 >
-> **最近更新（v1.0.29，2026-12）：**
-> - 审批操作改为单次提交并支持幂等：处理中按钮锁定，双击不会再出现“审批单不存在或已过期”并覆盖成功结果。侧栏中英文覆盖审批横幅、消息栏与服务端错误详情、工具日志、原生确认弹窗、配额与本地预览提示，以及服务端生成的唤醒文案。
-> - 工具日志会翻译桥返回的备注、提示和错误，同时保留路径与命令输出；路径、权限、Checkpoint、预览保存、审批与目标等嵌套服务端错误在侧栏消息中也会跟随语言。
-> - Preview 与中英文官网配图已更新为新版总览、完整流程 GIF、画廊/自动唤醒和 Checkpoint Diff 素材。
+> **最近更新（v1.0.30，2026-12）：**
+> - 扩展（16/32/48/128px）、侧栏标题与官网 favicon 统一使用新版深蓝色浏览器/侧栏图标。
+> - README 与中英文官网宣传素材（总览、完整流程 GIF、画廊/自动唤醒、Checkpoint Diff、路径预览与 Social preview）及 Open Graph / Twitter 卡片图已更新。
+> - 新增 `--stdio` 传输与 `glama.json`，Glama 已完成沙箱构建与评估；质量评分 **A（整体 3.7/5，19 个工具）**。
 >
 > 完整历史：[CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases)。
 
