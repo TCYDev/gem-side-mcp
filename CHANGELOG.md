@@ -4,6 +4,12 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.26] - 2026-12-16
+
+### Fixed
+- The path hover hint in the Gemini page now follows the Side Panel language switch (Chinese / English) instead of staying Chinese. The selected language is synced through `chrome.storage.local`; an already-visible hint refreshes immediately.
+- Side Panel hover tooltips now localize with the interface language: header controls, 3×3 control deck, file-row send/cite buttons, preview chips and the MCP-drop alert all follow the language toggle. The alert's visible text was localized too.
+
 ## [1.0.25] - 2026-12-16
 
 ### Fixed

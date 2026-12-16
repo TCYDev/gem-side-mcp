@@ -12,6 +12,7 @@
   window.__gscContentLoaded = true;
   window.__gscContentVersion = currentVersion;
   const S = globalThis.GEMINI_SELECTORS;
+  let contentLang = 'zh';
 
   // 光标下的路径片段：含 / 或 \\，不含空白与常见标点
   const PATH_TOKEN_RE = /[^\s"'<>|，。；：、（）【】《》,;]+/g;
@@ -123,7 +124,19 @@
   }
 
   let hint = null;
-  function showHint(text, x, y) {
+  let hintPath = '';
+  let hintPoint = null;
+  function pathHintLabel() {
+    return contentLang === 'en'
+      ? 'Click to open in panel · Ctrl reveal · Alt open: '
+      : '点击跳转侧栏 · Ctrl 定位 · Alt 打开：';
+  }
+  function positionHint() {
+    if (!hint || !hintPoint) return;
+    hint.style.left = Math.max(8, Math.min(window.innerWidth - hint.offsetWidth - 8, hintPoint.x + 12)) + 'px';
+    hint.style.top = Math.max(8, Math.min(window.innerHeight - hint.offsetHeight - 8, hintPoint.y + 14)) + 'px';
+  }
+  function showHint(path, x, y) {
     if (!hint) {
       hint = document.createElement('div');
       Object.assign(hint.style, {
@@ -133,12 +146,31 @@
       });
       document.documentElement.appendChild(hint);
     }
-    hint.textContent = text;
-    hint.style.left = Math.min(window.innerWidth - 240, x + 12) + 'px';
-    hint.style.top = y + 14 + 'px';
+    hintPath = path;
+    hintPoint = { x, y };
+    hint.textContent = pathHintLabel() + path;
+    positionHint();
     hint.style.opacity = '1';
   }
+  function refreshHintLanguage() {
+    if (!hint || hint.style.opacity !== '1' || !hintPath) return;
+    hint.textContent = pathHintLabel() + hintPath;
+    positionHint();
+  }
   function hideHint() { if (hint) hint.style.opacity = '0'; }
+
+  const onGscStorageChanged = (changes, areaName) => {
+    if (areaName !== 'local' || !changes || !changes.gscLang) return;
+    contentLang = changes.gscLang.newValue === 'en' ? 'en' : 'zh';
+    refreshHintLanguage();
+  };
+  try {
+    chrome.storage.local.get(['gscLang'], (res) => {
+      contentLang = res && res.gscLang === 'en' ? 'en' : 'zh';
+      refreshHintLanguage();
+    });
+  } catch (e) {}
+  try { chrome.storage.onChanged.addListener(onGscStorageChanged); } catch (e) {}
 
   let lastHitAt = 0;
   const onPathMouseMove = (e) => {
@@ -146,7 +178,7 @@
     if (now - lastHitAt < 80) return;
     lastHitAt = now;
     const hit = tokenAtPoint(e.clientX, e.clientY);
-    if (hit) showHint('点击跳转侧栏 · Ctrl 定位 · Alt 打开：' + hit.path, e.clientX, e.clientY);
+    if (hit) showHint(hit.path, e.clientX, e.clientY);
     else hideHint();
   };
   const onPathClick = (e) => {
@@ -401,6 +433,7 @@
     try { document.removeEventListener('click', onPathClick, true); } catch (e) {}
     try { chrome.runtime.onMessage.removeListener(onGscStatsMessage); } catch (e) {}
     try { chrome.runtime.onMessage.removeListener(onGscCommandMessage); } catch (e) {}
+    try { chrome.storage.onChanged.removeListener(onGscStorageChanged); } catch (e) {}
     if (hint && hint.parentNode) hint.parentNode.removeChild(hint);
     deferredTextSendActive = false;
     window.__gscContentLoaded = false;

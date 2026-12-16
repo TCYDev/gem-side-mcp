@@ -268,7 +268,9 @@ async function renderFiles() {
     const sendSvg = '<svg class="ico" viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>';
     const citeSvg = '<svg class="ico" viewBox="0 0 24 24"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
     const canDirectSend = ['image', 'pdf', 'video', 'audio'].includes(it.kind);
-    row.innerHTML = `<span class="row-ico ${it.kind === 'dir' ? 'dir' : ''}">${svgIcon(it.kind)}</span><span class="name">${esc(it.name)}</span>${canDirectSend ? '<button class="row-send" title="一键发送到对话">' + sendSvg + '</button>' : ''}<button class="row-cite" title="插入相对路径到输入框">${citeSvg}</button><span class="kind">${it.kind === 'dir' ? '' : Math.round(it.size / 1024) + ' KB'}</span>`;
+    const sendHtml = canDirectSend ? `<button class="row-send" title="${L('一键发送到对话', 'Send to chat')}">${sendSvg}</button>` : '';
+    const citeHtml = `<button class="row-cite" title="${L('插入相对路径到输入框', 'Insert relative path into the composer')}">${citeSvg}</button>`;
+    row.innerHTML = `<span class="row-ico ${it.kind === 'dir' ? 'dir' : ''}">${svgIcon(it.kind)}</span><span class="name">${esc(it.name)}</span>${sendHtml}${citeHtml}<span class="kind">${it.kind === 'dir' ? '' : Math.round(it.size / 1024) + ' KB'}</span>`;
     row.title = it.path;
     const sendBtn = row.querySelector('.row-send');
     if (sendBtn) {
@@ -723,7 +725,7 @@ function renderChips() {
     const x = document.createElement('span');
     x.className = 'chip-x';
     x.textContent = '\u00d7';
-    x.title = '关闭';
+    x.title = L('关闭', 'Close');
     x.onclick = (e) => { e.stopPropagation(); closeChip(i); };
 
     chip.append(label, x);
@@ -837,12 +839,13 @@ function checkMcpDrop() {
   }
   mcpAlertEl.style.display = 'flex';
   const hasPrevUser = !!String(convCache.lastUserText || '').trim();
+  const isEn = window.__gscLang === 'en';
   mcpAlertEl.innerHTML =
-    '<span class="ma-text">⚠ 疑似压缩掉了 MCP 连接</span>' +
+    '<span class="ma-text">' + (isEn ? '⚠ MCP connection may have been dropped' : '⚠ 疑似压缩掉了 MCP 连接') + '</span>' +
     '<span class="ma-acts">' +
-      (hasPrevUser ? '<button class="btn" id="ma-retry" title="在上一句前补上 @GemSideMCP 并直接重发">一键 @ 重发上一句</button>' : '') +
-      '<button class="btn" id="ma-insert" title="在输入框插入 @GemSideMCP 以调用/重连本地 MCP">调用MCP</button>' +
-      '<button class="ma-x" id="ma-close" title="忽略本次提示">✕</button>' +
+      (hasPrevUser ? '<button class="btn" id="ma-retry" title="' + (isEn ? 'Prepend @GemSideMCP to the previous prompt and resend' : '在上一句前补上 @GemSideMCP 并直接重发') + '">' + (isEn ? 'Retry @' : '一键 @ 重发上一句') + '</button>' : '') +
+      '<button class="btn" id="ma-insert" title="' + (isEn ? 'Insert @GemSideMCP into the composer to call or reconnect MCP' : '在输入框插入 @GemSideMCP 以调用/重连本地 MCP') + '">' + (isEn ? 'Call MCP' : '调用MCP') + '</button>' +
+      '<button class="ma-x" id="ma-close" title="' + (isEn ? 'Ignore this notice' : '忽略本次提示') + '">✕</button>' +
     '</span>';
   const retryBtn = mcpAlertEl.querySelector('#ma-retry');
   if (retryBtn) {
@@ -1359,12 +1362,96 @@ window.__gscShowPath = showPath;
     },
   };
 
+  const TITLES = {
+    zh: {
+      mcpStatus: '正在检测 MCP 本地桥状态…',
+      cfgToggle: '连接配置 / Settings',
+      langToggle: '切换界面语言 (中 / EN)',
+      themeToggle: '切换浅色 / 深色主题',
+      qrefresh: '刷新额度',
+      autoWakeBtn: '自动唤醒总开关（目标提醒 / 后台任务完成）',
+      tunnelBtn: '随浏览器启停 Tailscale 隧道',
+      webBtn: '预览本地 HTML 或 localhost 开发网站',
+      btnPackNew: '打包项目上下文、新开任务模式对话并自动发送',
+      handoffBtn: '生成项目交接包并复制到剪贴板/预览',
+      btnNewBlank: '不带上下文，直接开启一个空白对话',
+      btnCopyReply: '一键复制当前对话最新一条回复',
+      btnSaveImg: '零额度直接保存当前对话最新一张生成图',
+      btnCopyCode: '一键复制当前回复里最新一段代码块',
+      btnInsertAt: '往输入框插入 @GemSideMCP 以调用或重连 MCP',
+      btnRetryAt: '抓取你上一条提问，自动补上 @GemSideMCP 直接重发',
+      btnOpenDir: '在 Windows 资源管理器中打开当前浏览的工作区目录',
+      msg: '就绪',
+      lowerSplitter: '上下拖动调整高度',
+      lowerCollapse: '折叠 / 展开底部面板',
+      viewsend: '把当前文件或路径发到对话框',
+      webrefresh: '刷新网页',
+      webtab: '在浏览器新标签页打开',
+    },
+    en: {
+      mcpStatus: 'Checking the local MCP bridge…',
+      cfgToggle: 'Connection settings',
+      langToggle: 'Switch interface language (中文 / EN)',
+      themeToggle: 'Switch light / dark theme',
+      qrefresh: 'Refresh quota',
+      autoWakeBtn: 'Auto-wake master switch (goal reminders / background job completion)',
+      tunnelBtn: 'Auto Tailscale tunnel with the browser session',
+      webBtn: 'Preview local HTML or a localhost dev site',
+      btnPackNew: 'Pack project context, open a new Task-mode chat and send',
+      handoffBtn: 'Build a project handoff and copy/preview it',
+      btnNewBlank: 'Open a blank chat without context',
+      btnCopyReply: 'Copy the latest reply from the current chat',
+      btnSaveImg: 'Save the latest generated image without spending tokens',
+      btnCopyCode: 'Copy the latest code block from the current reply',
+      btnInsertAt: 'Insert @GemSideMCP into the composer to call or reconnect MCP',
+      btnRetryAt: 'Grab your previous prompt, add @GemSideMCP and resend it',
+      btnOpenDir: 'Open the current workspace folder in the file manager',
+      msg: 'Ready',
+      lowerSplitter: 'Drag vertically to resize',
+      lowerCollapse: 'Collapse / expand the bottom dock',
+      viewsend: 'Send the current file or path to chat',
+      webrefresh: 'Refresh page',
+      webtab: 'Open in a new browser tab',
+    },
+  };
+  const CMD_TITLES = {
+    zh: {
+      auto: '自动：仅高危操作需要审批',
+      every: '逐条：每条 run_cmd 都需要审批',
+      full: '不审批：不弹审批（密钥隔离和权限档位仍然生效）',
+    },
+    en: {
+      auto: 'Auto: only high-risk operations require approval',
+      every: 'Every: every run_cmd requires approval',
+      full: 'Full: no approval prompts (key isolation and permission tiers still apply)',
+    },
+  };
+  const CMD_POLICY_TITLE = {
+    zh: '命令确认策略：自动（仅高危）/ 逐条确认 / 完全（不审批）',
+    en: 'Command policy: Auto (high-risk only) / Confirm every command / Full (no approval)',
+  };
+  function applyTitles(lang) {
+    const l = lang === 'en' ? 'en' : 'zh';
+    for (const [id, title] of Object.entries(TITLES[l])) {
+      const el = document.getElementById(id);
+      if (el) el.title = title;
+    }
+    document.querySelectorAll('[data-cmd-mode]').forEach((el) => {
+      const title = CMD_TITLES[l][el.dataset.cmdMode];
+      if (title) el.title = title;
+    });
+    const cp = document.querySelector('.cmd-policy');
+    if (cp) cp.title = CMD_POLICY_TITLE[l];
+  }
+
   const langBtn = document.getElementById('langToggle');
   function applyLang(lang, isInit = false) {
     const l = lang === 'en' ? 'en' : 'zh';
     window.__gscLang = l;
     document.documentElement.lang = l === 'en' ? 'en' : 'zh-CN';
     try { localStorage.setItem('gsc_lang', l); } catch {}
+    try { chrome.storage.local.set({ gscLang: l }); } catch {}
+    applyTitles(l);
     const dict = I18N[l];
     document.querySelectorAll('[data-i18n]').forEach((el) => {
       const k = el.getAttribute('data-i18n');
@@ -1376,6 +1463,10 @@ window.__gscShowPath = showPath;
     window.__gscEnh?.renderGateToggle?.();
     window.__gscEnh?.refreshMcpStatusLang?.();
     window.__gscEnh?.refreshPreviewActionsLang?.();
+    if (typeof renderAutoWake === 'function') renderAutoWake();
+    if (typeof renderTunnel === 'function') renderTunnel();
+    if (typeof renderChips === 'function') renderChips();
+    if (typeof checkMcpDrop === 'function') checkMcpDrop();
     if (typeof drawQuota === 'function') drawQuota();
     if (typeof drawLower === 'function') drawLower();
     if (!isInit && typeof renderFiles === 'function') renderFiles();
@@ -1388,6 +1479,13 @@ window.__gscShowPath = showPath;
   if (langBtn) {
     langBtn.onclick = () => applyLang(window.__gscLang === 'en' ? 'zh' : 'en');
   }
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && changes.gscLang && changes.gscLang.newValue !== window.__gscLang) {
+        applyLang(changes.gscLang.newValue === 'en' ? 'en' : 'zh');
+      }
+    });
+  } catch (e) {}
 })();
 
 // ---------- 动态连接配置（零硬编码 Token） ----------

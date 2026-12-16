@@ -137,6 +137,10 @@ try {
   const contentSrc3 = fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8');
   check(/main\.chat-app article/.test(selSrc3) && /\barticle\b/.test(selSrc3), 'new chat DOM fallback');
   check(/function isPathContext/.test(contentSrc3) && /main\.chat-app/.test(contentSrc3), 'path clicks no longer require old message tags');
+  const panelSrc4 = fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.js'), 'utf8');
+  const contentSrc4 = fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8');
+  check(/function pathHintLabel/.test(contentSrc4) && /Click to open in panel/.test(contentSrc4) && /chrome\.storage\.local\.get\(\['gscLang'\]/.test(contentSrc4), 'path hover hint follows the language setting');
+  check(/function applyTitles/.test(panelSrc4) && /chrome\.storage\.local\.set\(\{ gscLang: l \}\)/.test(panelSrc4) && /Open the current workspace folder in the file manager/.test(panelSrc4), 'Side Panel tooltips localize and sync language');
   check(/resolveLooseWorkspaceEntry/.test(serverSrc) && /resolved_by/.test(serverSrc) && /function looseRelativeInput/.test(serverSrc), 'nested chat-path resolution uses safe loose lookup');
   check(/apiGet\('\/stat', \{ path: pathStr, cwd \}\)/.test(panelJs2), 'side panel passes current folder when resolving clicked chat paths');
   check(/function tokenFromPointElement/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')) && /function deepElementAtPoint/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')), 'shadow DOM selectors and path fallback');
