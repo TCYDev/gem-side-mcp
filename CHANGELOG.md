@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The extension toolbar action tooltip now follows the Side Panel language (via `chrome.action.setTitle`) instead of staying Chinese.
 - Diff view fallback text for directory snapshots, binary/oversized files and no-line changes now follows the Side Panel language.
 
+### Documentation
+- README Preview now uses the refreshed overview screenshot, end-to-end workflow GIF, gallery/auto-wake screenshot and checkpoint-diff screenshot. The English/Chinese website hero and diff screenshots and the Open Graph image were updated to the new assets, and the obsolete `preview-themes.png` / `preview-diffs.png` files were removed.
+
 ## [1.0.27] - 2026-12-16
 
 ### Fixed
@@ -291,4 +294,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Inline local web preview for workspace `.html` files (Source/Page toggle) and `localhost` dev servers.
   - High-risk command approval gate with 18s fast-path and 5-minute one-time grant.
   - Automatic `content.js` re-injection into open Gemini tabs after extension reload.
-- **Documentation & Scripts**: Bilingual `README.md` with UI previews (`assets/preview-themes.png`, `assets/preview-diffs.png`), `INSTALL_BY_AI.md`, and Windows silent launcher (`scripts/windows/start-hidden.vbs`).
+- **Documentation & Scripts**: Bilingual `README.md` with UI previews (overview, end-to-end workflow GIF, gallery/auto-wake and checkpoint diff), `INSTALL_BY_AI.md`, and Windows silent launcher (`scripts/windows/start-hidden.vbs`).
