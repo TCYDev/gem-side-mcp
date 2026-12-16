@@ -120,7 +120,16 @@ async function apiGet(path, params = {}) {
   const qs = new URLSearchParams({ ...params });
   const q = qs.toString();
   const r = await fetch(`${API}${path}${q ? '?' + q : ''}`, { headers: authHeaders() });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
+  if (!r.ok) {
+    let detail = '';
+    try {
+      const j = await r.json();
+      detail = (j && (j.error || j.message)) || '';
+    } catch {}
+    const err = new Error(detail || ('HTTP ' + r.status));
+    err.status = r.status;
+    throw err;
+  }
   return r.json();
 }
 
@@ -369,7 +378,7 @@ function showFallback(text) {
 
 async function showPath(pathStr) {
   try {
-    const info = await apiGet('/stat', { path: pathStr });
+    const info = await apiGet('/stat', { path: pathStr, cwd });
     if (info.kind === 'dir') {
       cwd = info.rel;
       renderFiles();
@@ -382,7 +391,8 @@ async function showPath(pathStr) {
     preview({ path: info.rel, name: info.name, kind: info.kind, size: info.size, ext: info.ext });
     msg('预览：' + info.rel);
   } catch (e) {
-    msg('未找到：' + pathStr);
+    const detail = e && e.message && !/^HTTP \d+$/.test(e.message) ? ('（' + e.message + '）') : '';
+    msg('未找到：' + pathStr + detail);
   }
 }
 

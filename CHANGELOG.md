@@ -4,6 +4,13 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.25] - 2026-12-16
+
+### Fixed
+- Clicking a filename from chat (for example `shanghai-night-skyline-1.jpg`) no longer fails just because the file lives in a workspace subdirectory. `/api/stat`, `/api/open` and `/api/reveal` now try the exact path, then the Side Panel's current folder, then a bounded recursive unique basename/suffix lookup inside the workspace.
+- Ambiguous basename matches are rejected with a candidate list instead of guessing. Loose lookup skips symlinks, verifies the real path stays in the workspace, and searches within explicit entry/depth/time budgets.
+- The Side Panel passes its current folder when resolving a clicked path and surfaces the server's reason when resolution fails.
+
 ## [1.0.24] - 2026-12-16
 
 ### Fixed

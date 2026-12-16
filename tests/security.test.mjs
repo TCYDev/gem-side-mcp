@@ -26,6 +26,8 @@ fs.mkdirSync(path.join(ws, 'ddir'), { recursive: true });
 fs.mkdirSync(path.join(ws, 'deldir'), { recursive: true });
 fs.writeFileSync(path.join(ws, 'sdir', 'a.txt'), 'A');
 fs.writeFileSync(path.join(ws, 'sdir', 'sub', 'b.txt'), 'B');
+fs.writeFileSync(path.join(ws, 'docs', 'dupe.txt'), 'DUPE-DOCS');
+fs.writeFileSync(path.join(ws, 'other', 'dupe.txt'), 'DUPE-OTHER');
 fs.writeFileSync(path.join(ws, 'ddir', 'old.txt'), 'OLD-DIR-CONTENT');
 fs.writeFileSync(path.join(ws, 'deldir', 'x.txt'), 'DELETE-ME');
 fs.mkdirSync(outside, { recursive: true });
@@ -135,6 +137,8 @@ try {
   const contentSrc3 = fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8');
   check(/main\.chat-app article/.test(selSrc3) && /\barticle\b/.test(selSrc3), 'new chat DOM fallback');
   check(/function isPathContext/.test(contentSrc3) && /main\.chat-app/.test(contentSrc3), 'path clicks no longer require old message tags');
+  check(/resolveLooseWorkspaceEntry/.test(serverSrc) && /resolved_by/.test(serverSrc) && /function looseRelativeInput/.test(serverSrc), 'nested chat-path resolution uses safe loose lookup');
+  check(/apiGet\('\/stat', \{ path: pathStr, cwd \}\)/.test(panelJs2), 'side panel passes current folder when resolving clicked chat paths');
   check(/function tokenFromPointElement/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')) && /function deepElementAtPoint/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')), 'shadow DOM selectors and path fallback');
   check((manifest.optional_host_permissions || []).includes('<all_urls>'), 'optional tab screenshot host permission declared');
   check(panelHtml.includes('id="cfgShotPerm"') && panelJs2.includes('chrome.permissions.request'), 'side panel offers opt-in screenshot permission');
@@ -343,6 +347,19 @@ try {
   check((await fetch(SIDE + '/api/raw?path=' + encodeURIComponent('link/secret.txt'), { headers: H() })).status === 400, '/api/raw junction blocked');
   check(/路径越界/.test((await tool('fs_write_batch', { files: [{ path: 'link/evil.txt', content: 'x' }] })).text), 'junction write blocked');
   check(!fs.existsSync(path.join(outside, 'evil.txt')), 'outside file not created');
+
+  // Chat paths may be basenames while files live in workspace subdirectories.
+  const looseA = await (await fetch(SIDE + '/api/stat?path=' + encodeURIComponent('a.txt'), { headers: H() })).json();
+  check(looseA.rel === 'sdir/a.txt' && looseA.resolved_by === 'search', 'loose basename lookup finds nested file', JSON.stringify(looseA));
+  const looseB = await (await fetch(SIDE + '/api/stat?path=' + encodeURIComponent('b.txt'), { headers: H() })).json();
+  check(looseB.rel === 'sdir/sub/b.txt' && looseB.resolved_by === 'search', 'loose basename lookup finds deep nested file', JSON.stringify(looseB));
+  const looseCwd = await (await fetch(SIDE + '/api/stat?path=' + encodeURIComponent('b.txt') + '&cwd=' + encodeURIComponent('sdir/sub'), { headers: H() })).json();
+  check(looseCwd.rel === 'sdir/sub/b.txt' && looseCwd.resolved_by === 'cwd', 'loose lookup prefers the current subdirectory', JSON.stringify(looseCwd));
+  const dupeRes = await fetch(SIDE + '/api/stat?path=' + encodeURIComponent('dupe.txt'), { headers: H() });
+  check(dupeRes.status === 409, 'ambiguous loose basename lookup is rejected', String(dupeRes.status));
+  const dupeCwd = await (await fetch(SIDE + '/api/stat?path=' + encodeURIComponent('dupe.txt') + '&cwd=' + encodeURIComponent('docs'), { headers: H() })).json();
+  check(dupeCwd.rel === 'docs/dupe.txt' && dupeCwd.resolved_by === 'cwd', 'current subdirectory disambiguates duplicate basenames', JSON.stringify(dupeCwd));
+  check((await fetch(SIDE + '/api/stat?path=' + encodeURIComponent('../outside/secret.txt'), { headers: H() })).status === 400, 'loose lookup does not escape workspace');
 
   // M8 move/copy snapshots
   await tool('fs_manage', { action: 'move', path: 'src.txt', dest: 'dest.txt' });

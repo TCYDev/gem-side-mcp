@@ -263,7 +263,7 @@ const PREVIEW_SAVE_HELPER = `(function () {
   }
   window.GSC = Object.assign({}, window.GSC || {}, { saveCurrentPage: saveCurrentPage });
 })();`;
-const SERVER_VERSION = '1.0.24';
+const SERVER_VERSION = '1.0.25';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 // Paths run_cmd children may read but never modify: the bridge code, the repo
 // it was started from, the Node runtime running it, plus MCP_PROTECT_PATHS
@@ -624,6 +624,106 @@ async function treeOf(dir, depth = 2) {
   }
   await walk(dir, 0);
   return out;
+}
+
+// Loose lookup used by the side panel's path clicks. A chat message often
+// mentions only a file's basename ("photo.jpg") while the file lives under a
+// subdirectory of the workspace. Try the exact path first, then the current
+// file-browser folder, then an unambiguous recursive basename/suffix match.
+const LOOSE_FIND = { maxDepth: 12, maxEntries: 30000, maxMatches: 20, budgetMs: 3500 };
+
+function looseRelativeInput(rawPath) {
+  const raw = String(rawPath || '').trim();
+  if (!raw || raw.includes('\0') || path.isAbsolute(raw)) return '';
+  let rel = path.normalize(raw).replace(/\\/g, '/');
+  while (rel.startsWith('./')) rel = rel.slice(2);
+  rel = rel.replace(/\/+/g, '/').replace(/\/+$/, '');
+  if (!rel || rel === '.' || rel === '..' || rel.startsWith('../')) return '';
+  return rel;
+}
+
+function looseRelativeCwd(rawCwd) {
+  const raw = String(rawCwd || '').trim();
+  if (!raw || raw.includes('\0') || path.isAbsolute(raw)) return '';
+  let rel = path.normalize(raw).replace(/\\/g, '/');
+  while (rel.startsWith('./')) rel = rel.slice(2);
+  rel = rel.replace(/\/+/g, '/').replace(/\/+$/, '');
+  if (!rel || rel === '.' || rel === '..' || rel.startsWith('../')) return '';
+  return rel;
+}
+
+function isRealPathInsideWorkspace(abs) {
+  try {
+    if (isProtectedDataPath(abs)) return false;
+    const real = fs.realpathSync.native(abs);
+    const rel = path.relative(workspaceRealRoot(), real);
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  } catch {
+    return false;
+  }
+}
+
+async function findLooseWorkspaceMatches(input) {
+  const want = String(input || '').toLowerCase();
+  const baseOnly = !want.includes('/');
+  const results = [];
+  let scanned = 0;
+  let truncated = false;
+  const started = Date.now();
+  const budgetDone = () => scanned > LOOSE_FIND.maxEntries || Date.now() - started > LOOSE_FIND.budgetMs || results.length >= LOOSE_FIND.maxMatches;
+  async function visit(dirAbs, relDir, depth) {
+    if (truncated || budgetDone()) { truncated = true; return; }
+    if (depth > LOOSE_FIND.maxDepth) { truncated = true; return; }
+    let entries = [];
+    try { entries = await fsp.readdir(dirAbs, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      scanned += 1;
+      if (budgetDone()) { truncated = true; return; }
+      if (e.isSymbolicLink()) continue;
+      const rel = relDir ? relDir + '/' + e.name : e.name;
+      const lowerRel = rel.toLowerCase();
+      const matched = baseOnly ? e.name.toLowerCase() === want : (lowerRel === want || lowerRel.endsWith('/' + want));
+      if (matched) {
+        const abs = path.join(dirAbs, e.name);
+        if (isRealPathInsideWorkspace(abs)) {
+          results.push(rel);
+          if (results.length >= LOOSE_FIND.maxMatches) { truncated = true; return; }
+        }
+      }
+      if (e.isDirectory() && !IGNORE_DIRS.has(e.name)) await visit(path.join(dirAbs, e.name), rel, depth + 1);
+    }
+  }
+  await visit(WORKSPACE, '', 0);
+  return { matches: Array.from(new Set(results)).sort(), truncated };
+}
+
+async function resolveLooseWorkspaceEntry(rawPath, rawCwd) {
+  const abs = insideWorkspace(rawPath);
+  const st = await fsp.stat(abs).catch(() => null);
+  if (st) return { abs, st, resolved_by: 'exact' };
+  const input = looseRelativeInput(rawPath);
+  if (!input) return { abs, st: null, resolved_by: null };
+  const cwdRel = looseRelativeCwd(rawCwd);
+  if (cwdRel) {
+    try {
+      const cwdAbs = insideWorkspace(path.join(cwdRel, rawPath));
+      const cwdSt = await fsp.stat(cwdAbs).catch(() => null);
+      if (cwdSt) return { abs: cwdAbs, st: cwdSt, resolved_by: 'cwd' };
+    } catch {}
+  }
+  const found = await findLooseWorkspaceMatches(input);
+  if (found.matches.length === 1 && !found.truncated) {
+    const matchAbs = insideWorkspace(found.matches[0]);
+    const matchSt = await fsp.stat(matchAbs).catch(() => null);
+    if (matchSt) return { abs: matchAbs, st: matchSt, resolved_by: 'search' };
+  }
+  if (found.matches.length > 1 || (found.matches.length === 1 && found.truncated)) {
+    const err = new Error('找到多个匹配文件：' + found.matches.slice(0, 6).join('、') + (found.truncated ? '（搜索结果可能未完整）' : ''));
+    err.statusCode = 409;
+    err.candidates = found.matches.slice(0, 20);
+    throw err;
+  }
+  return { abs, st: null, resolved_by: null };
 }
 
 async function toolFsReadBatch({ paths, max_lines = 300, start_line = 0 }) {
@@ -3045,9 +3145,10 @@ const baseHandler = async (req, res) => {
         return send(res, 200, { ok: true, path: url.searchParams.get('path') || '.', items });
       }
       if (p === '/api/stat') {
-        const abs = insideWorkspace(url.searchParams.get('path') || '');
-        const st = await fsp.stat(abs).catch(() => null);
-        if (!st) throw new Error('路径不存在：' + abs);
+        const rawPath = url.searchParams.get('path') || '';
+        const entry = await resolveLooseWorkspaceEntry(rawPath, url.searchParams.get('cwd') || '');
+        if (!entry.st) throw new Error('路径不存在：' + rawPath);
+        const abs = entry.abs, st = entry.st;
         const ext = extOf(path.basename(abs));
         const rel = path.relative(WORKSPACE, abs).split(path.sep).join('/') || '.';
         sidecarCors(res);
@@ -3058,14 +3159,16 @@ const baseHandler = async (req, res) => {
           kind: st.isDirectory() ? 'dir' : sidecarKind(ext),
           size: st.size,
           ext,
+          resolved_by: entry.resolved_by,
         });
       }
       if (p === '/api/raw') {
         return await sidecarServeRaw(req, res, url.searchParams.get('path') || '');
       }
       if (p === '/api/open' || p === '/api/reveal') {
-        const target = insideWorkspace(url.searchParams.get('path') || '');
-        await fsp.access(target);
+        const entry = await resolveLooseWorkspaceEntry(url.searchParams.get('path') || '', url.searchParams.get('cwd') || '');
+        if (!entry.st) throw new Error('路径不存在：' + (url.searchParams.get('path') || ''));
+        const target = entry.abs;
         const action = p === '/api/reveal' ? 'reveal' : 'open';
         const r = await desktopRequest({ action, path: target, root: WORKSPACE }, 8000);
         sidecarCors(res);
@@ -3076,6 +3179,9 @@ const baseHandler = async (req, res) => {
       sidecarCors(res);
       if (e && (e.code === 'BODY_TOO_LARGE' || e.statusCode === 413)) {
         return send(res, 413, { ok: false, error: '请求体过大' });
+      }
+      if (e && e.statusCode === 409) {
+        return send(res, 409, { ok: false, error: String(e.message || e), candidates: Array.isArray(e.candidates) ? e.candidates : [] });
       }
       return send(res, 400, { ok: false, error: String(e.message || e) });
     }
