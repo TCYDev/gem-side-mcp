@@ -476,6 +476,24 @@ try {
     t.m.config({ enabled: false }); t.m.dispose();
   }
 
+  {
+    const children = [];
+    const spawnFn = (bin, args) => {
+      const c = new EventEmitter();
+      c.pid = 999999;
+      c.stdout = new EventEmitter();
+      c.stderr = new EventEmitter();
+      children.push(c);
+      return c;
+    };
+    const m = createTunnelManager({ dataDir: tdir, port: 8768, bin: 'tailscale', execFn: () => ({ status: 0, stdout: '{}' }), spawnFn, tickMs: 3600000 });
+    m.config({ enabled: true }); m.heartbeat({ sessionId: 'graceful', active: true });
+    m.stop();
+    if (children[0]) children[0].emit('exit', 1, null);
+    check(m.state().running === false && m.state().error === '', 'graceful tunnel stop leaves no exit error', m.state().error);
+    m.config({ enabled: false }); m.dispose();
+  }
+
   // Programs the bridge runs outside the sandbox: absolute paths, no PATH lookup, no per-user hooks
   {
     const srv = fs.readFileSync(path.join(HERE, '..', 'server', 'server.mjs'), 'utf8');

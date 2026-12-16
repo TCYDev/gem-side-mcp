@@ -4,6 +4,15 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.16] - 2026-12-16
+
+### Fixed
+- Graceful auto-tunnel shutdown no longer leaves a false `tailscale 已退出（1）` error in `/api/tunnel/state`. An intentional kill is marked, and stopping clears the previous error.
+- Added a regression test for the graceful-stop state.
+
+### Documentation
+- Added a Windows field-verification note to `TUNNEL.md`: browser closed, auto tunnel stopped within the 150 s heartbeat grace, Funnel status empty and public `/health` unreachable, no global `funnel reset`.
+
 ## [1.0.15] - 2026-12-16
 
 ### Fixed

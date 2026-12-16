@@ -139,7 +139,11 @@ export function createTunnelManager({
   function killChild({ sync = true } = {}) {
     const c = child;
     child = null;
-    if (!c || !c.pid) return;
+    if (!c) return;
+    // Remember that this exit is an intentional stop; the exit handler must not
+    // surface the taskkill/SIGTERM exit code as a tunnel error.
+    try { c.__gscIntentionalStop = true; } catch {}
+    if (!c.pid) return;
     try {
       if (process.platform === 'win32') {
         const args = ['/PID', String(c.pid), '/T', '/F'];
@@ -161,9 +165,13 @@ export function createTunnelManager({
     const had = !!(child || adopted);
     killChild();
     adopted = false;
-    // A foreground child's config disappears with the child; an adopted --bg
-    // entry for our port is removed entry by entry. Nothing else is touched.
-    if (had) removeOurEntries();
+    if (had) {
+      // An intentional stop is not an error.
+      error = '';
+      // A foreground child's config disappears with the child; an adopted --bg
+      // entry for our port is removed entry by entry. Nothing else is touched.
+      removeOurEntries();
+    }
     return had;
   }
 
@@ -240,7 +248,7 @@ export function createTunnelManager({
       });
       c.once('exit', (code, signal) => {
         if (child === c) child = null;
-        if (!disposed) {
+        if (!disposed && !c.__gscIntentionalStop) {
           const tail = errBuf.trim().split(/\r?\n/).filter(Boolean).slice(-1)[0] || '';
           if (/listener already exists/i.test(tail)) {
             error = 'Tailscale Funnel 端口已被现有配置占用；下一次探测会自动接管同一端口的 Funnel。';
