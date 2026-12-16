@@ -19,6 +19,14 @@ Gemini Web 运行在云端，它需要能通过 **HTTPS** 访问你本机的桥�
 - 443 端口上若还有别的条目（文件/文本、指向其他端口的代理、TCP 转发、另一个前台会话），自动模式不会启动，按钮会提示，请先用 `tailscale funnel status` 查看并自行处理；
 - 也可以继续手动运行 `node scripts/tunnel.mjs --foreground`，两者互不影响（但不要同时占用同一 Funnel）。
 
+## 实测验证（2026-12-16，Windows）
+
+- Chrome 完全关闭（Chrome 进程数为 0）后，自动隧道在心跳宽限期内停止：状态从 `active:true / running:true / managed:"foreground"` 变为 `enabled:true / active:false / running:false / managed:""`。
+- 停止后 `tailscale funnel status --json` 返回 `{}`，公网地址的 `/health` 无法访问。
+- 停止过程没有执行 `tailscale funnel reset`；正常停止后引擎状态中的 `error` 为空（1.0.16 起修复了此前残留的 `tailscale 已退出（1）` 显示）。
+
+Field verification (Windows, 2026-12-16): after Chrome fully exited (0 processes), the auto tunnel stopped within the heartbeat grace window; `tailscale funnel status --json` was empty and the public `/health` was unreachable. No `tailscale funnel reset` was run, and the engine state's `error` stays empty on an intentional stop since 1.0.16.
+
 ## 一键脚本
 
 > 先运行 `node setup.mjs` 生成 `.env`；`scripts/tunnel.mjs` 需要读取并更新这个文件，未初始化时请先完成 setup。
