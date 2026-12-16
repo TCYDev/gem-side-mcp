@@ -4,6 +4,15 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.19] - 2026-12-16
+
+### Fixed
+- `GSC.saveCurrentPage(payload)` now preserves a custom JSON payload under `payload` in `<name>.saved.json`; full off-screen selections survive category filtering and redraws. DOM/state collection remains the no-argument fallback under `state`.
+- DOM fallback checkbox identifiers now use id → name → non-`"on"` value → data-* → associated/parent label text, instead of saving `{"id":"","label":"on"}`.
+
+### Changed
+- The preview save guide now recommends passing a complete JS payload (including items outside the current category) and explains reading `payload` first, then `state`.
+
 ## [1.0.18] - 2026-12-16
 
 ### Added

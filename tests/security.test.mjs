@@ -384,15 +384,19 @@ try {
   check(/Content-Security-Policy/i.test(JSON.stringify(Object.fromEntries(pvRes.headers.entries()))) && /connect-src 'self'/.test(pvRes.headers.get('content-security-policy') || '') && /sandbox allow-scripts allow-same-origin/.test(pvRes.headers.get('content-security-policy') || ''), 'preview HTML has CSP + sandbox');
   check((await fetch(SIDE + '/preview/docs/a.html?ticket=' + tPv)).status === 404, 'sidecar port no longer serves preview');
   const helperRes = await fetch(PREVIEW + '/preview/__gsc_save.js');
-  check(helperRes.status === 200 && /saveCurrentPage/.test(await helperRes.text()), 'preview save helper is served');
+  const helperText = await helperRes.text();
+  check(helperRes.status === 200 && /saveCurrentPage/.test(helperText), 'preview save helper is served');
+  check(helperText.includes('directPayloadSet') && helperText.includes('body.payload = payload'), 'save helper accepts a custom payload');
+  check(helperText.includes("getAttribute('name')") && helperText.includes('dataValueOf(el)') && helperText.includes('associatedLabelText(el)'), 'checkbox fallback extracts name/value/data/label identifiers');
   const saveRes = await fetch(PREVIEW + '/preview/__gsc_save?ticket=' + tPv, {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ page: 'docs/a.html', title: 'hello', state: { selected: ['x'] }, html: '<!doctype html><h1>hello</h1>' }),
+    body: JSON.stringify({ page: 'docs/a.html', title: 'hello', state: { selected: ['x'] }, payload: { selected: ['off1', 'off2'], category: 'night' }, html: '<!doctype html><h1>hello</h1>' }),
   });
   const saveJson = await saveRes.json().catch(() => ({}));
   check(saveRes.status === 200 && saveJson.ok && saveJson.path === 'docs/a.saved.json', 'preview page content saves sibling json', saveRes.status + ':' + JSON.stringify(saveJson));
   const savedJson = JSON.parse(fs.readFileSync(path.join(ws, 'docs', 'a.saved.json'), 'utf8'));
   check(savedJson.page === 'docs/a.html' && savedJson.state && savedJson.state.selected?.[0] === 'x' && savedJson.htmlFile === 'docs/a.saved.html', 'saved page state records selection and html file');
+  check(savedJson.payload && savedJson.payload.selected?.length === 2 && savedJson.payload.category === 'night', 'saved page payload preserves custom JSON');
   check(/<h1>hello<\/h1>/.test(fs.readFileSync(path.join(ws, 'docs', 'a.saved.html'), 'utf8')), 'saved page content writes a DOM snapshot');
   const saveOutside = await fetch(PREVIEW + '/preview/__gsc_save?ticket=' + tPv, {
     method: 'POST', headers: { 'content-type': 'application/json' },

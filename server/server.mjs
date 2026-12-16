@@ -91,8 +91,66 @@ const PREVIEW_SAVE_HELPER = `(function () {
     }
   }
   if (window.GSC && typeof window.GSC.saveCurrentPage === 'function') return;
-  function labelOf(el) {
-    return String(el.getAttribute('data-label') || el.getAttribute('aria-label') || el.innerText || el.value || '').trim().slice(0, 300);
+  function trimText(v) { return String(v == null ? '' : v).trim(); }
+  function associatedLabelText(el) {
+    var direct = trimText(el.getAttribute('data-label') || el.getAttribute('aria-label'));
+    if (direct) return direct.slice(0, 300);
+    var labelledby = trimText(el.getAttribute('aria-labelledby'));
+    if (labelledby) {
+      var parts = labelledby.split(' ');
+      var texts = [];
+      for (var i = 0; i < parts.length; i++) {
+        if (!parts[i]) continue;
+        var node = document.getElementById(parts[i]);
+        if (node) { var t = trimText(node.innerText || node.textContent); if (t) texts.push(t); }
+      }
+      if (texts.length) return texts.join(' ').slice(0, 300);
+    }
+    if (el.labels && el.labels.length) {
+      for (var j = 0; j < el.labels.length; j++) {
+        var lt = trimText(el.labels[j].innerText || el.labels[j].textContent);
+        if (lt) return lt.slice(0, 300);
+      }
+    }
+    if (el.closest) {
+      var wrap = el.closest('label');
+      if (wrap && wrap !== el) {
+        var wt = trimText(wrap.innerText || wrap.textContent);
+        if (wt) return wt.slice(0, 300);
+      }
+    }
+    var own = trimText(el.innerText || el.textContent);
+    if (own) return own.slice(0, 300);
+    var v = el.getAttribute('value');
+    if (v !== null && trimText(v) !== '' && trimText(v) !== 'on') return trimText(v).slice(0, 300);
+    return '';
+  }
+  function dataValueOf(el) {
+    var known = ['data-gsc-id', 'data-id', 'data-item-id', 'data-key', 'data-value', 'data-slug', 'data-name', 'data-path', 'data-index', 'data-row', 'data-ref'];
+    for (var i = 0; i < known.length; i++) {
+      var v = el.getAttribute(known[i]);
+      if (v !== null && trimText(v) !== '') return trimText(v);
+    }
+    var ds = el.dataset || {};
+    for (var k in ds) {
+      if (!Object.prototype.hasOwnProperty.call(ds, k)) continue;
+      var dv = trimText(ds[k]);
+      if (dv) return dv;
+    }
+    return '';
+  }
+  function identifierOf(el) {
+    var id = trimText(el.id);
+    if (id) return id.slice(0, 300);
+    var name = trimText(el.getAttribute('name'));
+    if (name) return name.slice(0, 300);
+    var val = el.getAttribute('value');
+    if (val !== null && trimText(val) !== '' && trimText(val) !== 'on') return trimText(val).slice(0, 300);
+    var data = dataValueOf(el);
+    if (data) return data.slice(0, 300);
+    var label = associatedLabelText(el);
+    if (label) return label.slice(0, 300);
+    return '';
   }
   function collectDefaultState() {
     var seen = new Set();
@@ -102,10 +160,7 @@ const PREVIEW_SAVE_HELPER = `(function () {
       var el = nodes[i];
       if (seen.has(el)) continue;
       seen.add(el);
-      selected.push({
-        id: el.getAttribute('data-gsc-id') || el.getAttribute('data-id') || el.id || el.getAttribute('value') || '',
-        label: labelOf(el),
-      });
+      selected.push({ id: identifierOf(el), label: associatedLabelText(el) });
     }
     var controls = [];
     var fields = document.querySelectorAll('input, textarea, select');
@@ -133,23 +188,40 @@ const PREVIEW_SAVE_HELPER = `(function () {
       el.__gscTimer = setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 4000);
     } catch (e) {}
   }
-  async function saveCurrentPage(opts) {
-    opts = opts || {};
+  async function saveCurrentPage(input) {
+    var opts = {};
+    var directPayloadSet = false;
+    var directPayload;
+    if (input && typeof input === 'object' && !Array.isArray(input)) {
+      var keys = Object.keys(input);
+      var reserved = ['state', 'payload', 'includeHtml', 'includeText', 'onSaved'];
+      var looksLikeOptions = false;
+      for (var i = 0; i < keys.length; i++) {
+        if (reserved.indexOf(keys[i]) !== -1) { looksLikeOptions = true; break; }
+      }
+      if (looksLikeOptions) opts = input; else { directPayload = input; directPayloadSet = true; }
+    } else if (input !== undefined && input !== null) {
+      directPayload = input;
+      directPayloadSet = true;
+    }
+    var payloadSet = directPayloadSet || (Object.prototype.hasOwnProperty.call(opts, 'payload') && opts.payload !== undefined);
+    var payload = directPayloadSet ? directPayload : opts.payload;
     var state = opts.state;
     if (state === undefined && typeof window.gscGetPageState === 'function') {
       try { state = await window.gscGetPageState(); } catch (e) { state = { error: String(e) }; }
     }
-    if (state === undefined) state = collectDefaultState();
+    if (!payloadSet && state === undefined) state = collectDefaultState();
     var page = window.__GSC_PAGE_PATH__ || (location.pathname.indexOf('/preview/') === 0 ? location.pathname.slice(9) : location.pathname);
     try { page = decodeURIComponent(page); } catch (e) {}
     var html = document.documentElement ? document.documentElement.outerHTML : '';
     var body = {
       page: page,
       title: (document.title || '').slice(0, 500),
-      state: state,
       html: opts.includeHtml === false ? undefined : html,
       htmlOmitted: opts.includeHtml !== false && html.length > 2000000 ? true : undefined,
     };
+    if (payloadSet) body.payload = payload;
+    if (state !== undefined) body.state = state;
     if (body.htmlOmitted) delete body.html;
     var result;
     try {
@@ -170,7 +242,7 @@ const PREVIEW_SAVE_HELPER = `(function () {
   }
   window.GSC = Object.assign({}, window.GSC || {}, { saveCurrentPage: saveCurrentPage });
 })();`;
-const SERVER_VERSION = '1.0.18';
+const SERVER_VERSION = '1.0.19';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 // Paths run_cmd children may read but never modify: the bridge code, the repo
 // it was started from, the Node runtime running it, plus MCP_PROTECT_PATHS
@@ -1715,7 +1787,7 @@ const TOOLS = [
   },
   {
     name: 'show_in_panel',
-    description: '把工作区里的文件或目录直接显示在用户浏览器的「本地工作区」侧栏：图片/PDF/视频/文本立即预览，Office 显示定位/打开按钮。每个最终成品生成后立即调用一次（主成果优先，一批最多 3 个）；回复正文里同时附上相对工作区根的完整路径。细节见 sidecar_guide。要展示大量图片/复杂内容时，优先生成带分类、筛选和「保存当前页面内容」按钮的本地交互 HTML，再用本工具展示；按钮由预览自动注入的 GSC.saveCurrentPage() 保存到同目录 <name>.saved.json（另有 .saved.html DOM 快照），用户保存后用 fs_read_batch 读取。',
+    description: '把工作区里的文件或目录直接显示在用户浏览器的「本地工作区」侧栏：图片/PDF/视频/文本立即预览，Office 显示定位/打开按钮。每个最终成品生成后立即调用一次（主成果优先，一批最多 3 个）；回复正文里同时附上相对工作区根的完整路径。细节见 sidecar_guide。要展示大量图片/复杂内容时，优先生成带分类、筛选和「保存当前页面内容」按钮的本地交互 HTML，再用本工具展示；按钮由预览自动注入的 GSC.saveCurrentPage(payload) 保存到同目录 <name>.saved.json（自定义 payload 写入 payload；无参数时状态/DOM 兜底写入 state；另有 .saved.html DOM 快照），用户保存后用 fs_read_batch 读取 payload（没有则读 state）。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1793,7 +1865,7 @@ async function handleRpc(msg) {
         protocolVersion: ['2024-11-05', '2025-03-26', '2025-06-18'].includes(params?.protocolVersion) ? params.protocolVersion : '2025-06-18',
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
-        instructions: 'GemSideMCP 本地工作区桥（Chrome 侧栏扩展直连）。优先使用原生原子工具：fs_read_batch / fs_write_batch / fs_edit_file（局部精准替换并自动记录 Checkpoint）/ fs_manage / search_files / run_cmd（支持后台托管与完成自动唤醒）/ capture_screenshot / preview_grid / push_image_to_gemini（支持图片、短视频、PDF、音频直传）/ show_in_panel（支持工作区文件与本地网站预览；多图/复杂内容优先生成带分类、筛选和「保存当前页面内容」按钮的本地交互 HTML，预览自动注入 GSC.saveCurrentPage()，保存为同目录 <name>.saved.json/.saved.html，用户保存后用 fs_read_batch 读取）。',
+        instructions: 'GemSideMCP 本地工作区桥（Chrome 侧栏扩展直连）。优先使用原生原子工具：fs_read_batch / fs_write_batch / fs_edit_file（局部精准替换并自动记录 Checkpoint）/ fs_manage / search_files / run_cmd（支持后台托管与完成自动唤醒）/ capture_screenshot / preview_grid / push_image_to_gemini（支持图片、短视频、PDF、音频直传）/ show_in_panel（支持工作区文件与本地网站预览；多图/复杂内容优先生成带分类、筛选和「保存当前页面内容」按钮的本地交互 HTML，预览自动注入 GSC.saveCurrentPage(payload)，保存为同目录 <name>.saved.json/.saved.html，用户保存后用 fs_read_batch 读取 payload（没有则读 state））。',
       },
     };
   }
@@ -2481,6 +2553,7 @@ const baseHandler = async (req, res) => {
           savedAt: new Date().toISOString(),
           title,
           state: body.state === undefined ? null : body.state,
+          payload: body.payload === undefined ? null : body.payload,
           htmlFile: keepHtml ? htmlRel : null,
         };
         if (body.htmlOmitted === true || htmlText.length > 4000000) doc.htmlOmitted = true;
