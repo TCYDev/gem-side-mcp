@@ -4,6 +4,11 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.30] - 2026-12-17
+
+### Changed
+- Replaced the GemSideMCP icon with the new blue rounded-square browser/side-panel mark. The extension now ships 16/32/48/128px icons for Chrome's toolbar/side-panel chrome and notifications, and the Side Panel header brand uses the same icon instead of the previous monochrome SVG mark. The docs favicon was updated to the same icon.
+
 ## [1.0.29] - 2026-12-17
 
 ### Fixed

@@ -113,6 +113,18 @@ try {
   check(/GEMINI_SELECTORS/.test(selMod) && contentJs.indexOf('gemini-selectors.js') >= 0 && contentJs.indexOf('gemini-selectors.js') < contentJs.indexOf('content.js'), 'selector module loaded before content.js');
   const panelHtml = fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.html'), 'utf8');
   check(panelHtml.indexOf('gemini-selectors.js') >= 0 && panelHtml.indexOf('gemini-selectors.js') < panelHtml.indexOf('enhancements_ui.js'), 'selector module loaded in side panel');
+  const iconSizes = ['16', '32', '48', '128'];
+  check(
+    iconSizes.every((n) => manifest.icons?.[n] && manifest.action?.default_icon?.[n]
+      && fs.existsSync(path.join(HERE, '..', 'extension', manifest.icons[n])))
+      && /class="brand-mark"><img src="icon48\.png"/.test(panelHtml)
+      && !/class="brand-mark"><svg/.test(panelHtml),
+    'extension icon and in-panel brand use the new multi-size icon'
+  );
+  check(
+    fs.readFileSync(path.join(HERE, '..', 'docs', 'icon.png')).equals(fs.readFileSync(path.join(HERE, '..', 'extension', 'icon128.png'))),
+    'docs favicon matches the sidebar icon'
+  );
   check(/editorMissing/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')), 'DOM health includes editor detection');
   const serverSrc = fs.readFileSync(path.join(HERE, '..', 'server', 'server.mjs'), 'utf8');
   check(serverSrc.includes("process.kill(-pid, 'SIGTERM')") && serverSrc.includes("detached: process.platform !== 'win32'"), 'POSIX process-group kill');

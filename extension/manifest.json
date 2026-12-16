@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GemSideMCP",
-  "version": "1.0.29",
+  "version": "1.0.30",
   "description": "Local workspace side panel & zero-CDP bridge for Gemini Web (gemini.google.com).",
   "permissions": [
     "sidePanel",
@@ -36,10 +36,16 @@
   "action": {
     "default_title": "Open GemSideMCP local workspace",
     "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png",
       "128": "icon128.png"
     }
   },
   "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
     "128": "icon128.png"
   },
   "optional_host_permissions": [
