@@ -3,7 +3,9 @@
   'use strict';
   let currentVersion = '';
   try { currentVersion = chrome.runtime.getManifest().version || ''; } catch (e) {}
-  if (window.__gscContentLoaded && typeof window.__gscContentCleanup === 'function' && window.__gscContentVersion === currentVersion) return;
+  const forceReload = window.__gscForceReload === true;
+  try { if (forceReload) window.__gscForceReload = false; } catch (e) {}
+  if (!forceReload && window.__gscContentLoaded && typeof window.__gscContentCleanup === 'function' && window.__gscContentVersion === currentVersion) return;
   if (typeof window.__gscContentCleanup === 'function') {
     try { window.__gscContentCleanup(); } catch (e) {}
   }

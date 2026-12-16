@@ -4,6 +4,12 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.23] - 2026-12-16
+
+### Fixed
+- Extension reloads could leave an older content script alive in an already-open Gemini tab even after 1.0.22's Shadow DOM fixes. Re-injection now first asks the old in-page script to tear down (and sets a force-reload marker), then injects the new selectors/content script and verifies the reported version with `gsc-ping`.
+- A content-script version mismatch is reported to the Side Panel instead of silently accepting the old script.
+
 ## [1.0.22] - 2026-12-16
 
 ### Fixed

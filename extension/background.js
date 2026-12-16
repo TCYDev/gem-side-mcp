@@ -83,6 +83,8 @@ function reinjectContentScripts() {
         if (!list.length) return resolve({ ok: false, error: 'no_gemini_tab' });
         let pending = list.length;
         const errors = [];
+        let expected = '';
+        try { expected = chrome.runtime.getManifest().version || ''; } catch {}
         const finish = () => {
           if (--pending !== 0) return;
           resolve({ ok: errors.length === 0, tabs: list.length, errors });
@@ -90,6 +92,18 @@ function reinjectContentScripts() {
         for (const t of list) {
           (async () => {
             try {
+              // Force the old tab script to tear down before injecting the new
+              // version. Chrome may keep the previous isolated world alive
+              // across an extension reload, and its stale guard would
+              // otherwise swallow the fresh content.js.
+              await chrome.scripting.executeScript({
+                target: { tabId: t.id },
+                func: () => {
+                  try { window.__gscForceReload = true; } catch (e) {}
+                  try { if (typeof window.__gscContentCleanup === 'function') window.__gscContentCleanup(); } catch (e) {}
+                  try { window.__gscContentLoaded = false; } catch (e) {}
+                },
+              });
               await chrome.scripting.executeScript({ target: { tabId: t.id }, files: ['gemini-selectors.js', 'content.js'] });
               const pong = await new Promise((res) => {
                 chrome.tabs.sendMessage(t.id, { type: 'gsc-ping' }, (r) => {
@@ -98,6 +112,7 @@ function reinjectContentScripts() {
                 });
               });
               if (!pong || !pong.ok) errors.push('content script did not answer gsc-ping');
+              else if (expected && pong.version && pong.version !== expected) errors.push('content script version mismatch: ' + pong.version + ' != ' + expected);
             } catch (e) {
               errors.push(String((e && e.message) || e));
             }
