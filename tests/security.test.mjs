@@ -30,6 +30,7 @@ fs.writeFileSync(path.join(ws, 'ddir', 'old.txt'), 'OLD-DIR-CONTENT');
 fs.writeFileSync(path.join(ws, 'deldir', 'x.txt'), 'DELETE-ME');
 fs.mkdirSync(outside, { recursive: true });
 fs.writeFileSync(path.join(ws, 'docs', 'a.html'), '<!doctype html><h1>hello</h1>');
+fs.writeFileSync(path.join(ws, 'docs', 'board.html'), '<!doctype html><html><head><meta name="gsc-preview-save" content="1"></head><body><h1>board</h1></body></html>');
 fs.writeFileSync(path.join(ws, 'docs', 'style.css'), 'h1{color:red}');
 fs.writeFileSync(path.join(ws, 'other', 'secret.txt'), 'OTHER-SECRET');
 fs.writeFileSync(path.join(ws, 'test.bat'), '@echo off\r\necho PWNED\r\n');
@@ -380,7 +381,10 @@ try {
   const pvRes = await fetch(PREVIEW + '/preview/docs/a.html?ticket=' + tPv);
   check(pvRes.status === 200, 'bound ticket previews');
   const pvText = await pvRes.text();
-  check(pvText.includes('data-gsc-preview-helper') && pvText.includes('/preview/__gsc_save.js'), 'preview HTML injects the page-content save helper');
+  check(!pvText.includes('data-gsc-preview-helper'), 'plain preview HTML is not injected with the save helper');
+  const pvBoard = await fetch(PREVIEW + '/preview/docs/board.html?ticket=' + tPv);
+  const pvBoardText = await pvBoard.text();
+  check(pvBoard.status === 200 && pvBoardText.includes('data-gsc-preview-helper') && pvBoardText.includes('data-gsc-page='), 'a preview declaring gsc-preview-save meta gets the save helper');
   check(/Content-Security-Policy/i.test(JSON.stringify(Object.fromEntries(pvRes.headers.entries()))) && /connect-src 'self'/.test(pvRes.headers.get('content-security-policy') || '') && /sandbox allow-scripts allow-same-origin/.test(pvRes.headers.get('content-security-policy') || ''), 'preview HTML has CSP + sandbox');
   check((await fetch(SIDE + '/preview/docs/a.html?ticket=' + tPv)).status === 404, 'sidecar port no longer serves preview');
   const helperRes = await fetch(PREVIEW + '/preview/__gsc_save.js');
@@ -388,6 +392,7 @@ try {
   check(helperRes.status === 200 && /saveCurrentPage/.test(helperText), 'preview save helper is served');
   check(helperText.includes('directPayloadSet') && helperText.includes('body.payload = payload'), 'save helper accepts a custom payload');
   check(helperText.includes("getAttribute('name')") && helperText.includes('dataValueOf(el)') && helperText.includes('associatedLabelText(el)'), 'checkbox fallback extracts name/value/data/label identifiers');
+  check(helperText.includes('[aria-checked="true"]') && !helperText.includes("[data-gsc-id], [data-id]"), 'DOM fallback only treats explicit selection markers as selected');
   const saveRes = await fetch(PREVIEW + '/preview/__gsc_save?ticket=' + tPv, {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ page: 'docs/a.html', title: 'hello', state: { selected: ['x'] }, payload: { selected: ['off1', 'off2'], category: 'night' }, html: '<!doctype html><h1>hello</h1>' }),
@@ -397,6 +402,9 @@ try {
   const savedJson = JSON.parse(fs.readFileSync(path.join(ws, 'docs', 'a.saved.json'), 'utf8'));
   check(savedJson.page === 'docs/a.html' && savedJson.state && savedJson.state.selected?.[0] === 'x' && savedJson.htmlFile === 'docs/a.saved.html', 'saved page state records selection and html file');
   check(savedJson.payload && savedJson.payload.selected?.length === 2 && savedJson.payload.category === 'night', 'saved page payload preserves custom JSON');
+  check(saveJson.notified === false && saveJson.notify_skipped === 'no_panel', 'save response reports auto-notify skipped without a panel');
+  check(saveJson.historyDir === 'docs/a.saved-history' && saveJson.historyPath && fs.existsSync(path.join(ws, saveJson.historyPath)) && saveJson.historyHtmlPath && fs.existsSync(path.join(ws, saveJson.historyHtmlPath)), 'preview save archives a history copy');
+  const firstHistoryPath = saveJson.historyPath;
   check(/<h1>hello<\/h1>/.test(fs.readFileSync(path.join(ws, 'docs', 'a.saved.html'), 'utf8')), 'saved page content writes a DOM snapshot');
   const saveOutside = await fetch(PREVIEW + '/preview/__gsc_save?ticket=' + tPv, {
     method: 'POST', headers: { 'content-type': 'application/json' },
@@ -408,7 +416,49 @@ try {
     body: JSON.stringify({ page: 'docs/a.html', state: { x: 1 } }),
   });
   check(saveUnbound.status === 403, 'preview page content save requires a bound ticket', saveUnbound.status);
+  // N7: save endpoint respects permission tier, symlink guards and checkpoints
+  const saveRes2 = await fetch(PREVIEW + '/preview/__gsc_save?ticket=' + tPv, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ page: 'docs/a.html', state: { selected: ['second'] } }),
+  });
+  check(saveRes2.status === 200, 'preview overwrite succeeds with write permission', saveRes2.status);
+  const previewCpList = await (await fetch(SIDE + '/api/checkpoints', { headers: H() })).json();
+  check((previewCpList.items || []).some((x) => x.tool === 'preview:save-page' && /^docs\/a\.saved\.(json|html)$/.test(x.path || '')), 'preview page overwrite records a checkpoint');
+  const saveRes2Json = await saveRes2.json().catch(() => ({}));
+  check(firstHistoryPath && saveRes2Json.historyPath && saveRes2Json.historyPath !== firstHistoryPath && fs.existsSync(path.join(ws, firstHistoryPath)), 'a later save keeps the previous history record');
+  const readPerm = await post('/api/permission', { mode: 'read' });
+  check(readPerm.status === 200, 'permission tightens to read for preview save test', readPerm.status);
+  const savedBeforeRead = fs.readFileSync(path.join(ws, 'docs', 'a.saved.json'), 'utf8');
+  const saveRead = await fetch(PREVIEW + '/preview/__gsc_save?ticket=' + tPv, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ page: 'docs/a.html', payload: { selected: ['read-denied'] } }),
+  });
+  check(saveRead.status === 403, 'preview save is refused in read-only mode', saveRead.status);
+  check(fs.readFileSync(path.join(ws, 'docs', 'a.saved.json'), 'utf8') === savedBeforeRead, 'read-only preview save leaves saved content untouched');
+  await setting('/api/permission', { mode: 'write' });
+  const linkTarget = path.join(ws, 'docs', 'a.saved.html');
+  const victim = path.join(ws, 'docs', 'victim.txt');
+  fs.writeFileSync(victim, 'VICTIM-UNCHANGED');
+  fs.rmSync(linkTarget, { force: true });
+  let linkMade = false;
+  try { fs.symlinkSync(victim, linkTarget, 'file'); linkMade = true; } catch {}
+  if (!linkMade) {
+    const victimDir = path.join(outside, 'gsc-victim-dir');
+    fs.mkdirSync(victimDir, { recursive: true });
+    try { fs.symlinkSync(victimDir, linkTarget, process.platform === 'win32' ? 'junction' : 'dir'); linkMade = true; } catch {}
+  }
+  if (linkMade) {
+    const saveLink = await fetch(PREVIEW + '/preview/__gsc_save?ticket=' + tPv, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ page: 'docs/a.html', state: { selected: ['symlink'] }, html: '<b>evil</b>' }),
+    });
+    check(saveLink.status === 403, 'preview save refuses a symlink target', saveLink.status);
+    check(fs.readFileSync(victim, 'utf8') === 'VICTIM-UNCHANGED', 'symlink target is not overwritten');
+    fs.rmSync(linkTarget, { force: true });
+  }
+  fs.rmSync(victim, { force: true });
   for (const f of ['a.saved.json', 'a.saved.html']) fs.rmSync(path.join(ws, 'docs', f), { force: true });
+  fs.rmSync(path.join(ws, 'docs', 'a.saved-history'), { recursive: true, force: true });
   for (const f of ['secret.saved.json', 'secret.saved.html']) fs.rmSync(path.join(ws, 'other', f), { force: true });
 
   check((await fetch(PREVIEW + '/preview/docs/style.css?ticket=' + tPv)).status === 200, 'bound ticket subresource');

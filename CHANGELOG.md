@@ -4,6 +4,18 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.20] - 2026-12-16
+
+### Security
+- **N7**: the preview page-content save endpoint now requires write permission (read-only refuses), uses `insideWorkspaceWrite`, rejects symlinked target paths/components, confines pages to the workspace/ticket directory, and records Checkpoint snapshots before overwriting latest files.
+- The save helper is injected only when the HTML declares `<meta name="gsc-preview-save" content="1">`; unmodified preview pages get no helper script and no `window.GSC`.
+
+### Changed
+- DOM fallback selection recognizes only true selected markers (`[data-selected="true"]`, `[aria-selected="true"]`, `[aria-checked="true"]`, `.selected`, checked inputs/options); `[data-id]`/`[data-gsc-id]` alone no longer count as selected.
+- Each save archives a timestamped copy under `<name>.saved-history/`; latest `.saved.json` / `.saved.html` remain the convenient entry points.
+- Successful saves can automatically notify Gemini (reusing deferred `wake_gemini`), respecting permission tier, the auto-wake setting and Side Panel connection. Pass `{ notify: false }` to opt out.
+- The helper strips its own injected `<script>` and toast from the saved DOM snapshot.
+
 ## [1.0.19] - 2026-12-16
 
 ### Fixed

@@ -155,7 +155,7 @@ const PREVIEW_SAVE_HELPER = `(function () {
   function collectDefaultState() {
     var seen = new Set();
     var selected = [];
-    var nodes = document.querySelectorAll('[data-gsc-id], [data-id], [data-selected="true"], .selected, [aria-selected="true"], input:checked, option:checked');
+    var nodes = document.querySelectorAll('[data-selected="true"], [aria-selected="true"], [aria-checked="true"], .selected, input:checked, option:checked');
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
       if (seen.has(el)) continue;
@@ -188,13 +188,16 @@ const PREVIEW_SAVE_HELPER = `(function () {
       el.__gscTimer = setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 4000);
     } catch (e) {}
   }
-  async function saveCurrentPage(input) {
+  async function saveCurrentPage(input, extraOpts) {
     var opts = {};
     var directPayloadSet = false;
     var directPayload;
-    if (input && typeof input === 'object' && !Array.isArray(input)) {
+    if (extraOpts && typeof extraOpts === 'object') {
+      opts = extraOpts;
+      if (input !== undefined && input !== null) { directPayload = input; directPayloadSet = true; }
+    } else if (input && typeof input === 'object' && !Array.isArray(input)) {
       var keys = Object.keys(input);
-      var reserved = ['state', 'payload', 'includeHtml', 'includeText', 'onSaved'];
+      var reserved = ['state', 'payload', 'includeHtml', 'includeText', 'onSaved', 'notify'];
       var looksLikeOptions = false;
       for (var i = 0; i < keys.length; i++) {
         if (reserved.indexOf(keys[i]) !== -1) { looksLikeOptions = true; break; }
@@ -213,12 +216,25 @@ const PREVIEW_SAVE_HELPER = `(function () {
     if (!payloadSet && state === undefined) state = collectDefaultState();
     var page = window.__GSC_PAGE_PATH__ || (location.pathname.indexOf('/preview/') === 0 ? location.pathname.slice(9) : location.pathname);
     try { page = decodeURIComponent(page); } catch (e) {}
-    var html = document.documentElement ? document.documentElement.outerHTML : '';
+    var html = '';
+    try {
+      var clone = document.documentElement ? document.documentElement.cloneNode(true) : null;
+      if (clone) {
+        var injected = clone.querySelectorAll('[data-gsc-preview-helper]');
+        for (var h = 0; h < injected.length; h++) { if (injected[h].parentNode) injected[h].parentNode.removeChild(injected[h]); }
+        var toastEl = clone.querySelector('#__gsc_save_toast');
+        if (toastEl && toastEl.parentNode) toastEl.parentNode.removeChild(toastEl);
+        html = clone.outerHTML;
+      }
+    } catch (e2) {
+      html = document.documentElement ? document.documentElement.outerHTML : '';
+    }
     var body = {
       page: page,
       title: (document.title || '').slice(0, 500),
       html: opts.includeHtml === false ? undefined : html,
       htmlOmitted: opts.includeHtml !== false && html.length > 2000000 ? true : undefined,
+      notify: opts.notify !== false,
     };
     if (payloadSet) body.payload = payload;
     if (state !== undefined) body.state = state;
@@ -228,21 +244,26 @@ const PREVIEW_SAVE_HELPER = `(function () {
       var res = await fetch('/preview/__gsc_save', {
         method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
       });
-      try { result = await res.json(); } catch (e2) { result = { ok: false, error: 'HTTP ' + res.status }; }
-    } catch (e3) {
-      result = { ok: false, error: String(e3) };
+      try { result = await res.json(); } catch (e3) { result = { ok: false, error: 'HTTP ' + res.status }; }
+    } catch (e4) {
+      result = { ok: false, error: String(e4) };
     }
     if (result && result.ok) {
-      showToast('已保存当前页面内容 → ' + (result.path || '') + (result.htmlPath ? '（另有 ' + result.htmlPath + '）' : ''), true);
+      var extra = '';
+      if (result.notified) extra = '，已通知 Gemini';
+      else if (result.notify_skipped === 'auto_wake_off') extra = '（自动唤醒已关闭，未通知 Gemini）';
+      else if (result.notify_skipped === 'no_panel') extra = '（侧栏未连接，未通知 Gemini）';
+      else if (result.notify_error) extra = '（未能通知 Gemini）';
+      showToast('已保存当前页面内容 → ' + (result.path || '') + extra + (result.htmlPath ? '（另有 ' + result.htmlPath + '）' : ''), true);
     } else {
       showToast('保存失败：' + ((result && result.error) || '未知错误'), false);
     }
-    if (typeof opts.onSaved === 'function') { try { opts.onSaved(result); } catch (e4) {} }
+    if (typeof opts.onSaved === 'function') { try { opts.onSaved(result); } catch (e5) {} }
     return result;
   }
   window.GSC = Object.assign({}, window.GSC || {}, { saveCurrentPage: saveCurrentPage });
 })();`;
-const SERVER_VERSION = '1.0.19';
+const SERVER_VERSION = '1.0.20';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 // Paths run_cmd children may read but never modify: the bridge code, the repo
 // it was started from, the Node runtime running it, plus MCP_PROTECT_PATHS
@@ -1787,7 +1808,7 @@ const TOOLS = [
   },
   {
     name: 'show_in_panel',
-    description: '把工作区里的文件或目录直接显示在用户浏览器的「本地工作区」侧栏：图片/PDF/视频/文本立即预览，Office 显示定位/打开按钮。每个最终成品生成后立即调用一次（主成果优先，一批最多 3 个）；回复正文里同时附上相对工作区根的完整路径。细节见 sidecar_guide。要展示大量图片/复杂内容时，优先生成带分类、筛选和「保存当前页面内容」按钮的本地交互 HTML，再用本工具展示；按钮由预览自动注入的 GSC.saveCurrentPage(payload) 保存到同目录 <name>.saved.json（自定义 payload 写入 payload；无参数时状态/DOM 兜底写入 state；另有 .saved.html DOM 快照），用户保存后用 fs_read_batch 读取 payload（没有则读 state）。',
+    description: '把工作区里的文件或目录直接显示在用户浏览器的「本地工作区」侧栏：图片/PDF/视频/文本立即预览，Office 显示定位/打开按钮。每个最终成品生成后立即调用一次（主成果优先，一批最多 3 个）；回复正文里同时附上相对工作区根的完整路径。细节见 sidecar_guide。要展示大量图片/复杂内容时，优先生成带分类、筛选和「保存当前页面内容」按钮的本地交互 HTML；必须在 <head> 加 <meta name="gsc-preview-save" content="1">，预览才会注入 GSC.saveCurrentPage(payload)。按钮保存最新 <name>.saved.json/.saved.html，并把每轮归档到 <name>.saved-history/；保存需要写权限，保存后若自动唤醒开启且侧栏已连接会自动通知 Gemini；用户保存后用 fs_read_batch 读取 payload（没有则读 state）。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1865,7 +1886,7 @@ async function handleRpc(msg) {
         protocolVersion: ['2024-11-05', '2025-03-26', '2025-06-18'].includes(params?.protocolVersion) ? params.protocolVersion : '2025-06-18',
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
-        instructions: 'GemSideMCP 本地工作区桥（Chrome 侧栏扩展直连）。优先使用原生原子工具：fs_read_batch / fs_write_batch / fs_edit_file（局部精准替换并自动记录 Checkpoint）/ fs_manage / search_files / run_cmd（支持后台托管与完成自动唤醒）/ capture_screenshot / preview_grid / push_image_to_gemini（支持图片、短视频、PDF、音频直传）/ show_in_panel（支持工作区文件与本地网站预览；多图/复杂内容优先生成带分类、筛选和「保存当前页面内容」按钮的本地交互 HTML，预览自动注入 GSC.saveCurrentPage(payload)，保存为同目录 <name>.saved.json/.saved.html，用户保存后用 fs_read_batch 读取 payload（没有则读 state））。',
+        instructions: 'GemSideMCP 本地工作区桥（Chrome 侧栏扩展直连）。优先使用原生原子工具：fs_read_batch / fs_write_batch / fs_edit_file（局部精准替换并自动记录 Checkpoint）/ fs_manage / search_files / run_cmd（支持后台托管与完成自动唤醒）/ capture_screenshot / preview_grid / push_image_to_gemini（支持图片、短视频、PDF、音频直传）/ show_in_panel（支持工作区文件与本地网站预览；多图/复杂内容优先生成带分类、筛选和「保存当前页面内容」按钮的本地交互 HTML，并在 <head> 声明 <meta name="gsc-preview-save" content="1"> 以注入 GSC.saveCurrentPage(payload)；保存为同目录 <name>.saved.json/.saved.html 并归档 <name>.saved-history/，保存需写权限，保存后若开启了自动唤醒且侧栏已连接会自动通知 Gemini；用户保存后用 fs_read_batch 读取 payload（没有则读 state））。',
       },
     };
   }
@@ -2525,6 +2546,7 @@ const baseHandler = async (req, res) => {
       if (p === '/preview/__gsc_save') {
         if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST', 'content-type': 'text/plain; charset=utf-8' }); return res.end('use POST'); }
         const sendJson = (status, obj) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
+        if (PERMISSION === 'read') return sendJson(403, { ok: false, error: '保存当前页面内容需要写权限；当前为只读，请先在侧栏提高权限档位。' });
         const rb = await readBodySafe(8 * 1024 * 1024);
         if (!rb.ok) return;
         let body;
@@ -2538,15 +2560,63 @@ const baseHandler = async (req, res) => {
         const pst = await fsp.stat(pageAbs).catch(() => null);
         if (!pst || !pst.isFile()) return sendJson(404, { ok: false, error: 'preview page not found' });
         const pageRel = path.relative(WORKSPACE, pageAbs).split(path.sep).join('/');
+        if (!pageRel || pageRel === '..' || pageRel.startsWith('../') || path.isAbsolute(pageRel)) return sendJson(403, { ok: false, error: 'page outside workspace' });
         if (previewRoot !== '' && pageRel !== previewRoot && !pageRel.startsWith(previewRoot + '/')) return sendJson(403, { ok: false, error: 'page outside preview scope' });
         const baseRel = pageRel.replace(/\.html?$/i, '');
         const stateRel = baseRel + '.saved.json';
         const htmlRel = baseRel + '.saved.html';
-        const stateAbs = insideWorkspace(stateRel);
-        const htmlAbs = insideWorkspace(htmlRel);
+        const historyDirRel = baseRel + '.saved-history';
         const title = typeof body.title === 'string' ? body.title.slice(0, 500) : '';
         const htmlText = typeof body.html === 'string' ? body.html : '';
         const keepHtml = htmlText.length > 0 && htmlText.length <= 4000000;
+        const notifyRequested = body.notify !== false;
+        let stateAbs, htmlAbs, historyDirAbs, historyStateAbs, historyHtmlAbs;
+        try {
+          stateAbs = insideWorkspaceWrite(stateRel);
+          htmlAbs = insideWorkspaceWrite(htmlRel);
+          historyDirAbs = insideWorkspaceWrite(historyDirRel);
+        } catch (e) {
+          return sendJson(403, { ok: false, error: String(e.message || e) });
+        }
+        async function assertNoSymlinkComponents(rel) {
+          const parts = String(rel).split('/').filter(Boolean);
+          let cur = WORKSPACE;
+          for (const part of parts) {
+            if (part === '..') throw new Error('路径越界');
+            cur = path.join(cur, part);
+            const st = await fsp.lstat(cur).catch((err) => { if (err && err.code === 'ENOENT') return null; throw err; });
+            if (!st) break;
+            if (st.isSymbolicLink()) throw new Error('保存目标路径包含符号链接，已拒绝写入');
+          }
+        }
+        async function assertFileTarget(abs, rel) {
+          await assertNoSymlinkComponents(rel);
+          const lst = await fsp.lstat(abs).catch((err) => { if (err && err.code === 'ENOENT') return null; throw err; });
+          if (lst && lst.isSymbolicLink()) throw new Error('保存目标是符号链接，已拒绝写入');
+          if (lst && !lst.isFile()) throw new Error('保存目标不是普通文件');
+        }
+        async function assertDirTarget(abs, rel) {
+          await assertNoSymlinkComponents(rel);
+          const lst = await fsp.lstat(abs).catch((err) => { if (err && err.code === 'ENOENT') return null; throw err; });
+          if (lst && lst.isSymbolicLink()) throw new Error('保存历史目录是符号链接，已拒绝写入');
+          if (lst && !lst.isDirectory()) throw new Error('保存历史路径不是目录');
+        }
+        const historyStamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomBytes(3).toString('hex');
+        const historyStateRel = historyDirRel + '/' + historyStamp + '.json';
+        const historyHtmlRel = historyDirRel + '/' + historyStamp + '.html';
+        try {
+          await assertFileTarget(stateAbs, stateRel);
+          if (keepHtml) await assertFileTarget(htmlAbs, htmlRel);
+          await assertDirTarget(historyDirAbs, historyDirRel);
+          historyStateAbs = insideWorkspaceWrite(historyStateRel);
+          await assertFileTarget(historyStateAbs, historyStateRel);
+          if (keepHtml) {
+            historyHtmlAbs = insideWorkspaceWrite(historyHtmlRel);
+            await assertFileTarget(historyHtmlAbs, historyHtmlRel);
+          }
+        } catch (e) {
+          return sendJson(403, { ok: false, error: String(e.message || e) });
+        }
         const doc = {
           schema: 'gsc-page-content/1',
           page: pageRel,
@@ -2557,9 +2627,67 @@ const baseHandler = async (req, res) => {
           htmlFile: keepHtml ? htmlRel : null,
         };
         if (body.htmlOmitted === true || htmlText.length > 4000000) doc.htmlOmitted = true;
-        await fsp.writeFile(stateAbs, JSON.stringify(doc, null, 2) + '\n', 'utf8');
-        if (keepHtml) await fsp.writeFile(htmlAbs, htmlText, 'utf8');
-        return sendJson(200, { ok: true, path: stateRel, htmlPath: keepHtml ? htmlRel : null, htmlOmitted: doc.htmlOmitted === true });
+        const historyDoc = Object.assign({}, doc, { htmlFile: keepHtml ? historyHtmlRel : null });
+        try {
+          await fsp.mkdir(historyDirAbs, { recursive: true });
+          await fsp.writeFile(historyStateAbs, JSON.stringify(historyDoc, null, 2) + '\n', 'utf8');
+          if (keepHtml) await fsp.writeFile(historyHtmlAbs, htmlText, 'utf8');
+        } catch (e) {
+          return sendJson(500, { ok: false, error: '保存历史失败：' + String(e.message || e) });
+        }
+        const cps = [];
+        try {
+          const stateCp = await checkpoints.snapshotBefore(stateAbs, stateRel, 'preview:save-page').catch(() => null);
+          cps.push(stateCp);
+          await fsp.writeFile(stateAbs, JSON.stringify(doc, null, 2) + '\n', 'utf8');
+          await checkpoints.commitAfter(stateCp).catch(() => null);
+          if (keepHtml) {
+            const htmlCp = await checkpoints.snapshotBefore(htmlAbs, htmlRel, 'preview:save-page').catch(() => null);
+            cps.push(htmlCp);
+            await fsp.writeFile(htmlAbs, htmlText, 'utf8');
+            await checkpoints.commitAfter(htmlCp).catch(() => null);
+          }
+        } catch (e) {
+          return sendJson(500, { ok: false, error: '保存失败：' + String(e.message || e) });
+        }
+        let notified = false;
+        let notifyQueued = false;
+        let notifySkipped = '';
+        let notifyError = '';
+        if (!notifyRequested) {
+          notifySkipped = 'disabled';
+        } else if (!AUTO_WAKE) {
+          notifySkipped = 'auto_wake_off';
+        } else if (panelSubs.size <= 0) {
+          notifySkipped = 'no_panel';
+        } else {
+          const wakeText = '【预览页已保存】用户点击了「保存当前页面内容」：' + pageRel + '。最新状态：' + stateRel + (keepHtml ? '，页面快照：' + htmlRel : '') + '。该页的历史归档目录：' + historyDirRel + '/。请读取最新保存结果并继续。';
+          try {
+            const wr = await callSidepanelRpc('send-text', { text: wakeText, defer: true }, 3000);
+            if (wr && wr.ok) {
+              notified = true;
+              notifyQueued = !!wr.queued;
+            } else {
+              notifyError = (wr && wr.error) || '侧栏未响应';
+            }
+          } catch (e) {
+            notifyError = String(e.message || e);
+          }
+        }
+        return sendJson(200, {
+          ok: true,
+          path: stateRel,
+          htmlPath: keepHtml ? htmlRel : null,
+          historyDir: historyDirRel,
+          historyPath: historyStateRel,
+          historyHtmlPath: keepHtml ? historyHtmlRel : null,
+          htmlOmitted: doc.htmlOmitted === true,
+          checkpoints: cps.filter(Boolean).map((t) => t.id),
+          notified,
+          notify_queued: notifyQueued,
+          notify_skipped: notifySkipped || undefined,
+          notify_error: notifyError || undefined,
+        });
       }
       let rel = decodeURIComponent(p.slice('/preview/'.length));
       if (!rel || rel.endsWith('/')) rel += 'index.html';
@@ -2593,7 +2721,8 @@ const baseHandler = async (req, res) => {
       }
       if (cleanExt === 'html' || cleanExt === 'htm') {
         let htmlText = await fsp.readFile(abs, 'utf8');
-        if (!htmlText.includes('data-gsc-preview-helper')) {
+        const helperWanted = /<meta\b[^>]*\bname\s*=\s*["']gsc-preview-save["'][^>]*>/i.test(htmlText);
+        if (helperWanted && !htmlText.includes('data-gsc-preview-helper')) {
           const helperTag = `<script src="/preview/__gsc_save.js" data-gsc-preview-helper="1" data-gsc-page="${encodeURIComponent(servedRel)}"></script>`;
           const lower = htmlText.toLowerCase();
           const at = lower.lastIndexOf('</body>');

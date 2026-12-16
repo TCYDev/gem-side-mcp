@@ -50,7 +50,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 - **Reverse Feed to Chat**: Send local images, video frames, **full MP4/WebM videos** (3MB chunked MAIN-world injection, up to 100MB), PDFs, and audio straight into Gemini's composer.
 - **Harvest, Screenshot & Contact Sheets**: Save Gemini-generated images back to disk with zero tokens (`harvest_gemini_images`), capture full desktop (Windows PowerShell) or active tab screenshots (`capture_screenshot`; tab capture needs the side panel open, a one-time **Allow tab screenshots** permission grant (revocable in the same settings card), and the active tab in the Side Panel's window must be Gemini; otherwise the capture is refused), and stitch multi-image or multi-page PDF grids (`preview_grid`).
 - **Inline Local Web Preview**: Preview local `.html` files (with Source/Page toggle) or `localhost` dev servers right inside the Side Panel.
-- **Interactive HTML Boards**: For many images or complex review, generate a local HTML page with categories, filtering and selection. Local previews automatically inject `GSC.saveCurrentPage()`; a button labelled **保存当前页面内容** saves a custom `payload` (or DOM-fallback `state`) to `<name>.saved.json` and the current DOM snapshot to `<name>.saved.html` beside the page (works in the Side Panel and in a new tab). Gemini then reads the JSON with `fs_read_batch`.
+- **Interactive HTML Boards**: For many images or complex review, generate a local HTML page with categories, filtering and selection. Pages opt in with `<meta name="gsc-preview-save" content="1">`; only then does local preview inject `GSC.saveCurrentPage()` (unmodified pages stay untouched). A button labelled **保存当前页面内容** saves a custom `payload` (or DOM-fallback `state`) to `<name>.saved.json`, the current DOM to `<name>.saved.html`, and archives each round under `<name>.saved-history/`. Saves require write permission and are refused for symlinked targets; after a save, when auto-wake is on and the Side Panel is connected, the bridge notifies Gemini to read the result. Gemini reads the JSON with `fs_read_batch`.
 
 ### 4. Warm Desktop Side Panel & 3x3 Chat Control Deck
 - **Pro Desktop UI**: Unified 1.5px monochrome SVG icons, **Light / Dark theme toggle**, and full **English / Chinese** live language switching.
@@ -218,7 +218,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 3. **零 9222 多模态双向传输与本地网页预览**
    - 侧栏一键向对话发送本地原图、视频当前帧、**整段视频**（3MB 分片直传，最高 100MB）、PDF 与音频；
    - 支持零额度保存 Gemini 生成图（`harvest_gemini_images`）、桌面全屏（Windows）/ 标签页截图（`capture_screenshot`，标签页截图需侧栏打开、当前窗口活动标签为 Gemini 且已授权，权限可在设置里撤销）、多图与大 PDF 按页拼图（`preview_grid`）；
-   - 支持**交互式本地 HTML 看板**：多图分类/筛选/挑选页面可直接在侧栏或新标签页交互；页面放「保存当前页面内容」按钮并调用自动注入的 `GSC.saveCurrentPage()`，自定义 `payload`（无参数时以 DOM 采集的 `state` 兜底）和当前 DOM 会保存为 HTML 同目录的 `<name>.saved.json` / `<name>.saved.html`，Gemini 随后用 `fs_read_batch` 读取；
+   - 支持**交互式本地 HTML 看板**：页面主动声明 `<meta name="gsc-preview-save" content="1">` 后才注入 `GSC.saveCurrentPage()`；放「保存当前页面内容」按钮，自定义 `payload`（无参数时以 DOM 采集的 `state` 兜底）、当前 DOM 会保存为 HTML 同目录的 `<name>.saved.json` / `<name>.saved.html`，每轮另归档到 `<name>.saved-history/`；保存需要写权限，保存后若自动唤醒开启且侧栏已连接会自动通知 Gemini，随后用 `fs_read_batch` 读取；
    - 内置 **本地网站预览**，支持工作区 `.html`（网页/源码一键切换）及 `localhost` 开发服务器内联预览。
 4. **温润桌面风侧栏 & 3×3 对话控制台**
    - 统一 1.5px 单色线性 SVG 图标，支持 **浅色 / 深色主题** 与 **全量中 / 英双语** 实时切换；
