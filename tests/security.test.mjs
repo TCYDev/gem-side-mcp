@@ -136,6 +136,7 @@ try {
   const panelJs2 = fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.js'), 'utf8');
   check(panelJs2.includes('function openCfg') && panelJs2.includes('cfgToggle.onclick'), 'settings gear handler present');
   check(panelJs2.includes('publicHealth') && panelJs2.includes('public endpoint is unreachable'), 'Side Panel warns when the tunnel process is up but public access is unavailable');
+  check(/id="mcpStatus"[\s\S]{0,300}id="tunnelStatus"/.test(panelHtml) && panelJs2.includes('function renderTunnelStatus') && panelJs2.includes('● 隧道 在线'), 'tunnel status indicator mirrors the MCP indicator and sits beside it');
   check(/data-cmd-mode="auto"/.test(panelHtml) && !/id="gateToggle"/.test(panelHtml), 'command policy replaces high-risk toggle');
   check(fs.readFileSync(path.join(HERE, '..', 'server', 'tunnel_manager.mjs'), 'utf8').includes('adopted'), 'tunnel manager can adopt same-port Funnel');
   const bgSrc = fs.readFileSync(path.join(HERE, '..', 'extension', 'background.js'), 'utf8');

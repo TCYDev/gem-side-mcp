@@ -469,7 +469,9 @@ loadAutoWake();
 // 隧道开关（顶栏）：随浏览器会话启停 Tailscale Funnel
 const tunnelBtn = document.getElementById('tunnelBtn');
 let tunnelState = { enabled: false, active: false, running: false, managed: '', error: '', publicHealth: { state: 'disabled', error: '' } };
+let tunnelKnown = false;
 function renderTunnel() {
+  renderTunnelStatus();
   if (!tunnelBtn) return;
   const en = !!tunnelState.enabled;
   const run = !!tunnelState.running;
@@ -492,6 +494,45 @@ function renderTunnel() {
   else title = L('Tailscale 隧道已启用但未运行', 'Tailscale tunnel enabled but not running') + (tunnelState.error ? '：' + tunnelState.error : '');
   tunnelBtn.title = title;
 }
+function renderTunnelStatus() {
+  const el = document.getElementById('tunnelStatus');
+  if (!el) return;
+  const en = !!tunnelState.enabled;
+  const run = !!tunnelState.running;
+  const pub = tunnelState.publicHealth || {};
+  const online = tunnelKnown && en && run && pub.state === 'ok';
+  const offline = tunnelKnown && en && (!run || pub.state === 'unreachable');
+  const pending = !tunnelKnown || (en && run && pub.state === 'pending');
+  el.classList.toggle('on', online);
+  el.classList.toggle('off', offline);
+  el.classList.toggle('pending', pending);
+  let text;
+  let title;
+  if (!tunnelKnown) {
+    text = L('● 隧道 检测中', '● Tunnel Checking');
+    title = L('正在检测隧道状态…', 'Checking the tunnel status…');
+  } else if (!en) {
+    text = L('● 隧道 关闭', '● Tunnel Off');
+    title = L('Tailscale 自动隧道未启用', 'Auto Tailscale tunnel is off');
+  } else if (online) {
+    text = L('● 隧道 在线', '● Tunnel Online');
+    title = L('Tailscale 隧道公网可达', 'Tailscale tunnel is publicly reachable');
+  } else if (offline) {
+    text = L('● 隧道 离线', '● Tunnel Offline');
+    const reason = !run
+      ? (tunnelState.error || L('隧道进程未运行', 'tunnel process is not running'))
+      : (pub.error || L('公网不可达', 'public endpoint is unreachable'));
+    title = L('Tailscale 隧道不可用', 'Tailscale tunnel is unavailable') + '：' + reason;
+  } else if (run && pub.state !== 'pending') {
+    text = L('● 隧道 运行中', '● Tunnel Running');
+    title = L('Tailscale 隧道进程运行中（未验证公网可达性）', 'Tailscale tunnel process is running (public reachability is not verified)');
+  } else {
+    text = L('● 隧道 检测中', '● Tunnel Checking');
+    title = L('正在检测 Tailscale 隧道的公网可达性', 'Checking public reachability of the Tailscale tunnel');
+  }
+  el.textContent = text;
+  el.title = title;
+}
 async function loadTunnelState() {
   if (!TOKEN) return;
   try {
@@ -499,6 +540,7 @@ async function loadTunnelState() {
     if (!r.ok) return;
     const jj = await r.json();
     tunnelState = { ...tunnelState, ...(jj || {}) };
+    tunnelKnown = true;
     renderTunnel();
   } catch {}
 }
@@ -607,6 +649,13 @@ async function connectPanelEvents() {
     });
     evtSource.addEventListener('auto-wake', (e) => {
       try { window.__gscSyncAutoWake?.(!!JSON.parse(e.data).enabled); } catch (err) {}
+    });
+    evtSource.addEventListener('tunnel', (e) => {
+      try {
+        tunnelState = { ...tunnelState, ...(JSON.parse(e.data) || {}) };
+        tunnelKnown = true;
+        renderTunnel();
+      } catch (err) {}
     });
     evtSource.addEventListener('command-policy', () => {
       try { window.__gscReloadCommandPolicy?.(); } catch (err) {}

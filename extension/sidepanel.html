@@ -448,6 +448,7 @@
     .mcp-dot { font-size:11px; font-weight:600; padding:1px 7px; border-radius:999px; border:1px solid var(--border); background:var(--bg-soft); color:var(--muted); }
     .mcp-dot.on { color:var(--ok); border-color:rgba(24,128,56,.35); background:rgba(24,128,56,.10); }
     .mcp-dot.off { color:var(--err); border-color:rgba(217,48,37,.35); background:rgba(217,48,37,.10); }
+    .mcp-dot.pending { color:#b45309; border-color:rgba(217,119,6,.35); background:rgba(217,119,6,.10); }
     .row-send { opacity:0; border:0; background:transparent; cursor:pointer; font-size:12px; padding:0 3px; color:var(--accent); transition:opacity .12s; }
     .row:hover .row-send { opacity:1; }
     .file-filter { width:100%; box-sizing:border-box; margin:4px 0 6px; padding:4px 8px; border-radius:8px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:12px; }
@@ -610,6 +611,7 @@
     </span>
     <span class="hdr-acts">
       <span id="mcpStatus" class="mcp-dot off" title="正在检测 MCP 本地桥状态…">● MCP</span>
+      <span id="tunnelStatus" class="mcp-dot pending" title="正在检测隧道状态…">● 隧道 检测中</span>
       <button id="cfgToggle" class="hdr-btn" title="连接配置 / Settings"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
       <button id="langToggle" class="hdr-btn" title="切换界面语言 (中 / EN)">EN</button>
       <button id="themeToggle" class="hdr-btn" title="切换浅色 / 深色主题"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg></button>
