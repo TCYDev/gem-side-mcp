@@ -117,9 +117,8 @@ try {
   check(
     iconSizes.every((n) => manifest.icons?.[n] && manifest.action?.default_icon?.[n]
       && fs.existsSync(path.join(HERE, '..', 'extension', manifest.icons[n])))
-      && /class="brand-mark"><img src="icon48\.png"/.test(panelHtml)
-      && !/class="brand-mark"><svg/.test(panelHtml),
-    'extension icon and in-panel brand use the new multi-size icon'
+      && !/class="brand(-mark)?"/.test(panelHtml),
+    'extension uses the multi-size icon; the panel does not repeat the brand under Chrome\'s side panel title'
   );
   check(
     fs.readFileSync(path.join(HERE, '..', 'docs', 'icon.png')).equals(fs.readFileSync(path.join(HERE, '..', 'extension', 'icon128.png'))),
@@ -141,6 +140,38 @@ try {
   check(panelJs2.includes('publicHealth') && panelJs2.includes('public endpoint is unreachable'), 'Side Panel warns when the tunnel process is up but public access is unavailable');
   check(/id="mcpStatus"[\s\S]{0,300}id="tunnelStatus"/.test(panelHtml) && panelJs2.includes('function renderTunnelStatus') && panelJs2.includes('● 隧道 在线'), 'tunnel status indicator mirrors the MCP indicator and sits beside it');
   check(/data-cmd-mode="auto"/.test(panelHtml) && !/id="gateToggle"/.test(panelHtml), 'command policy replaces high-risk toggle');
+  {
+    const i18nKeys = [...new Set([...panelHtml.matchAll(/data-i18n(?:-label)?="([a-z_]+)"/g)].map((m) => m[1]))];
+    const missing = i18nKeys.filter((k) => (panelJs2.match(new RegExp('\\b' + k + ": '", 'g')) || []).length < 2);
+    check(i18nKeys.length > 40 && missing.length === 0, 'every translated Side Panel label has zh and en text', missing.join(','));
+  }
+  check(/id="msg" class="hide" role="status"/.test(panelHtml) && panelJs2.includes('MSG_LIFETIME') && /warn: 0, err: 0/.test(panelJs2), 'status messages are a toast; warnings and errors stay until closed');
+  check(panelJs2.includes("bindStatusShortcut('tunnelStatus', 'tunnel')") && panelJs2.includes("bindStatusShortcut('mcpStatus', 'bridge')"), 'status lights open their settings tab');
+  check(/data-cfg-tab="display"/.test(panelHtml) && /data-set-lang="en"/.test(panelHtml) && /data-set-theme="dark"/.test(panelHtml) && !/id="langToggle"|id="themeToggle"/.test(panelHtml), 'language and theme live in Settings > Display');
+  check(!panelJs2.includes('${data.items.length} 项`)') && panelJs2.includes("classList.add('is-empty')"), 'no item-count toast; an empty bottom tab shrinks to one line');
+  check(/class="pol pm-policy"[\s\S]{0,200}data-i18n="pm_prefix"/.test(panelHtml) && /class="pol cmd-policy"[\s\S]{0,200}data-i18n="cmd_mode_prefix"/.test(panelHtml), 'access and command switches both carry a prefix label');
+  {
+    const opts = [...panelHtml.matchAll(/<button class="(?:pm|cmd-pm) [^"]*"[^>]*>([\s\S]*?)<\/button>/g)];
+    check(opts.length === 6 && opts.every((m) => /<svg class="ico"/.test(m[1]) && /<span data-i18n=/.test(m[1])), 'every access/command option has an icon and keeps its translated label in an inner span');
+  }
+  check(/data-cmd-mode="every"[\s\S]*data-cmd-mode="auto"[\s\S]*data-cmd-mode="full"/.test(panelHtml)
+    && /class="pm lv-safe" data-mode="read"/.test(panelHtml) && /class="pm lv-risk" data-mode="full"/.test(panelHtml)
+    && /class="cmd-pm lv-safe" data-cmd-mode="every"/.test(panelHtml) && /class="cmd-pm lv-risk" data-cmd-mode="full"/.test(panelHtml)
+    && panelHtml.includes('.lv-risk { --lv: var(--warn); }'), 'switches run from safest to most permissive and color the selected level');
+  {
+    const ctrlHtml = (panelHtml.match(/<div id="ctrl"[\s\S]*?<div id="mcpAlert">/) || [''])[0];
+    const groups = ctrlHtml.split('<div class="qa"').slice(1);
+    check(/data-i18n="quick_label"/.test(ctrlHtml) && groups.length === 3
+      && groups.every((g) => /class="qa-main"/.test(g) && /class="qa-more"[^>]*aria-haspopup="menu"/.test(g) && /class="qa-menu" role="menu" hidden/.test(g)),
+      'quick commands: a prefix label and three split buttons, each with a dropdown menu');
+    const ids = ['btnPackNew', 'handoffBtn', 'btnNewBlank', 'btnCopyReply', 'btnCopyCode', 'btnSaveImg', 'btnInsertAt', 'btnRetryAt'];
+    check(ids.every((id) => ctrlHtml.includes(`id="${id}"`)) && !/class="ctrl-btn|class="ctrl-grp/.test(panelHtml),
+      'every quick command keeps its id (handlers bind by id); the old 3×3 button grid is gone');
+    check(panelJs2.includes('id="btnOpenDir" class="open-dir"') && panelJs2.includes("closest('.open-dir')) { openLocal(cwd || '.')"),
+      'open-folder sits in the file list header');
+    check(panelJs2.includes("e.key === 'Escape' && openGroup") && panelJs2.includes('new ResizeObserver(fitQuick)'),
+      'quick menus close on Escape/outside click; labels are fitted by measuring, not truncated');
+  }
   const tunSrc = fs.readFileSync(path.join(HERE, '..', 'server', 'tunnel_manager.mjs'), 'utf8');
   check(tunSrc.includes('adopted'), 'tunnel manager can adopt same-port Funnel');
   check(tunSrc.includes("'/mcp'") && tunSrc.includes('oauth-protected-resource') && tunSrc.includes('www-authenticate'), 'public health check verifies the MCP OAuth challenge');

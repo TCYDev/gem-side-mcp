@@ -13,23 +13,17 @@
 
   // 顶部醒目进度条 + 上传互斥锁（防重复点击打架）
   const topMsgEl = document.getElementById('msg');
-  let toastHideTimer = null;
   let uploadInFlight = null;
 
-  function showTopToast(text, kind = 'info', autoHideMs = 2600) {
-    clearTimeout(toastHideTimer);
+  // autoHideMs: 0 keeps the toast until it is closed or replaced.
+  function showTopToast(text, kind = 'info', autoHideMs) {
     if (typeof msg === 'function') {
-      msg(String(text || ''));
+      msg(String(text || ''), kind || 'info', autoHideMs);
     } else if (topMsgEl) {
-      topMsgEl.textContent = String(text || '');
+      const span = topMsgEl.querySelector('.msg-txt') || topMsgEl;
+      span.textContent = String(text || '');
       topMsgEl.title = String(text || '');
-    }
-    if (topMsgEl && kind) {
-      topMsgEl.classList.remove('is-busy', 'is-ok', 'is-warn', 'is-err');
-      if (kind === 'busy') topMsgEl.classList.add('is-busy');
-      else if (kind === 'ok') topMsgEl.classList.add('is-ok');
-      else if (kind === 'warn') topMsgEl.classList.add('is-warn');
-      else if (kind === 'err') topMsgEl.classList.add('is-err');
+      topMsgEl.classList.remove('hide');
     }
   }
 
@@ -1407,6 +1401,7 @@
     mcpStatusEl.title = online
       ? ((isEn ? 'Local MCP bridge connected: ' : 'MCP 本地桥已连接：') + API)
       : (isEn ? 'Local MCP bridge offline — make sure the local bridge is running' : 'MCP 本地桥离线，请确认本地桥已启动');
+    mcpStatusEl.title += isEn ? ' (click for connection settings)' : '（点击打开连接设置）';
   }
   function refreshMcpStatusLang() {
     if (lastMcpOnline !== null) setMcpStatus(lastMcpOnline);

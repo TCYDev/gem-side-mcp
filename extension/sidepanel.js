@@ -29,24 +29,49 @@ let lastQuota = null;
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const L = (zh, en) => (window.__gscLang === 'en' ? en : zh);
-let lastRawMsg = '就绪';
+let lastRawMsg = '';
+let msgKind = 'info';
+let msgTimer = null;
 
-const msg = (t) => {
+// 状态提示浮在底部：普通/成功几秒后淡出，处理中最多停 15 秒，警告和错误留到手动关闭或被下一条替换。
+const MSG_LIFETIME = { info: 3500, ok: 3500, busy: 15000, warn: 0, err: 0 };
+function hideMsg() {
+  clearTimeout(msgTimer);
+  if (msgEl) msgEl.classList.add('hide');
+}
+function armMsgTimer(ms) {
+  clearTimeout(msgTimer);
+  if (ms > 0) msgTimer = setTimeout(hideMsg, ms);
+}
+const msg = (t, kind, lifetimeMs) => {
   if (!msgEl) return;
   lastRawMsg = String(t ?? '');
   const text = window.__gscLang === 'en' ? translateMsgToEn(lastRawMsg) : lastRawMsg;
   let span = msgEl.querySelector('.msg-txt');
-  if (!span) { span = document.createElement('span'); span.className = 'msg-txt'; msgEl.textContent = ''; msgEl.appendChild(span); }
+  if (!span) { span = document.createElement('span'); span.className = 'msg-txt'; msgEl.prepend(span); }
   span.textContent = text;
   msgEl.title = text;
-  msgEl.classList.remove('is-busy', 'is-ok', 'is-warn', 'is-err', 'pop');
-  if (/正在|上传|处理中|加载中|扫描|提取|%|loading|uploading|packing|extracting|switching|scanning/i.test(text)) msgEl.classList.add('is-busy');
-  else if (/失败|错误|出错|拒绝|不可用|未找到|fail|error|denied|not found/i.test(text)) msgEl.classList.add('is-err');
-  else if (/⚠|等待|注意|请先|已有|approval|warn/i.test(text)) msgEl.classList.add('is-warn');
-  else if (/已|完成|成功|就绪|ready|copied|saved|done|opened|items|inserted|revealed|switched|approved|sent|back/i.test(text)) msgEl.classList.add('is-ok');
-  void msgEl.offsetWidth;
-  msgEl.classList.add('pop');
+  let k = ['busy', 'ok', 'warn', 'err', 'info'].includes(kind) ? kind : '';
+  if (!k) {
+    if (/正在|上传|处理中|加载中|扫描|提取|%|loading|uploading|packing|extracting|switching|scanning/i.test(text)) k = 'busy';
+    else if (/失败|错误|出错|拒绝|不可用|未找到|fail|error|denied|not found/i.test(text)) k = 'err';
+    else if (/⚠|等待|注意|请先|已有|approval|warn/i.test(text)) k = 'warn';
+    else if (/已|完成|成功|就绪|ready|copied|saved|done|opened|items|inserted|revealed|switched|approved|sent|back/i.test(text)) k = 'ok';
+    else k = 'info';
+  }
+  msgKind = k;
+  msgEl.classList.remove('is-busy', 'is-ok', 'is-warn', 'is-err', 'is-info', 'hide');
+  msgEl.classList.add('is-' + k);
+  if (!text.trim() || /^(就绪|Ready)$/.test(text.trim())) { hideMsg(); return; }
+  armMsgTimer(typeof lifetimeMs === 'number' ? lifetimeMs : MSG_LIFETIME[k]);
 };
+if (msgEl) {
+  msgEl.querySelector('.toast-x')?.addEventListener('click', hideMsg);
+  msgEl.addEventListener('mouseenter', () => clearTimeout(msgTimer));
+  msgEl.addEventListener('mouseleave', () => {
+    if (!msgEl.classList.contains('hide') && MSG_LIFETIME[msgKind]) armMsgTimer(1800);
+  });
+}
 
 async function apiGet(path, params = {}) {
   const qs = new URLSearchParams({ ...params });
@@ -99,17 +124,19 @@ function formatRemain(ms) {
 }
 
 function quotaCard(title, pool) {
-  if (!pool) return '<div class="qitem"><div class="qrow"><b>' + title + '</b><span class="muted">' + L('未读取到', 'N/A') + '</span></div></div>';
+  if (!pool) return '<span class="qitem"><b>' + title + '</b><span class="muted">' + L('未读取到', 'N/A') + '</span></span>';
   const pct = Math.round(pool.pct * 1000) / 10;
   const cls = pct >= 80 ? 'crit' : pct >= 50 ? 'warn' : '';
   const at = pool.at ? new Date(pool.at) : null;
   const remain = at ? formatRemain(at.getTime() - Date.now()) : L('未知', 'Unknown');
   const reset = at ? at.toLocaleString(window.__gscLang === 'en' ? 'en-US' : 'zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : L('未知', 'Unknown');
-  return '<div class="qitem">' +
-    '<div class="qrow"><b>' + title + '</b><span>' + pct + '%</span></div>' +
-    '<div class="bar ' + cls + '"><i style="width:' + Math.min(100, pct) + '%"></i></div>' +
-    '<div class="qmeta"><span>' + L('剩 ', 'Left ') + remain + '</span><span>' + L('重置 ', 'Reset ') + reset + '</span></div>' +
-    '</div>';
+  const tip = L('剩 ', 'Left ') + remain + ' · ' + L('重置 ', 'Resets ') + reset;
+  return '<span class="qitem" title="' + esc(tip) + '">' +
+    '<b>' + title + '</b>' +
+    '<span class="bar ' + cls + '"><i style="width:' + Math.min(100, pct) + '%"></i></span>' +
+    '<span class="q-pct">' + pct + '%</span>' +
+    '<span class="q-left">' + esc(L('剩 ' + remain, remain + ' left')) + '</span>' +
+    '</span>';
 }
 
 async function renderQuota() {
@@ -170,11 +197,15 @@ async function renderFiles() {
   if (seq !== renderFilesSeq) return;
   filesEl.textContent = '';
   const crumb = document.createElement('div');
-  crumb.style.marginBottom = '6px';
+  crumb.className = 'crumb-row';
   const parts = cwd === '.' ? [] : cwd.split('/');
-  crumb.innerHTML = `<span class="crumb" data-p=".">${L('工作区', 'Workspace')}</span>` +
-    parts.map((p, i) => ` / <span class="crumb" data-p="${esc(parts.slice(0, i + 1).join('/'))}">${esc(p)}</span>`).join('');
+  crumb.innerHTML = `<span class="crumb-path"><span class="crumb" data-p=".">${L('工作区', 'Workspace')}</span>` +
+    parts.map((p, i) => ` / <span class="crumb" data-p="${esc(parts.slice(0, i + 1).join('/'))}">${esc(p)}</span>`).join('') +
+    `</span><button id="btnOpenDir" class="open-dir" type="button" title="${L('在资源管理器中打开当前目录', 'Open this folder in the file manager')}">` +
+    '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>' +
+    `<span>${L('打开目录', 'Open folder')}</span></button>`;
   crumb.addEventListener('click', (e) => {
+    if (e.target.closest('.open-dir')) { openLocal(cwd || '.'); return; }
     const t = e.target.closest('.crumb');
     if (t) { cwd = t.dataset.p; renderFiles(); }
   });
@@ -227,7 +258,6 @@ async function renderFiles() {
       for (const r of rowsList) r.el.style.display = (!q || r.name.includes(q)) ? '' : 'none';
     };
   }
-  msg(L(`${data.items.length} 项`, `${data.items.length} items`));
   window.__gscEnh?.reportFocus(cwd, currentFile, null);
 }
 
@@ -534,7 +564,7 @@ function renderTunnelStatus() {
     title = L('正在检测 MCP 隧道的公网可达性', 'Checking public reachability of the MCP tunnel');
   }
   el.textContent = text;
-  el.title = title;
+  el.title = title + L('（点击打开隧道设置）', ' (click for tunnel settings)');
   const cfgEl = document.getElementById('tunnelCfgStatus');
   if (cfgEl) {
     cfgEl.className = 'mcp-dot' + (online ? ' on' : offline ? ' off' : pending ? ' pending' : '');
@@ -959,7 +989,59 @@ document.getElementById('btnCopyReply')?.addEventListener('click', () => window.
 document.getElementById('btnSaveImg')?.addEventListener('click', () => window.__gscEnh?.saveLatestImage?.());
 document.getElementById('btnCopyCode')?.addEventListener('click', () => window.__gscEnh?.copyLatestCode?.());
 document.getElementById('btnRetryAt')?.addEventListener('click', () => window.__gscEnh?.retryLastWithAt?.());
-document.getElementById('btnOpenDir')?.addEventListener('click', () => openLocal(cwd || '.'));
+
+// ---------- 快捷命令下拉 ----------
+(() => {
+  let openGroup = null;
+  const closeMenu = (focusBack) => {
+    const g = openGroup;
+    if (!g) return;
+    openGroup = null;
+    g.classList.remove('open');
+    g.querySelector('.qa-menu').hidden = true;
+    const more = g.querySelector('.qa-more');
+    more.setAttribute('aria-expanded', 'false');
+    if (focusBack) more.focus();
+  };
+  document.querySelectorAll('#ctrl .qa').forEach((g) => {
+    const more = g.querySelector('.qa-more');
+    const menu = g.querySelector('.qa-menu');
+    const items = () => [...menu.querySelectorAll('.qa-item')];
+    more.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (openGroup === g) { closeMenu(false); return; }
+      closeMenu(false);
+      openGroup = g;
+      g.classList.add('open');
+      menu.hidden = false;
+      more.setAttribute('aria-expanded', 'true');
+      items()[0]?.focus();
+    });
+    // 菜单项自己的点击处理先执行（按 id 绑定），冒泡到这里再收起菜单
+    menu.addEventListener('click', (e) => { if (e.target.closest('.qa-item')) closeMenu(false); });
+    menu.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      const list = items();
+      const i = list.indexOf(document.activeElement);
+      list[(i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length]?.focus();
+    });
+  });
+  // 按实际字体测量：文字放不下时先去图标，再去前缀
+  const ctrl = document.getElementById('ctrl');
+  const fitQuick = () => {
+    if (!ctrl || !ctrl.offsetWidth) return;
+    const clipped = () => [...ctrl.querySelectorAll('.qa-main > span')].some((s) => s.scrollWidth > s.clientWidth + 0.5);
+    ctrl.classList.remove('compact', 'tight');
+    if (clipped()) ctrl.classList.add('compact');
+    if (clipped()) ctrl.classList.add('tight');
+  };
+  window.__gscFitQuick = fitQuick;
+  if (ctrl && window.ResizeObserver) new ResizeObserver(fitQuick).observe(ctrl);
+  document.fonts?.ready?.then(fitQuick);
+  document.addEventListener('click', (e) => { if (openGroup && !openGroup.contains(e.target)) closeMenu(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openGroup) closeMenu(true); });
+})();
 
 loadConvStats();
 setInterval(() => loadConvStats(), 8000);
@@ -1002,12 +1084,17 @@ function drawLower() {
   else drawGoals();
 }
 
+function clearLower() {
+  lowerBody.textContent = '';
+  document.getElementById('lower')?.classList.remove('is-empty');
+}
+
 function emptyHint(text) {
   const d = document.createElement('div');
-  d.className = 'muted';
-  d.style.padding = '8px 6px';
+  d.className = 'empty-hint';
   d.textContent = text;
   lowerBody.appendChild(d);
+  document.getElementById('lower')?.classList.add('is-empty');
 }
 
 function updateLowerBadges() {
@@ -1034,8 +1121,8 @@ function updateLowerBadges() {
 
 function drawTools() {
   updateLowerBadges();
-  lowerBody.textContent = '';
-  if (!toolCache.length) return emptyHint(L('还没有工具调用', 'No tool calls yet'));
+  clearLower();
+  if (!toolCache.length) return emptyHint(L('还没有工具调用；Gemini 调用工具后会显示在这里', 'No tool calls yet; they show up here when Gemini uses a tool'));
   const isEnLog = window.__gscLang === 'en';
   const localizeLog = (value) => (isEnLog && typeof translateToolLogTextToEn === 'function' ? translateToolLogTextToEn(value) : value);
   for (const it of toolCache) {
@@ -1071,7 +1158,7 @@ function fmtClock(ms) {
 }
 
 function drawRunning() {
-  lowerBody.textContent = '';
+  clearLower();
   const recent = window.__gscEnh?.getRecentBg() || [];
   if (!runningCache.length && !recent.length) return emptyHint(L('当前没有运行中的任务', 'No active background jobs'));
   for (const j of runningCache) {
@@ -1116,7 +1203,7 @@ function drawRunning() {
 }
 
 function drawChanges() {
-  lowerBody.textContent = '';
+  clearLower();
   const cps = window.__gscEnh?.getCheckpoints() || [];
   if (cps.length) {
     const hd = document.createElement('div'); hd.className = 'cp-head'; hd.textContent = L('文件快照（可看 Diff / 一键撤回）', 'Checkpoints (Diff / Undo)'); lowerBody.appendChild(hd);
@@ -1155,7 +1242,7 @@ function drawChanges() {
 }
 
 function drawArtifacts() {
-  lowerBody.textContent = '';
+  clearLower();
   if (!artifactCache.length) return emptyHint(L('还没有推送过成品', 'No outputs yet'));
   for (const it of artifactCache) {
     const row = document.createElement('div');
@@ -1173,7 +1260,7 @@ function drawArtifacts() {
 }
 
 function drawGoals() {
-  lowerBody.textContent = '';
+  clearLower();
   if (!goalsCache.length) return emptyHint(L('尚未建立目标', 'No goals yet'));
   const isEn = window.__gscLang === 'en';
   const now = Date.now();
@@ -1364,42 +1451,40 @@ window.__gscShowPath = showPath;
 
 // ---------- 主题切换（浅色 / 深色） & 语言切换（中 / EN） ----------
 (() => {
-  const SUN_SVG = '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>';
-  const MOON_SVG = '<svg class="ico" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
-
-  const themeBtn = document.getElementById('themeToggle');
+  const themeBtns = Array.from(document.querySelectorAll('[data-set-theme]'));
   function applyTheme(t) {
-    document.documentElement.dataset.theme = t;
-    try { localStorage.setItem('gsc_theme', t); } catch {}
-    if (themeBtn) themeBtn.innerHTML = t === 'dark' ? SUN_SVG : MOON_SVG;
+    const theme = t === 'dark' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('gsc_theme', theme); } catch {}
+    for (const b of themeBtns) b.classList.toggle('on', b.dataset.setTheme === theme);
   }
   let initTheme = 'light';
   try {
     initTheme = localStorage.getItem('gsc_theme') || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   } catch {}
   applyTheme(initTheme);
-  if (themeBtn) {
-    themeBtn.onclick = () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
-  }
+  for (const b of themeBtns) b.onclick = () => applyTheme(b.dataset.setTheme);
 
   const I18N = {
     zh: {
       ws_switch: '切换', ws_ph: '工作区路径，例如 D:\\Projects\\my-app', quota_loading: '读取额度…',
-      pm_read: '只读', pm_write: '工作区', pm_full: '完全',
+      cfg_tab_display: '界面', cfg_lang_label: '界面语言', cfg_theme_label: '主题', theme_light: '浅色', theme_dark: '深色',
+      pm_prefix: '权限', pm_read: '只读', pm_write: '工作区', pm_full: '完全',
       local_web: '本地网站',
       cat_chat: '对话', btn_pack_new: '交接新开', btn_handoff: '生成交接', btn_new_chat: '新建对话',
       cat_content: '内容', btn_copy_reply: '复制回复', btn_save_img: '保存新图', btn_copy_code: '复制代码',
-      cat_tools: '协作', btn_call_mcp: '调用 MCP', btn_retry_at: '补 @ 重发', btn_open_dir: '打开目录',
+      quick_label: '快捷命令', more_cmds: '更多', cat_tools: 'MCP', btn_call_mcp: '调用 MCP', btn_retry_at: '补 @ 重发', btn_open_dir: '打开目录',
       tab_tools: '工具', tab_running: '运行中', tab_artifacts: '交付', tab_changes: '变更', tab_goals: '目标',
       auto_wake: '自动唤醒', ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '侧栏设置', cfg_tab_bridge: '连接', cfg_tab_tunnel: 'MCP 隧道', cfg_tab_access: '权限', cfg_badge_save: '保存生效', cfg_badge_live: '点击生效', cfg_note_save: '修改后点击「测试并保存」才生效；关闭设置不会保存未提交的修改。', cfg_note_live: '本页操作点击即生效，不需要保存。', cfg_tunnel_mode_label: '隧道模式', cfg_tunnel_status_label: '当前状态', cfg_tunnel_help: '关闭：停止托管隧道；保持开启：不依赖浏览器持续运行；随浏览器自动：侧栏打开后启动，Chrome 完全关闭后停止。', cfg_tunnel_health_help: '状态灯会检查公网 /health、/mcp 的 OAuth 挑战和 OAuth 元数据。', cfg_oauth_section: 'OAuth 授权', cfg_oauth_help: '撤销后 Gemini 需要重新授权才能继续调用工具。', tunnel_mode_off: '关闭', tunnel_mode_keep: '保持开启', tunnel_mode_auto: '随浏览器自动', tunnel_restart: '重启隧道', cmd_mode_prefix: '命令', cmd_quick_auto: '自动', cmd_quick_every: '逐条', cmd_quick_full: '不审批', cfg_shot_perm: '标签页截图权限', cfg_shot_grant: '允许截取标签页', cfg_shot_revoke: '撤销标签页截图权限', cfg_shot_granted: '已授权', cfg_shot_not_granted: '未授权', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '关闭',
     },
     en: {
       ws_switch: 'Switch', ws_ph: 'Workspace path, e.g. D:\\Projects\\my-app', quota_loading: 'Reading quota…',
-      pm_read: 'Read', pm_write: 'Write', pm_full: 'Full',
+      cfg_tab_display: 'Display', cfg_lang_label: 'Language', cfg_theme_label: 'Theme', theme_light: 'Light', theme_dark: 'Dark',
+      pm_prefix: 'Access', pm_read: 'Read', pm_write: 'Write', pm_full: 'Full',
       local_web: 'Web',
       cat_chat: 'Chat', btn_pack_new: 'Pack & New', btn_handoff: 'Handoff', btn_new_chat: 'New Chat',
-      cat_content: 'Data', btn_copy_reply: 'Copy Reply', btn_save_img: 'Save Img', btn_copy_code: 'Copy Code',
-      cat_tools: 'MCP', btn_call_mcp: 'Call MCP', btn_retry_at: 'Retry @', btn_open_dir: 'Open Dir',
+      cat_content: 'Reply', btn_copy_reply: 'Copy Reply', btn_save_img: 'Save Img', btn_copy_code: 'Copy Code',
+      quick_label: 'Quick', more_cmds: 'More', cat_tools: 'MCP', btn_call_mcp: 'Call MCP', btn_retry_at: 'Retry @', btn_open_dir: 'Open Dir',
       tab_tools: 'Tools', tab_running: 'Active', tab_artifacts: 'Outputs', tab_changes: 'Diffs', tab_goals: 'Goals',
       auto_wake: 'Auto-Wake', ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Sidepanel settings', cfg_tab_bridge: 'Connection', cfg_tab_tunnel: 'MCP tunnel', cfg_tab_access: 'Permissions', cfg_badge_save: 'Save to apply', cfg_badge_live: 'Applies on click', cfg_note_save: 'Changes take effect only after Test & Save. Closing settings discards unsaved changes.', cfg_note_live: 'Changes on this tab apply immediately; no save needed.', cfg_tunnel_mode_label: 'Tunnel mode', cfg_tunnel_status_label: 'Current status', cfg_tunnel_help: 'Off stops the managed tunnel; Keep on runs without the browser session; Auto starts after the side panel opens and stops after Chrome fully closes.', cfg_tunnel_health_help: 'The status pill checks public /health, the /mcp OAuth challenge, and OAuth metadata.', cfg_oauth_section: 'OAuth access', cfg_oauth_help: 'Revoking requires Gemini to authorize again before using tools.', tunnel_mode_off: 'Off', tunnel_mode_keep: 'Keep on', tunnel_mode_auto: 'Auto (browser session)', tunnel_restart: 'Restart tunnel', cmd_mode_prefix: 'Cmd', cmd_quick_auto: 'Auto', cmd_quick_every: 'Every', cmd_quick_full: 'Full', cfg_shot_perm: 'Tab screenshot permission', cfg_shot_grant: 'Allow tab screenshots', cfg_shot_revoke: 'Revoke tab screenshot permission', cfg_shot_granted: 'Granted', cfg_shot_not_granted: 'Not granted', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
     },
@@ -1409,8 +1494,6 @@ window.__gscShowPath = showPath;
     zh: {
       mcpStatus: '正在检测 MCP 本地桥状态…',
       cfgToggle: '侧栏设置',
-      langToggle: '切换界面语言 (中 / EN)',
-      themeToggle: '切换浅色 / 深色主题',
       qrefresh: '刷新额度',
       autoWakeBtn: '自动唤醒总开关（目标提醒 / 后台任务完成）',
       tunnelMode: 'MCP 隧道模式（关闭 / 保持开启 / 随浏览器自动）',
@@ -1435,8 +1518,6 @@ window.__gscShowPath = showPath;
     en: {
       mcpStatus: 'Checking the local MCP bridge…',
       cfgToggle: 'Sidepanel settings',
-      langToggle: 'Switch interface language (中文 / EN)',
-      themeToggle: 'Switch light / dark theme',
       qrefresh: 'Refresh quota',
       autoWakeBtn: 'Auto-wake master switch (goal reminders / background job completion)',
       tunnelMode: 'MCP tunnel mode (Off / Keep on / Auto (browser session))',
@@ -1472,8 +1553,24 @@ window.__gscShowPath = showPath;
     },
   };
   const CMD_POLICY_TITLE = {
-    zh: '命令确认策略：自动（仅高危）/ 逐条确认 / 完全（不审批）',
-    en: 'Command policy: Auto (high-risk only) / Confirm every command / Full (no approval)',
+    zh: '命令确认策略：逐条确认 / 自动（仅高危）/ 不审批',
+    en: 'Command policy: Confirm every command / Auto (high-risk only) / Full (no approval)',
+  };
+  const PM_TITLES = {
+    zh: {
+      read: '只读：只能读取文件，不能改文件或运行命令',
+      write: '工作区：可以在工作区内改文件、运行命令',
+      full: '完全：工作区以外的路径也可以读写',
+    },
+    en: {
+      read: 'Read-only: read files; no edits or commands',
+      write: 'Workspace: edit files and run commands inside the workspace',
+      full: 'Full: paths outside the workspace are allowed too',
+    },
+  };
+  const PM_POLICY_TITLE = {
+    zh: '权限档位：只读 / 工作区 / 完全',
+    en: 'Access level: Read-only / Workspace / Full',
   };
   function applyTitles(lang) {
     const l = lang === 'en' ? 'en' : 'zh';
@@ -1487,9 +1584,15 @@ window.__gscShowPath = showPath;
     });
     const cp = document.querySelector('.cmd-policy');
     if (cp) cp.title = CMD_POLICY_TITLE[l];
+    document.querySelectorAll('#permbar .pm[data-mode]').forEach((el) => {
+      const title = PM_TITLES[l][el.dataset.mode];
+      if (title) el.title = title;
+    });
+    const pp = document.querySelector('.pm-policy');
+    if (pp) pp.title = PM_POLICY_TITLE[l];
   }
 
-  const langBtn = document.getElementById('langToggle');
+  const langBtns = Array.from(document.querySelectorAll('[data-set-lang]'));
   function applyLang(lang, isInit = false) {
     const l = lang === 'en' ? 'en' : 'zh';
     window.__gscLang = l;
@@ -1504,9 +1607,17 @@ window.__gscShowPath = showPath;
       const k = el.getAttribute('data-i18n');
       if (dict[k]) el.textContent = dict[k];
     });
+    document.querySelectorAll('.qa-more').forEach((el) => {
+      const k = el.closest('.qa')?.getAttribute('data-i18n-label');
+      if (dict[k]) el.title = el.ariaLabel = dict.more_cmds + (dict === I18N.en ? ': ' : '：') + dict[k];
+    });
+    document.querySelectorAll('[data-i18n-label]').forEach((el) => {
+      const k = el.getAttribute('data-i18n-label');
+      if (dict[k]) el.setAttribute('aria-label', dict[k]);
+    });
     const wsIn = document.getElementById('wsinput');
     if (wsIn) wsIn.placeholder = dict.ws_ph;
-    if (langBtn) langBtn.textContent = l === 'en' ? '中' : 'EN';
+    for (const b of langBtns) b.classList.toggle('on', b.dataset.setLang === l);
     window.__gscEnh?.renderGateToggle?.();
     window.__gscEnh?.refreshMcpStatusLang?.();
     window.__gscEnh?.refreshPreviewActionsLang?.();
@@ -1519,15 +1630,14 @@ window.__gscShowPath = showPath;
     if (typeof drawQuota === 'function') drawQuota();
     if (typeof drawLower === 'function') drawLower();
     if (!isInit && typeof renderFiles === 'function') renderFiles();
+    window.__gscFitQuick?.();
     if (qtimeEl && qtimeEl.textContent) qtimeEl.textContent = qtimeEl.textContent.replace(/^(?:更新 |Upd )/, l === 'en' ? 'Upd ' : '更新 ');
-    msg(lastRawMsg || '就绪');
+    if (msgEl && !msgEl.classList.contains('hide') && lastRawMsg) msg(lastRawMsg, msgKind);
   }
   let initLang = 'zh';
   try { initLang = localStorage.getItem('gsc_lang') || 'zh'; } catch {}
   applyLang(initLang, true);
-  if (langBtn) {
-    langBtn.onclick = () => applyLang(window.__gscLang === 'en' ? 'zh' : 'en');
-  }
+  for (const b of langBtns) b.onclick = () => applyLang(b.dataset.setLang);
   try {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area === 'local' && changes.gscLang && changes.gscLang.newValue !== window.__gscLang) {
@@ -1621,7 +1731,7 @@ window.__gscShowPath = showPath;
   const cfgPanes = Array.from(document.querySelectorAll('[data-cfg-pane]'));
   let activeCfgTab = 'bridge';
   function showCfgTab(name) {
-    const tab = ['bridge', 'tunnel', 'access'].includes(name) ? name : 'bridge';
+    const tab = ['bridge', 'tunnel', 'access', 'display'].includes(name) ? name : 'bridge';
     activeCfgTab = tab;
     for (const b of cfgTabs) {
       const on = b.dataset.cfgTab === tab;
@@ -1647,6 +1757,19 @@ window.__gscShowPath = showPath;
 
   if (cfgToggle) cfgToggle.onclick = () => cfgCard?.classList.toggle('on') ? openCfg() : null;
   if (cfgClose) cfgClose.onclick = () => cfgCard?.classList.remove('on');
+
+  // 状态灯同时是快捷入口：MCP → 连接设置，隧道 → 隧道设置
+  function bindStatusShortcut(id, tab) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.setAttribute('role', 'button');
+    el.tabIndex = 0;
+    const go = () => { activeCfgTab = tab; openCfg(); };
+    el.addEventListener('click', go);
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  }
+  bindStatusShortcut('mcpStatus', 'bridge');
+  bindStatusShortcut('tunnelStatus', 'tunnel');
 
   if (cfgRevoke) {
     cfgRevoke.onclick = async () => {
