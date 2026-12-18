@@ -134,6 +134,7 @@ try {
   check(/pickGeminiTab/.test(bgSrc2) && /tunnelHeartbeat/.test(bgSrc2) && /gsc-tunnel-activate/.test(bgSrc2), 'single-target wake and tunnel heartbeat present');
   check(/tunnelBtn/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.js'), 'utf8')) && /id="tunnelBtn"/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.html'), 'utf8')), 'auto tunnel toggle in toolbar');
   const panelJs2 = fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.js'), 'utf8');
+  check(panelJs2.includes("tunnel_toggle: '自动隧道'") && panelJs2.includes('不是手动隧道总开关') && /data-i18n="tunnel_toggle">自动隧道</.test(panelHtml), 'auto tunnel feature switch is clearly labelled');
   check(panelJs2.includes('function openCfg') && panelJs2.includes('cfgToggle.onclick'), 'settings gear handler present');
   check(panelJs2.includes('publicHealth') && panelJs2.includes('public endpoint is unreachable'), 'Side Panel warns when the tunnel process is up but public access is unavailable');
   check(/id="mcpStatus"[\s\S]{0,300}id="tunnelStatus"/.test(panelHtml) && panelJs2.includes('function renderTunnelStatus') && panelJs2.includes('● 隧道 在线'), 'tunnel status indicator mirrors the MCP indicator and sits beside it');

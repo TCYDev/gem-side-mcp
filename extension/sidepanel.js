@@ -481,17 +481,17 @@ function renderTunnel() {
   tunnelBtn.classList.toggle('warn', (en && !run) || publicBad);
   tunnelBtn.classList.toggle('off', !en);
   let title;
-  if (!en) title = L('随浏览器启停 Tailscale 隧道（未启用）', 'Auto Tailscale tunnel (off)');
+  if (!en) title = L('自动隧道功能未启用（只管理由它启动或接管的 Tailscale Funnel）', 'Auto tunnel feature is off (only manages the Tailscale Funnel it starts or adopts)');
   else if (run) {
     if (publicBad) {
-      title = L('Tailscale 隧道进程运行中，但公网不可达', 'Tailscale tunnel running, but the public endpoint is unreachable') + (pub.error ? '：' + pub.error : '');
+      title = L('自动隧道功能已开启，但它托管的 Tailscale Funnel 公网不可达', 'Auto tunnel feature is on, but its managed Tailscale Funnel is unreachable publicly') + (pub.error ? '：' + pub.error : '');
     } else if (pub.state === 'pending') {
-      title = L('Tailscale 隧道运行中（正在检查公网可达性）', 'Tailscale tunnel running (checking public reachability)');
+      title = L('自动隧道功能已开启，正在检查其托管的 Tailscale Funnel 公网可达性', 'Auto tunnel feature is on; checking public reachability of its managed Tailscale Funnel');
     } else {
-      title = L('Tailscale 隧道运行中', 'Tailscale tunnel running') + (pub.state === 'ok' ? L('（公网可达）', ' (public endpoint reachable)') : '') + (tunnelState.managed === 'adopted' ? L('（已接管现有 Funnel）', ' (adopted existing Funnel)') : '');
+      title = L('自动隧道功能已开启；它托管的 Tailscale Funnel 运行中', 'Auto tunnel feature is on; its managed Tailscale Funnel is running') + (pub.state === 'ok' ? L('（公网可达）', ' (public endpoint reachable)') : '') + (tunnelState.managed === 'adopted' ? L('（已接管现有 Funnel）', ' (adopted existing Funnel)') : '');
     }
   }
-  else title = L('Tailscale 隧道已启用但未运行', 'Tailscale tunnel enabled but not running') + (tunnelState.error ? '：' + tunnelState.error : '');
+  else title = L('自动隧道功能已开启，但自动托管的 Tailscale Funnel 未运行', 'Auto tunnel feature is on, but its managed Tailscale Funnel is not running') + (tunnelState.error ? '：' + tunnelState.error : '');
   tunnelBtn.title = title;
 }
 function renderTunnelStatus() {
@@ -513,22 +513,22 @@ function renderTunnelStatus() {
     title = L('正在检测隧道状态…', 'Checking the tunnel status…');
   } else if (!en) {
     text = L('● 隧道 关闭', '● Tunnel Off');
-    title = L('Tailscale 自动隧道未启用', 'Auto Tailscale tunnel is off');
+    title = L('自动隧道功能未启用；状态灯不跟踪额外的隧道配置', 'Auto tunnel feature is off; this indicator does not track separate tunnel configuration');
   } else if (online) {
     text = L('● 隧道 在线', '● Tunnel Online');
-    title = L('Tailscale 隧道公网可达', 'Tailscale tunnel is publicly reachable');
+    title = L('自动隧道托管的 Tailscale Funnel 公网可达', 'The Tailscale Funnel managed by the auto tunnel is publicly reachable');
   } else if (offline) {
     text = L('● 隧道 离线', '● Tunnel Offline');
     const reason = !run
       ? (tunnelState.error || L('隧道进程未运行', 'tunnel process is not running'))
       : (pub.error || L('公网不可达', 'public endpoint is unreachable'));
-    title = L('Tailscale 隧道不可用', 'Tailscale tunnel is unavailable') + '：' + reason;
+    title = L('自动隧道托管的 Tailscale Funnel 不可用', 'The Tailscale Funnel managed by the auto tunnel is unavailable') + '：' + reason;
   } else if (run && pub.state !== 'pending') {
     text = L('● 隧道 运行中', '● Tunnel Running');
-    title = L('Tailscale 隧道进程运行中（未验证公网可达性）', 'Tailscale tunnel process is running (public reachability is not verified)');
+    title = L('自动隧道托管的 Tailscale Funnel 运行中（未验证公网可达性）', 'The Tailscale Funnel managed by the auto tunnel is running (public reachability is not verified)');
   } else {
     text = L('● 隧道 检测中', '● Tunnel Checking');
-    title = L('正在检测 Tailscale 隧道的公网可达性', 'Checking public reachability of the Tailscale tunnel');
+    title = L('正在检测自动隧道托管的 Tailscale Funnel 公网可达性', 'Checking public reachability of the Tailscale Funnel managed by the auto tunnel');
   }
   el.textContent = text;
   el.title = title;
@@ -561,9 +561,9 @@ async function toggleTunnel() {
     renderTunnel();
     setTimeout(loadTunnelState, 600);
     setTimeout(loadTunnelState, 1600);
-    if (!next) msg(L('自动隧道已关闭；由自动模式接管的 Tailscale Funnel 会被重置', 'Auto tunnel disabled; any Funnel managed by auto mode is reset'));
-    else msg(L('自动隧道已启用；打开侧栏后启动，关闭浏览器约 2–3 分钟后关闭', 'Auto tunnel enabled; starts with the side panel and closes ~2–3 min after the browser closes'));
-  } catch (e) { msg(L('自动隧道设置失败：', 'Auto tunnel setting failed: ') + (e.message || e)); }
+    if (!next) msg(L('自动隧道功能已关闭：由自动模式启动或接管的 Tailscale Funnel 已停止并移除', 'Auto tunnel feature off: the Tailscale Funnel started or adopted by auto mode was stopped and removed'));
+    else msg(L('自动隧道功能已启用：侧栏在线时启动 Tailscale Funnel，关闭浏览器约 2–3 分钟后自动关闭', 'Auto tunnel feature on: starts Tailscale Funnel while the side panel is active and stops it ~2–3 min after the browser closes'));
+  } catch (e) { msg(L('自动隧道功能设置失败：', 'Auto tunnel feature setting failed: ') + (e.message || e)); }
 }
 if (tunnelBtn) tunnelBtn.onclick = toggleTunnel;
 loadTunnelState();
@@ -1343,7 +1343,7 @@ window.__gscShowPath = showPath;
       cat_content: '内容', btn_copy_reply: '复制回复', btn_save_img: '保存新图', btn_copy_code: '复制代码',
       cat_tools: '协作', btn_call_mcp: '调用 MCP', btn_retry_at: '补 @ 重发', btn_open_dir: '打开目录',
       tab_tools: '工具', tab_running: '运行中', tab_artifacts: '交付', tab_changes: '变更', tab_goals: '目标',
-      auto_wake: '自动唤醒', ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', cfg_tunnel_auto: '随浏览器启停 Tailscale 隧道（关闭浏览器约 2–3 分钟后自动关闭；仅 Tailscale）', tunnel_toggle: '隧道', cfg_cmd_mode: '命令确认策略', cfg_cmd_auto: '自动（仅高危）', cfg_cmd_every: '逐条确认', cfg_cmd_full: '完全（不审批）', cmd_mode_prefix: '命令', cmd_quick_auto: '自动', cmd_quick_every: '逐条', cmd_quick_full: '不审批', cfg_shot_perm: '标签页截图权限', cfg_shot_grant: '允许截取标签页', cfg_shot_revoke: '撤销标签页截图权限', cfg_shot_granted: '已授权', cfg_shot_not_granted: '未授权', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '取消',
+      auto_wake: '自动唤醒', ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', cfg_tunnel_auto: '自动隧道功能（仅管理由自动模式启动或接管的 Tailscale Funnel，不是手动隧道总开关）', tunnel_toggle: '自动隧道', cfg_cmd_mode: '命令确认策略', cfg_cmd_auto: '自动（仅高危）', cfg_cmd_every: '逐条确认', cfg_cmd_full: '完全（不审批）', cmd_mode_prefix: '命令', cmd_quick_auto: '自动', cmd_quick_every: '逐条', cmd_quick_full: '不审批', cfg_shot_perm: '标签页截图权限', cfg_shot_grant: '允许截取标签页', cfg_shot_revoke: '撤销标签页截图权限', cfg_shot_granted: '已授权', cfg_shot_not_granted: '未授权', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '取消',
     },
     en: {
       ws_switch: 'Switch', ws_ph: 'Workspace path, e.g. D:\\Projects\\my-app', quota_loading: 'Reading quota…',
@@ -1353,7 +1353,7 @@ window.__gscShowPath = showPath;
       cat_content: 'Data', btn_copy_reply: 'Copy Reply', btn_save_img: 'Save Img', btn_copy_code: 'Copy Code',
       cat_tools: 'MCP', btn_call_mcp: 'Call MCP', btn_retry_at: 'Retry @', btn_open_dir: 'Open Dir',
       tab_tools: 'Tools', tab_running: 'Active', tab_artifacts: 'Outputs', tab_changes: 'Diffs', tab_goals: 'Goals',
-      auto_wake: 'Auto-Wake', ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', cfg_tunnel_auto: 'Auto Tailscale tunnel while the browser is open (closes ~2–3 min after the browser closes)', tunnel_toggle: 'Tunnel', cfg_cmd_mode: 'Command confirmation policy', cfg_cmd_auto: 'Auto (high-risk only)', cfg_cmd_every: 'Confirm every command', cfg_cmd_full: 'Full (no approval)', cmd_mode_prefix: 'Cmd', cmd_quick_auto: 'Auto', cmd_quick_every: 'Every', cmd_quick_full: 'Full', cfg_shot_perm: 'Tab screenshot permission', cfg_shot_grant: 'Allow tab screenshots', cfg_shot_revoke: 'Revoke tab screenshot permission', cfg_shot_granted: 'Granted', cfg_shot_not_granted: 'Not granted', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
+      auto_wake: 'Auto-Wake', ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', cfg_tunnel_auto: 'Auto tunnel feature (only manages the Tailscale Funnel started or adopted by auto mode; not a manual tunnel master switch)', tunnel_toggle: 'Auto tunnel', cfg_cmd_mode: 'Command confirmation policy', cfg_cmd_auto: 'Auto (high-risk only)', cfg_cmd_every: 'Confirm every command', cfg_cmd_full: 'Full (no approval)', cmd_mode_prefix: 'Cmd', cmd_quick_auto: 'Auto', cmd_quick_every: 'Every', cmd_quick_full: 'Full', cfg_shot_perm: 'Tab screenshot permission', cfg_shot_grant: 'Allow tab screenshots', cfg_shot_revoke: 'Revoke tab screenshot permission', cfg_shot_granted: 'Granted', cfg_shot_not_granted: 'Not granted', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
     },
   };
 
@@ -1365,7 +1365,7 @@ window.__gscShowPath = showPath;
       themeToggle: '切换浅色 / 深色主题',
       qrefresh: '刷新额度',
       autoWakeBtn: '自动唤醒总开关（目标提醒 / 后台任务完成）',
-      tunnelBtn: '随浏览器启停 Tailscale 隧道',
+      tunnelBtn: '自动隧道功能（仅 Tailscale；随浏览器启停其托管的 Funnel，不是手动隧道总开关）',
       webBtn: '预览本地 HTML 或 localhost 开发网站',
       btnPackNew: '打包项目上下文、新开任务模式对话并自动发送',
       handoffBtn: '生成项目交接包并复制到剪贴板/预览',
@@ -1390,7 +1390,7 @@ window.__gscShowPath = showPath;
       themeToggle: 'Switch light / dark theme',
       qrefresh: 'Refresh quota',
       autoWakeBtn: 'Auto-wake master switch (goal reminders / background job completion)',
-      tunnelBtn: 'Auto Tailscale tunnel with the browser session',
+      tunnelBtn: 'Auto tunnel feature (Tailscale only; starts/stops its managed Funnel with the browser session, not a manual tunnel master switch)',
       webBtn: 'Preview local HTML or a localhost dev site',
       btnPackNew: 'Pack project context, open a new Task-mode chat and send',
       handoffBtn: 'Build a project handoff and copy/preview it',
