@@ -133,8 +133,10 @@ try {
   const bgSrc2 = fs.readFileSync(path.join(HERE, '..', 'extension', 'background.js'), 'utf8');
   check(/pickGeminiTab/.test(bgSrc2) && /tunnelHeartbeat/.test(bgSrc2) && /gsc-tunnel-activate/.test(bgSrc2), 'single-target wake and tunnel heartbeat present');
   const panelJs2 = fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.js'), 'utf8');
-  check(/id="tunnelMode"/.test(panelHtml) && /id="tunnelRestart"/.test(panelHtml) && panelJs2.includes('setTunnelMode') && panelJs2.includes('restartTunnel'), 'MCP tunnel mode selector and restart button in toolbar');
+  check(/id="tunnelMode"/.test(panelHtml) && /id="tunnelRestart"/.test(panelHtml) && panelJs2.includes('setTunnelMode') && panelJs2.includes('restartTunnel'), 'MCP tunnel mode selector and restart button in settings');
   check(panelJs2.includes("tunnel_mode_off: '关闭'") && panelJs2.includes("tunnel_mode_keep: '保持开启'") && panelJs2.includes("tunnel_mode_auto: '随浏览器自动'"), 'MCP tunnel modes are labelled');
+  check(/class="cfg-tabs"/.test(panelHtml) && /data-cfg-tab="bridge"/.test(panelHtml) && /data-cfg-tab="tunnel"/.test(panelHtml) && /data-cfg-tab="access"/.test(panelHtml) && panelJs2.includes('showCfgTab'), 'settings uses functional left-side tabs');
+  check(/class="cfg-badge save"/.test(panelHtml) && /class="cfg-badge live"/.test(panelHtml) && /id="cfgCmdMode"/.test(panelHtml) === false && /data-cmd-mode="auto"/.test(panelHtml), 'settings marks immediate vs saved settings and does not duplicate command policy');
   check(panelJs2.includes('function openCfg') && panelJs2.includes('cfgToggle.onclick'), 'settings gear handler present');
   check(panelJs2.includes('publicHealth') && panelJs2.includes('public endpoint is unreachable'), 'Side Panel warns when the tunnel process is up but public access is unavailable');
   check(/id="mcpStatus"[\s\S]{0,300}id="tunnelStatus"/.test(panelHtml) && panelJs2.includes('function renderTunnelStatus') && panelJs2.includes('● 隧道 在线'), 'tunnel status indicator mirrors the MCP indicator and sits beside it');

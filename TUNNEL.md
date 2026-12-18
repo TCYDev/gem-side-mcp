@@ -8,12 +8,12 @@ Gemini Web 运行在云端，它需要能通过 **HTTPS** 访问你本机的桥�
 
 ## MCP 隧道模式（可选，仅 Tailscale）
 
-顶栏 **「MCP 隧道」** 三态选择器（默认 **关闭**）：
+侧栏 **设置 →「MCP 隧道」** 标签页中的三态选择器（默认 **关闭**）：
 
 - **关闭**：桥停止并移除它托管的前台 `tailscale funnel 8768`。
 - **保持开启**：桥托管前台 `tailscale funnel 8768`，不依赖浏览器心跳；只要桥进程还活着就保持运行，直到切回关闭或桥退出。桥重启后按保存的模式恢复。
 - **随浏览器自动**：当前浏览器会话里打开过侧栏 → 启动；扩展后台每分钟发心跳；**仅关闭侧栏不会关闭隧道**；关闭浏览器实例后心跳停止，约 2–3 分钟后桥自动结束该子进程；重新打开浏览器并打开侧栏 → 重新启动。
-- 顶栏 **「重启」** 按钮：重启桥托管的 Funnel。顶栏 **「隧道」** 状态灯检查公网 `/health`、`/mcp` 的 401 OAuth 挑战和 OAuth 元数据。
+- 该标签页的 **「重启隧道」** 按钮：重启桥托管的 Funnel。顶栏 **「隧道」** 状态灯检查公网 `/health`、`/mcp` 的 401 OAuth 挑战和 OAuth 元数据。
 - 桥未运行或在标准安装位置（Windows `Program Files\Tailscale`，macOS `/Applications/Tailscale.app`、`/usr/local/bin`、`/opt/homebrew/bin`，Linux `/usr/bin`、`/usr/sbin`、`/usr/local/bin`）找不到 `tailscale` 时不会启动；桥不会从 PATH 里找它（避免被同名程序冒充），装在别处请用环境变量 `MCP_TAILSCALE_BIN` 指定完整路径；悬停提示会显示错误；Cloudflare 快速隧道地址每次会变，不适用；
 - 如果已有指向桥端口的后台 Funnel（例如手动 `--bg`），托管模式会**接管**它，托管模式停止时只删除这一条（`tailscale funnel --https=443 off`），**不会** `tailscale funnel reset`，其他 Serve/Funnel 配置保持不动；
 - 443 端口上若还有别的条目（文件/文本、指向其他端口的代理、TCP 转发、另一个前台会话），托管模式不会启动，界面会提示，请先用 `tailscale funnel status` 查看并自行处理；

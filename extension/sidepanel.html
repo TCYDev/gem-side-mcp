@@ -483,19 +483,6 @@
       color: var(--ok); cursor: pointer; transition: all .18s ease;
     }
     #autoWakeBtn.off { border-color: rgba(217, 48, 37, .42); background: rgba(217, 48, 37, .10); color: var(--err); }
-    .tunnel-ctl { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; }
-    .tunnel-ctl-label { font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; }
-    #tunnelMode {
-      height: 24px; padding: 0 5px; border-radius: 999px; border: 1px solid var(--border);
-      background: var(--card); color: var(--text); font: 11px/1 inherit; cursor: pointer;
-    }
-    #tunnelMode:disabled { opacity: .55; cursor: not-allowed; }
-    .tunnel-restart {
-      height: 24px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--border);
-      background: var(--bg-soft); color: var(--text); font: 11px/1 inherit; cursor: pointer;
-    }
-    .tunnel-restart:hover:not(:disabled) { background: var(--hover); }
-    .tunnel-restart:disabled { opacity: .45; cursor: not-allowed; }
   .row-cite { opacity: 0; border: 0; background: transparent; cursor: pointer; font-size: 12px; padding: 1px 4px; border-radius: 4px; color: var(--muted); }
   .row:hover .row-cite { opacity: 1; }
   .row-cite:hover { background: var(--accent-soft); color: var(--accent); }
@@ -575,23 +562,41 @@
   html[data-theme="dark"] #approvalBanner .apr-sum { background: rgba(255, 255, 255, .08); }
 
   #cfgCard {
-    display: none; flex: 0 0 auto; margin: 8px 14px 4px; padding: 12px;
+    display: none; flex: 0 0 auto; margin: 8px 14px 4px; padding: 0;
     background: var(--card); border: 1px solid var(--border-strong);
-    border-radius: var(--radius); box-shadow: var(--shadow);
+    border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden;
   }
   #cfgCard.on { display: block; }
-  #cfgCard .cfg-title { font-size: 12px; font-weight: 600; margin-bottom: 8px; color: var(--text); }
-  #cfgCard .cfg-row { display: flex; flex-direction: column; gap: 3px; margin-bottom: 7px; }
+  #cfgCard .cfg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 11px; border-bottom: 1px solid var(--border); background: var(--bg); }
+  #cfgCard .cfg-title { font-size: 12px; font-weight: 600; color: var(--text); }
+  #cfgCard .cfg-close { border: 1px solid var(--border); background: var(--bg-soft); color: var(--muted); border-radius: 6px; padding: 2px 7px; font: 10.5px/1.4 inherit; cursor: pointer; }
+  #cfgCard .cfg-close:hover { background: var(--hover); color: var(--text); }
+  #cfgCard .cfg-layout { display: flex; min-height: 220px; max-height: 60vh; }
+  #cfgCard .cfg-tabs { width: 116px; flex: none; padding: 7px 5px; border-right: 1px solid var(--border); background: var(--bg-soft); display: flex; flex-direction: column; gap: 3px; overflow: auto; }
+  #cfgCard .cfg-tab { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; padding: 6px 7px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: 11.5px/1.25 inherit; text-align: left; cursor: pointer; }
+  #cfgCard .cfg-tab:hover { background: var(--hover); color: var(--text); }
+  #cfgCard .cfg-tab.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  #cfgCard .cfg-badge { font-style: normal; font-size: 9px; line-height: 1.2; padding: 1px 5px; border-radius: 4px; font-weight: 600; white-space: nowrap; }
+  #cfgCard .cfg-badge.save { color: var(--warn); background: rgba(217, 119, 6, .11); }
+  #cfgCard .cfg-badge.live { color: var(--ok); background: rgba(24, 128, 56, .10); }
+  #cfgCard .cfg-panes { flex: 1; min-width: 0; overflow: auto; }
+  #cfgCard .cfg-pane { display: none; padding: 10px 12px 12px; }
+  #cfgCard .cfg-pane.on { display: block; }
+  #cfgCard .cfg-note { font-size: 10.5px; line-height: 1.45; padding: 5px 7px; border-radius: 6px; margin-bottom: 8px; }
+  #cfgCard .cfg-note.save { color: var(--warn); background: rgba(217, 119, 6, .08); border: 1px solid rgba(217, 119, 6, .18); }
+  #cfgCard .cfg-note.live { color: var(--ok); background: rgba(24, 128, 56, .07); border: 1px solid rgba(24, 128, 56, .16); }
+  #cfgCard .cfg-row { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
   #cfgCard label { font-size: 10.5px; color: var(--muted); }
-  #cfgCard input, #cfgCard select, #cfgCard textarea {
-    background: var(--bg); color: var(--text); border: 1px solid var(--border-strong);
-    border-radius: 7px; padding: 5px 8px; font: 11.5px/1.4 ui-monospace, Consolas, monospace;
-  }
-  #cfgCard textarea { resize: vertical; min-height: 44px; }
-  #cfgCard .cfg-acts { display: flex; gap: 6px; margin-top: 8px; }
-  #cfgCard .cfg-shot-row { display: flex; align-items: center; gap: 8px; }
+  #cfgCard input, #cfgCard textarea { width: 100%; box-sizing: border-box; background: var(--bg); color: var(--text); border: 1px solid var(--border-strong); border-radius: 7px; padding: 5px 8px; font: 11.5px/1.4 ui-monospace, Consolas, monospace; }
+  #cfgCard select { width: 100%; box-sizing: border-box; background: var(--bg); color: var(--text); border: 1px solid var(--border-strong); border-radius: 7px; padding: 5px 8px; font: 11.5px/1.4 inherit; }
+  #cfgCard .cfg-inline { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  #cfgCard .cfg-help { font-size: 10.5px; line-height: 1.45; color: var(--muted); }
+  #cfgCard .cfg-shot-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   #cfgCard .cfg-shot-row .btn { padding: 5px 10px; font-size: 11px; }
+  #cfgCard .cfg-pane-acts { display: flex; gap: 6px; margin-top: 8px; }
+  #cfgCard .cfg-pane-acts .btn { padding: 5px 10px; font-size: 11px; }
   #cfgCard .cfg-save { flex: 1; background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+  #cfgCard .cfg-section { font-size: 10.5px; font-weight: 600; color: var(--muted); margin: 10px 0 5px; letter-spacing: .02em; }
 </style>
 </head>
 <body>
@@ -603,7 +608,7 @@
     <span class="hdr-acts">
       <span id="mcpStatus" class="mcp-dot off" title="正在检测 MCP 本地桥状态…">● MCP</span>
       <span id="tunnelStatus" class="mcp-dot pending" title="正在检测隧道状态…">● 隧道 检测中</span>
-      <button id="cfgToggle" class="hdr-btn" title="连接配置 / Settings"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+      <button id="cfgToggle" class="hdr-btn" title="侧栏设置 / Settings"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
       <button id="langToggle" class="hdr-btn" title="切换界面语言 (中 / EN)">EN</button>
       <button id="themeToggle" class="hdr-btn" title="切换浅色 / 深色主题"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg></button>
       <span id="qtime"></span>
@@ -611,25 +616,69 @@
     </span>
   </header>
   <div id="cfgCard">
-    <div class="cfg-title" data-i18n="cfg_title">连接本地桥 (GemSideMCP)</div>
-    <div class="cfg-row"><label data-i18n="cfg_url">本地桥地址</label><input id="cfgUrl" placeholder="http://127.0.0.1:8769" spellcheck="false"></div>
-    <div class="cfg-row"><label data-i18n="cfg_token">Sidecar Token（运行 setup.mjs 生成）</label><input id="cfgToken" placeholder="sc_..." spellcheck="false"></div>
-    <div class="cfg-row"><label data-i18n="cfg_mention">MCP 唤醒前缀</label><input id="cfgMention" placeholder="@GemSideMCP" spellcheck="false"></div>
-    <div class="cfg-row"><label data-i18n="cfg_cmd_mode">命令确认策略</label><select id="cfgCmdMode">
-      <option value="auto" data-i18n="cfg_cmd_auto">自动（仅高危）</option>
-      <option value="every" data-i18n="cfg_cmd_every">逐条确认</option>
-      <option value="full" data-i18n="cfg_cmd_full">完全（不审批）</option>
-    </select></div>
-    <div class="cfg-row"><label data-i18n="cfg_shot_perm">标签页截图权限</label>
-      <div class="cfg-shot-row">
-        <button id="cfgShotPerm" class="btn" data-i18n="cfg_shot_grant">允许截取标签页</button>
-        <span id="cfgShotState" class="muted"></span>
-      </div>
+    <div class="cfg-head">
+      <div class="cfg-title" data-i18n="cfg_title">侧栏设置</div>
+      <button id="cfgClose" class="cfg-close" data-i18n="cfg_close">关闭</button>
     </div>
-    <div class="cfg-acts">
-      <button id="cfgSave" class="btn cfg-save" data-i18n="cfg_save">测试并保存</button>
-      <button id="cfgRevoke" class="btn" data-i18n="cfg_revoke">撤销全部授权</button>
-      <button id="cfgClose" class="btn" data-i18n="cfg_close">取消</button>
+    <div class="cfg-layout">
+      <nav class="cfg-tabs" role="tablist" aria-label="Settings">
+        <button class="cfg-tab on" data-cfg-tab="bridge" role="tab" aria-selected="true">
+          <span data-i18n="cfg_tab_bridge">连接</span><em class="cfg-badge save" data-i18n="cfg_badge_save">保存生效</em>
+        </button>
+        <button class="cfg-tab" data-cfg-tab="tunnel" role="tab" aria-selected="false">
+          <span data-i18n="cfg_tab_tunnel">MCP 隧道</span><em class="cfg-badge live" data-i18n="cfg_badge_live">点击生效</em>
+        </button>
+        <button class="cfg-tab" data-cfg-tab="access" role="tab" aria-selected="false">
+          <span data-i18n="cfg_tab_access">权限</span><em class="cfg-badge live" data-i18n="cfg_badge_live">点击生效</em>
+        </button>
+      </nav>
+      <div class="cfg-panes">
+        <section class="cfg-pane on" data-cfg-pane="bridge" role="tabpanel">
+          <div class="cfg-note save" data-i18n="cfg_note_save">修改后点击「测试并保存」才生效；关闭设置不会保存未提交的修改。</div>
+          <div class="cfg-row"><label data-i18n="cfg_url">本地桥地址</label><input id="cfgUrl" placeholder="http://127.0.0.1:8769" spellcheck="false"></div>
+          <div class="cfg-row"><label data-i18n="cfg_token">Sidecar Token（运行 setup.mjs 生成）</label><input id="cfgToken" placeholder="sc_..." spellcheck="false"></div>
+          <div class="cfg-row"><label data-i18n="cfg_mention">MCP 唤醒前缀</label><input id="cfgMention" placeholder="@GemSideMCP" spellcheck="false"></div>
+          <div class="cfg-pane-acts">
+            <button id="cfgSave" class="btn cfg-save" data-i18n="cfg_save">测试并保存</button>
+          </div>
+        </section>
+        <section class="cfg-pane" data-cfg-pane="tunnel" role="tabpanel">
+          <div class="cfg-note live" data-i18n="cfg_note_live">本页操作点击即生效，不需要保存。</div>
+          <div class="cfg-row">
+            <label data-i18n="cfg_tunnel_mode_label">隧道模式</label>
+            <select id="tunnelMode" aria-label="MCP tunnel mode" title="MCP tunnel mode" disabled>
+              <option value="off" data-i18n="tunnel_mode_off">关闭</option>
+              <option value="keep" data-i18n="tunnel_mode_keep">保持开启</option>
+              <option value="auto" data-i18n="tunnel_mode_auto">随浏览器自动</option>
+            </select>
+          </div>
+          <div class="cfg-row">
+            <label data-i18n="cfg_tunnel_status_label">当前状态</label>
+            <div class="cfg-inline"><span id="tunnelCfgStatus" class="mcp-dot">● 隧道</span></div>
+          </div>
+          <div class="cfg-pane-acts">
+            <button id="tunnelRestart" class="btn" title="重启由桥托管的 MCP 隧道" disabled><span data-i18n="tunnel_restart">重启隧道</span></button>
+          </div>
+          <p class="cfg-help" data-i18n="cfg_tunnel_help">关闭：停止托管隧道；保持开启：不依赖浏览器持续运行；随浏览器自动：侧栏打开后启动，Chrome 完全关闭后停止。</p>
+          <p class="cfg-help" data-i18n="cfg_tunnel_health_help">状态灯会检查公网 /health、/mcp 的 OAuth 挑战和 OAuth 元数据。</p>
+        </section>
+        <section class="cfg-pane" data-cfg-pane="access" role="tabpanel">
+          <div class="cfg-note live" data-i18n="cfg_note_live">本页操作点击即生效，不需要保存。</div>
+          <div class="cfg-row"><label data-i18n="cfg_shot_perm">标签页截图权限</label>
+            <div class="cfg-shot-row">
+              <button id="cfgShotPerm" class="btn" data-i18n="cfg_shot_grant">允许截取标签页</button>
+              <span id="cfgShotState" class="muted"></span>
+            </div>
+          </div>
+          <div class="cfg-section" data-i18n="cfg_oauth_section">OAuth 授权</div>
+          <div class="cfg-row">
+            <span class="cfg-help" data-i18n="cfg_oauth_help">撤销后 Gemini 需要重新授权才能继续调用工具。</span>
+            <div class="cfg-pane-acts">
+              <button id="cfgRevoke" class="btn" data-i18n="cfg_revoke">撤销全部授权</button>
+            </div>
+          </div>
+        </section>
+      </div>
     </div>
   </div>
   <div id="wsbar">
@@ -653,15 +702,6 @@
       </span>
     </span>
     <button id="autoWakeBtn" class="on" title="自动唤醒总开关（目标提醒 / 后台任务完成）"><span data-i18n="auto_wake">自动唤醒</span></button>
-    <span class="tunnel-ctl">
-      <span class="tunnel-ctl-label" data-i18n="tunnel_mode_label">MCP 隧道</span>
-      <select id="tunnelMode" aria-label="MCP 隧道模式" title="MCP 隧道模式" disabled>
-        <option value="off" data-i18n="tunnel_mode_off">关闭</option>
-        <option value="keep" data-i18n="tunnel_mode_keep">保持开启</option>
-        <option value="auto" data-i18n="tunnel_mode_auto">随浏览器自动</option>
-      </select>
-      <button id="tunnelRestart" class="tunnel-restart" title="重启由桥托管的 MCP 隧道" disabled><span data-i18n="tunnel_restart">重启</span></button>
-    </span>
     <button id="webBtn" title="预览本地 HTML 或 localhost 开发网站"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span data-i18n="local_web">本地网站</span></button>
   </div>
   <div id="pushbar"></div>

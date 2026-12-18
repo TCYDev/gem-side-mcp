@@ -535,6 +535,12 @@ function renderTunnelStatus() {
   }
   el.textContent = text;
   el.title = title;
+  const cfgEl = document.getElementById('tunnelCfgStatus');
+  if (cfgEl) {
+    cfgEl.className = 'mcp-dot' + (online ? ' on' : offline ? ' off' : pending ? ' pending' : '');
+    cfgEl.textContent = text;
+    cfgEl.title = title;
+  }
 }
 async function loadTunnelState() {
   if (!TOKEN) return;
@@ -1385,7 +1391,7 @@ window.__gscShowPath = showPath;
       cat_content: '内容', btn_copy_reply: '复制回复', btn_save_img: '保存新图', btn_copy_code: '复制代码',
       cat_tools: '协作', btn_call_mcp: '调用 MCP', btn_retry_at: '补 @ 重发', btn_open_dir: '打开目录',
       tab_tools: '工具', tab_running: '运行中', tab_artifacts: '交付', tab_changes: '变更', tab_goals: '目标',
-      auto_wake: '自动唤醒', ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', tunnel_mode_label: 'MCP 隧道', tunnel_mode_off: '关闭', tunnel_mode_keep: '保持开启', tunnel_mode_auto: '随浏览器自动', tunnel_restart: '重启', cfg_cmd_mode: '命令确认策略', cfg_cmd_auto: '自动（仅高危）', cfg_cmd_every: '逐条确认', cfg_cmd_full: '完全（不审批）', cmd_mode_prefix: '命令', cmd_quick_auto: '自动', cmd_quick_every: '逐条', cmd_quick_full: '不审批', cfg_shot_perm: '标签页截图权限', cfg_shot_grant: '允许截取标签页', cfg_shot_revoke: '撤销标签页截图权限', cfg_shot_granted: '已授权', cfg_shot_not_granted: '未授权', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '取消',
+      auto_wake: '自动唤醒', ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '侧栏设置', cfg_tab_bridge: '连接', cfg_tab_tunnel: 'MCP 隧道', cfg_tab_access: '权限', cfg_badge_save: '保存生效', cfg_badge_live: '点击生效', cfg_note_save: '修改后点击「测试并保存」才生效；关闭设置不会保存未提交的修改。', cfg_note_live: '本页操作点击即生效，不需要保存。', cfg_tunnel_mode_label: '隧道模式', cfg_tunnel_status_label: '当前状态', cfg_tunnel_help: '关闭：停止托管隧道；保持开启：不依赖浏览器持续运行；随浏览器自动：侧栏打开后启动，Chrome 完全关闭后停止。', cfg_tunnel_health_help: '状态灯会检查公网 /health、/mcp 的 OAuth 挑战和 OAuth 元数据。', cfg_oauth_section: 'OAuth 授权', cfg_oauth_help: '撤销后 Gemini 需要重新授权才能继续调用工具。', tunnel_mode_off: '关闭', tunnel_mode_keep: '保持开启', tunnel_mode_auto: '随浏览器自动', tunnel_restart: '重启隧道', cmd_mode_prefix: '命令', cmd_quick_auto: '自动', cmd_quick_every: '逐条', cmd_quick_full: '不审批', cfg_shot_perm: '标签页截图权限', cfg_shot_grant: '允许截取标签页', cfg_shot_revoke: '撤销标签页截图权限', cfg_shot_granted: '已授权', cfg_shot_not_granted: '未授权', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '关闭',
     },
     en: {
       ws_switch: 'Switch', ws_ph: 'Workspace path, e.g. D:\\Projects\\my-app', quota_loading: 'Reading quota…',
@@ -1395,14 +1401,14 @@ window.__gscShowPath = showPath;
       cat_content: 'Data', btn_copy_reply: 'Copy Reply', btn_save_img: 'Save Img', btn_copy_code: 'Copy Code',
       cat_tools: 'MCP', btn_call_mcp: 'Call MCP', btn_retry_at: 'Retry @', btn_open_dir: 'Open Dir',
       tab_tools: 'Tools', tab_running: 'Active', tab_artifacts: 'Outputs', tab_changes: 'Diffs', tab_goals: 'Goals',
-      auto_wake: 'Auto-Wake', ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', tunnel_mode_label: 'MCP tunnel', tunnel_mode_off: 'Off', tunnel_mode_keep: 'Keep on', tunnel_mode_auto: 'Auto (browser session)', tunnel_restart: 'Restart', cfg_cmd_mode: 'Command confirmation policy', cfg_cmd_auto: 'Auto (high-risk only)', cfg_cmd_every: 'Confirm every command', cfg_cmd_full: 'Full (no approval)', cmd_mode_prefix: 'Cmd', cmd_quick_auto: 'Auto', cmd_quick_every: 'Every', cmd_quick_full: 'Full', cfg_shot_perm: 'Tab screenshot permission', cfg_shot_grant: 'Allow tab screenshots', cfg_shot_revoke: 'Revoke tab screenshot permission', cfg_shot_granted: 'Granted', cfg_shot_not_granted: 'Not granted', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
+      auto_wake: 'Auto-Wake', ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Sidepanel settings', cfg_tab_bridge: 'Connection', cfg_tab_tunnel: 'MCP tunnel', cfg_tab_access: 'Permissions', cfg_badge_save: 'Save to apply', cfg_badge_live: 'Applies on click', cfg_note_save: 'Changes take effect only after Test & Save. Closing settings discards unsaved changes.', cfg_note_live: 'Changes on this tab apply immediately; no save needed.', cfg_tunnel_mode_label: 'Tunnel mode', cfg_tunnel_status_label: 'Current status', cfg_tunnel_help: 'Off stops the managed tunnel; Keep on runs without the browser session; Auto starts after the side panel opens and stops after Chrome fully closes.', cfg_tunnel_health_help: 'The status pill checks public /health, the /mcp OAuth challenge, and OAuth metadata.', cfg_oauth_section: 'OAuth access', cfg_oauth_help: 'Revoking requires Gemini to authorize again before using tools.', tunnel_mode_off: 'Off', tunnel_mode_keep: 'Keep on', tunnel_mode_auto: 'Auto (browser session)', tunnel_restart: 'Restart tunnel', cmd_mode_prefix: 'Cmd', cmd_quick_auto: 'Auto', cmd_quick_every: 'Every', cmd_quick_full: 'Full', cfg_shot_perm: 'Tab screenshot permission', cfg_shot_grant: 'Allow tab screenshots', cfg_shot_revoke: 'Revoke tab screenshot permission', cfg_shot_granted: 'Granted', cfg_shot_not_granted: 'Not granted', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
     },
   };
 
   const TITLES = {
     zh: {
       mcpStatus: '正在检测 MCP 本地桥状态…',
-      cfgToggle: '连接配置 / Settings',
+      cfgToggle: '侧栏设置',
       langToggle: '切换界面语言 (中 / EN)',
       themeToggle: '切换浅色 / 深色主题',
       qrefresh: '刷新额度',
@@ -1428,7 +1434,7 @@ window.__gscShowPath = showPath;
     },
     en: {
       mcpStatus: 'Checking the local MCP bridge…',
-      cfgToggle: 'Connection settings',
+      cfgToggle: 'Sidepanel settings',
       langToggle: 'Switch interface language (中文 / EN)',
       themeToggle: 'Switch light / dark theme',
       qrefresh: 'Refresh quota',
@@ -1541,7 +1547,6 @@ window.__gscShowPath = showPath;
   const cfgSave = document.getElementById('cfgSave');
   const cfgClose = document.getElementById('cfgClose');
   const cfgRevoke = document.getElementById('cfgRevoke');
-  const cfgCmdMode = document.getElementById('cfgCmdMode');
   const cfgShotPerm = document.getElementById('cfgShotPerm');
   const cfgShotState = document.getElementById('cfgShotState');
   const cmdPolicyBtns = Array.from(document.querySelectorAll('[data-cmd-mode]'));
@@ -1549,7 +1554,6 @@ window.__gscShowPath = showPath;
   function renderCommandPolicy(mode) {
     const m = ['auto', 'every', 'full'].includes(mode) ? mode : 'auto';
     currentCmdMode = m;
-    if (cfgCmdMode) cfgCmdMode.value = m;
     for (const btn of cmdPolicyBtns) btn.classList.toggle('on', btn.dataset.cmdMode === m);
   }
   async function loadCommandPolicy() {
@@ -1559,7 +1563,7 @@ window.__gscShowPath = showPath;
       const jj = await r.json();
       renderCommandPolicy(jj.mode || 'auto');
     } catch (e) {
-      renderCommandPolicy(cfgCmdMode?.value || 'auto');
+      renderCommandPolicy(currentCmdMode || 'auto');
     }
   }
   window.__gscReloadCommandPolicy = loadCommandPolicy;
@@ -1580,7 +1584,6 @@ window.__gscShowPath = showPath;
       loadCommandPolicy();
     }
   }
-  if (cfgCmdMode) cfgCmdMode.onchange = () => applyCommandPolicy(cfgCmdMode.value || 'auto');
   for (const btn of cmdPolicyBtns) btn.onclick = () => applyCommandPolicy(btn.dataset.cmdMode || 'auto');
 
   async function refreshShotPermission() {
@@ -1614,13 +1617,30 @@ window.__gscShowPath = showPath;
     };
   }
 
+  const cfgTabs = Array.from(document.querySelectorAll('[data-cfg-tab]'));
+  const cfgPanes = Array.from(document.querySelectorAll('[data-cfg-pane]'));
+  let activeCfgTab = 'bridge';
+  function showCfgTab(name) {
+    const tab = ['bridge', 'tunnel', 'access'].includes(name) ? name : 'bridge';
+    activeCfgTab = tab;
+    for (const b of cfgTabs) {
+      const on = b.dataset.cfgTab === tab;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    for (const p of cfgPanes) p.classList.toggle('on', p.dataset.cfgPane === tab);
+    if (tab === 'tunnel') loadTunnelState();
+    if (tab === 'access') refreshShotPermission();
+  }
+  for (const b of cfgTabs) b.onclick = () => showCfgTab(b.dataset.cfgTab || 'bridge');
+
   function openCfg() {
     if (!cfgCard) return;
     if (cfgUrl) cfgUrl.value = API.replace(/\/api$/, '');
     if (cfgToken) cfgToken.value = TOKEN;
     if (cfgMention) cfgMention.value = MCP_MENTION;
     cfgCard.classList.add('on');
-    loadCommandPolicy();
+    showCfgTab(activeCfgTab);
     loadTunnelState();
     refreshShotPermission();
   }
