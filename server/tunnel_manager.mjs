@@ -1,8 +1,12 @@
-// Browser-lifecycle-managed Tailscale Funnel supervisor.
-// The bridge starts a FOREGROUND `tailscale funnel <port>` child only while
-// (a) the user enabled auto-tunnel, (b) the extension reports the side panel
-// has been opened in this browser session, and (c) heartbeats keep arriving
-// while that browser instance is alive.
+// Tailscale Funnel supervisor with three explicit modes:
+//   off   - no managed Funnel
+//   keep  - keep the managed Funnel running while the bridge is alive
+//   auto  - manage the Funnel for the browser/side-panel session only
+//
+// Auto mode starts a FOREGROUND `tailscale funnel <port>` child after the
+// extension reports that the side panel has been opened in this browser session
+// and keeps it alive while heartbeats arrive. Keep mode starts without any
+// browser heartbeat. Off mode stops the child.
 //
 // If Tailscale already has a background Funnel for this exact port (for example
 // from a previous manual `tailscale funnel --bg`), the manager ADOPTS it and
@@ -87,7 +91,7 @@ async function resolvePublicHost(host, type, timeoutMs) {
   throw new Error(lastError || 'public DNS lookup failed');
 }
 
-function fetchPublicHealth(publicUrl, address, timeoutMs) {
+function publicRequest(publicUrl, address, pathname, { timeoutMs, method = 'GET', headers = {}, body = '' } = {}) {
   const url = new URL(publicUrl);
   const host = url.hostname;
   const family = address.includes(':') ? 6 : 4;
@@ -103,43 +107,69 @@ function fetchPublicHealth(publicUrl, address, timeoutMs) {
       protocol: 'https:',
       hostname: host,
       port: url.port || 443,
-      path: '/health',
-      method: 'GET',
+      path: pathname,
+      method,
       servername: host,
       family,
-      headers: { Host: url.host, 'User-Agent': 'GemSideMCP-tunnel-health/1.0' },
+      headers: {
+        Host: url.host,
+        'User-Agent': 'GemSideMCP-tunnel-health/1.0',
+        ...(body ? { 'Content-Length': Buffer.byteLength(body) } : {}),
+        ...headers,
+      },
       lookup: (_hostname, opts, cb) => {
         if (opts && opts.all) cb(null, [{ address, family }]);
         else cb(null, address, family);
       },
       timeout: timeoutMs,
     }, (res) => {
-      let body = '';
+      let data = '';
       res.setEncoding('utf8');
       res.on('data', (chunk) => {
-        if (body.length < 16384) body += chunk;
+        if (data.length < 32768) data += chunk;
       });
-      res.on('end', () => {
-        if (res.statusCode !== 200) return done(new Error('HTTP ' + res.statusCode));
-        try {
-          const json = JSON.parse(body);
-          if (json && json.ok === true) done(null, { ok: true });
-          else done(new Error('/health did not return ok:true'));
-        } catch {
-          done(new Error('/health returned non-JSON'));
-        }
-      });
+      res.on('end', () => done(null, { statusCode: res.statusCode, headers: res.headers, body: data }));
       res.on('error', done);
     });
     req.on('timeout', () => {
       try { req.destroy(new Error('request timed out')); } catch {}
     });
     req.on('error', (e) => done(e));
+    if (body) req.write(body);
     req.end();
   });
 }
 
-export async function probePublicFunnel(publicUrl, { timeoutMs = 3000 } = {}) {
+async function assertPublicMcpReady(publicUrl, address, timeoutMs) {
+  const health = await publicRequest(publicUrl, address, '/health', { timeoutMs });
+  if (health.statusCode !== 200) throw new Error(`public /health returned HTTP ${health.statusCode}`);
+  let healthJson;
+  try {
+    healthJson = JSON.parse(health.body);
+  } catch {
+    throw new Error('public /health returned non-JSON');
+  }
+  if (!healthJson || healthJson.ok !== true) throw new Error('public /health did not return ok:true');
+
+  const mcp = await publicRequest(publicUrl, address, '/mcp', { timeoutMs });
+  if (mcp.statusCode !== 401) throw new Error(`public /mcp returned HTTP ${mcp.statusCode} (expected 401 OAuth challenge)`);
+  const challenge = String((mcp.headers && mcp.headers['www-authenticate']) || '');
+  if (!/^Bearer\b/i.test(challenge) || !/resource_metadata=/i.test(challenge)) {
+    throw new Error('public /mcp did not return an OAuth protected-resource challenge');
+  }
+
+  const oauth = await publicRequest(publicUrl, address, '/.well-known/oauth-protected-resource', { timeoutMs });
+  if (oauth.statusCode !== 200) throw new Error(`public OAuth metadata returned HTTP ${oauth.statusCode}`);
+  let metadata;
+  try {
+    metadata = JSON.parse(oauth.body);
+  } catch {
+    throw new Error('public OAuth metadata returned non-JSON');
+  }
+  if (!metadata || typeof metadata !== 'object') throw new Error('public OAuth metadata is invalid');
+}
+
+export async function probePublicFunnel(publicUrl, { timeoutMs = 5000 } = {}) {
   const url = new URL(publicUrl);
   if (url.protocol !== 'https:') throw new Error('public URL is not HTTPS');
   if (/^(localhost|127\.0\.0\.1|\[?::1\]?)$/i.test(url.hostname)) throw new Error('public URL points at localhost');
@@ -149,13 +179,13 @@ export async function probePublicFunnel(publicUrl, { timeoutMs = 3000 } = {}) {
   let lastError = null;
   for (const address of addresses.slice(0, 4)) {
     try {
-      await fetchPublicHealth(publicUrl, address, timeoutMs);
-      return { ok: true, host: url.hostname, via: address, addresses: addresses.slice(0, 4) };
+      await assertPublicMcpReady(publicUrl, address, timeoutMs);
+      return { ok: true, host: url.hostname, via: address, addresses: addresses.slice(0, 4), mcp: true };
     } catch (e) {
       lastError = e;
     }
   }
-  throw new Error('public /health unreachable: ' + String((lastError && lastError.message) || lastError || 'no ingress address'));
+  throw new Error('public MCP health check failed: ' + String((lastError && lastError.message) || lastError || 'no ingress address'));
 }
 
 export function createTunnelManager({
@@ -174,10 +204,11 @@ export function createTunnelManager({
   now = () => Date.now(),
 }) {
   const cfgFile = path.join(dataDir, 'tunnel_auto.json');
-  let enabled = false;
+  let mode = 'off';
   try {
     const j = JSON.parse(fs.readFileSync(cfgFile, 'utf8'));
-    if (typeof j.enabled === 'boolean') enabled = j.enabled;
+    if (j && ['off', 'keep', 'auto'].includes(j.mode)) mode = j.mode;
+    else if (typeof j.enabled === 'boolean') mode = j.enabled ? 'auto' : 'off';
   } catch {}
 
   let sessionId = '';
@@ -205,12 +236,20 @@ export function createTunnelManager({
   function saveCfg() {
     try {
       fs.mkdirSync(dataDir, { recursive: true });
-      fs.writeFileSync(cfgFile, JSON.stringify({ enabled }), { encoding: 'utf8', mode: 0o600 });
+      fs.writeFileSync(cfgFile, JSON.stringify({ mode }), { encoding: 'utf8', mode: 0o600 });
     } catch {}
   }
 
   function heartbeatFresh() {
     return lastHeartbeatAt > 0 && now() - lastHeartbeatAt <= graceMs;
+  }
+
+  function autoBrowsing() {
+    return mode === 'auto' && active && heartbeatFresh();
+  }
+
+  function wantsManagedTunnel() {
+    return mode === 'keep' || autoBrowsing();
   }
 
   function setPublicHealth(state, errorText = '', checkedAt = publicHealth.checkedAt) {
@@ -243,7 +282,7 @@ export function createTunnelManager({
   function maybeCheckPublicHealth() {
     if (!publicEligible || !publicUrl) return;
     if (!(child || adopted) || !publicStartedAt) return;
-    if (!enabled || !active || !heartbeatFresh()) return;
+    if (mode === 'off') return;
     if (now() - publicStartedAt < publicGraceMs) return;
     if (publicInFlight) return;
     if (publicLastCheckAt && now() - publicLastCheckAt < publicCheckMs) return;
@@ -251,7 +290,7 @@ export function createTunnelManager({
     publicInFlight = true;
     const generation = publicGeneration;
     Promise.resolve()
-      .then(() => publicHealthFn(publicUrl, { timeoutMs: 3000 }))
+      .then(() => publicHealthFn(publicUrl, { timeoutMs: 5000 }))
       .then((result) => {
         if (generation !== publicGeneration || disposed || !(child || adopted)) return;
         if (result && result.ok) {
@@ -272,8 +311,9 @@ export function createTunnelManager({
 
   function state() {
     return {
-      enabled,
-      active: !!(enabled && active && heartbeatFresh()),
+      enabled: mode !== 'off',
+      mode,
+      active: !!(mode !== 'off' && active && heartbeatFresh()),
       running: !!(child || adopted),
       managed: adopted ? 'adopted' : (child ? 'foreground' : ''),
       error: error || '',
@@ -413,7 +453,7 @@ export function createTunnelManager({
   }
 
   function startIfNeeded() {
-    if (disposed || !enabled || !active || !heartbeatFresh()) return;
+    if (disposed || !wantsManagedTunnel()) return;
     if (child || adopted) return;
     if (now() - lastStartAttempt < 30000) return;
     lastStartAttempt = now();
@@ -432,17 +472,17 @@ export function createTunnelManager({
       return;
     }
     if (probe.state === 'other') {
-      error = 'Tailscale 的 443 端口上已有其他 Serve/Funnel 条目（文件、文本、TCP 转发或指向其他端口）；为避免改动它们，自动隧道不会启动。用 tailscale funnel status 查看并手动处理后再试。';
+      error = 'Tailscale 的 443 端口上已有其他 Serve/Funnel 条目（文件、文本、TCP 转发或指向其他端口）；为避免改动它们，MCP 隧道不会启动。用 tailscale funnel status 查看并手动处理后再试。';
       notify();
       return;
     }
     if (probe.state === 'external') {
-      error = '已有另一个前台 tailscale funnel 指向本端口；自动隧道不接管它。请先结束那个进程。';
+      error = '已有另一个前台 tailscale funnel 指向本端口；MCP 隧道不接管它。请先结束那个进程。';
       notify();
       return;
     }
     if (probe.state === 'private') {
-      error = '已有指向本端口的 Tailscale Serve，但没有开启 Funnel（只在 tailnet 内可见）；自动隧道不改动它。';
+      error = '已有指向本端口的 Tailscale Serve，但没有开启 Funnel（只在 tailnet 内可见）；MCP 隧道不改动它。';
       notify();
       return;
     }
@@ -489,7 +529,7 @@ export function createTunnelManager({
 
   function tick() {
     if (disposed) return;
-    if (!enabled || !heartbeatFresh() || !active) {
+    if (!wantsManagedTunnel()) {
       if (child || adopted) {
         stopManaged();
         notify();
@@ -501,14 +541,27 @@ export function createTunnelManager({
   }
 
   function config(patch = {}) {
-    if (patch.enabled !== undefined) {
-      enabled = !!patch.enabled;
+    let nextMode = mode;
+    if (patch.mode !== undefined) {
+      if (!['off', 'keep', 'auto'].includes(patch.mode)) throw new Error('invalid tunnel mode');
+      nextMode = patch.mode;
+    } else if (typeof patch.enabled === 'boolean') {
+      // Backward compatibility with older Side Panel builds.
+      nextMode = patch.enabled ? 'auto' : 'off';
+    }
+    if (nextMode !== mode) {
+      mode = nextMode;
       saveCfg();
-      if (!enabled) {
+      lastStartAttempt = 0;
+      if (mode === 'off') {
         active = false;
         lastHeartbeatAt = 0;
         stopManaged();
         error = '';
+      } else if (!wantsManagedTunnel()) {
+        if (child || adopted) stopManaged();
+      } else {
+        startIfNeeded();
       }
       notify();
     }
@@ -522,15 +575,25 @@ export function createTunnelManager({
       // A new browser session must explicitly activate (open the side panel)
       // before the tunnel can start; do not inherit the previous session.
       active = false;
-      if (child || adopted) stopManaged();
+      if ((child || adopted) && mode === 'auto') stopManaged();
     }
     active = payload.active === true;
     lastHeartbeatAt = now();
-    if (!enabled || !active) {
+    if (mode !== 'keep' && !wantsManagedTunnel()) {
       if (child || adopted) stopManaged();
       error = '';
     }
     startIfNeeded();
+    notify();
+    return state();
+  }
+
+  function restart() {
+    if (mode === 'off') return state();
+    lastStartAttempt = 0;
+    error = '';
+    if (child || adopted) stopManaged();
+    if (wantsManagedTunnel()) startIfNeeded();
     notify();
     return state();
   }
@@ -546,11 +609,16 @@ export function createTunnelManager({
     disposed = true;
     clearInterval(timer);
     stopManaged();
+    process.removeListener('exit', handleExit);
+  }
+
+  function handleExit() {
+    try { stopManaged(); } catch {}
   }
 
   const timer = setInterval(tick, Math.max(200, tickMs));
   timer.unref?.();
-  process.once('exit', () => { try { stopManaged(); } catch {} });
+  process.once('exit', handleExit);
 
-  return { state, config, heartbeat, tick, stop, dispose };
+  return { state, config, heartbeat, restart, tick, stop, dispose };
 }

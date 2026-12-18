@@ -132,14 +132,16 @@ try {
   check(serverSrc.includes('PREVIEW_CSP') && serverSrc.includes("if (role === 'sidecar' && (!sidecarOnly || previewOnly))"), 'preview CSP and sidecar preview removal');
   const bgSrc2 = fs.readFileSync(path.join(HERE, '..', 'extension', 'background.js'), 'utf8');
   check(/pickGeminiTab/.test(bgSrc2) && /tunnelHeartbeat/.test(bgSrc2) && /gsc-tunnel-activate/.test(bgSrc2), 'single-target wake and tunnel heartbeat present');
-  check(/tunnelBtn/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.js'), 'utf8')) && /id="tunnelBtn"/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.html'), 'utf8')), 'auto tunnel toggle in toolbar');
   const panelJs2 = fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.js'), 'utf8');
-  check(panelJs2.includes("tunnel_toggle: '自动隧道'") && panelJs2.includes('不是手动隧道总开关') && /data-i18n="tunnel_toggle">自动隧道</.test(panelHtml), 'auto tunnel feature switch is clearly labelled');
+  check(/id="tunnelMode"/.test(panelHtml) && /id="tunnelRestart"/.test(panelHtml) && panelJs2.includes('setTunnelMode') && panelJs2.includes('restartTunnel'), 'MCP tunnel mode selector and restart button in toolbar');
+  check(panelJs2.includes("tunnel_mode_off: '关闭'") && panelJs2.includes("tunnel_mode_keep: '保持开启'") && panelJs2.includes("tunnel_mode_auto: '随浏览器自动'"), 'MCP tunnel modes are labelled');
   check(panelJs2.includes('function openCfg') && panelJs2.includes('cfgToggle.onclick'), 'settings gear handler present');
   check(panelJs2.includes('publicHealth') && panelJs2.includes('public endpoint is unreachable'), 'Side Panel warns when the tunnel process is up but public access is unavailable');
   check(/id="mcpStatus"[\s\S]{0,300}id="tunnelStatus"/.test(panelHtml) && panelJs2.includes('function renderTunnelStatus') && panelJs2.includes('● 隧道 在线'), 'tunnel status indicator mirrors the MCP indicator and sits beside it');
   check(/data-cmd-mode="auto"/.test(panelHtml) && !/id="gateToggle"/.test(panelHtml), 'command policy replaces high-risk toggle');
-  check(fs.readFileSync(path.join(HERE, '..', 'server', 'tunnel_manager.mjs'), 'utf8').includes('adopted'), 'tunnel manager can adopt same-port Funnel');
+  const tunSrc = fs.readFileSync(path.join(HERE, '..', 'server', 'tunnel_manager.mjs'), 'utf8');
+  check(tunSrc.includes('adopted'), 'tunnel manager can adopt same-port Funnel');
+  check(tunSrc.includes("'/mcp'") && tunSrc.includes('oauth-protected-resource') && tunSrc.includes('www-authenticate'), 'public health check verifies the MCP OAuth challenge');
   const bgSrc = fs.readFileSync(path.join(HERE, '..', 'extension', 'background.js'), 'utf8');
   check(bgSrc.includes("files: ['gemini-selectors.js', 'content.js']"), 'background re-injects selector module');
   check(/gsc-reinject/.test(bgSrc) && /gscContentCleanup/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')) && /gsc-ping/.test(bgSrc) && /gsc-ping/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')) && /gsc-reinject/.test(panelJs2), 'content script re-injection is verifiable');
@@ -309,6 +311,12 @@ try {
   await fetch(SIDE + '/api/tunnel/config', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ enabled: false }) });
   const tun1 = await (await fetch(SIDE + '/api/tunnel/state', { headers: H() })).json();
   check(tun1.enabled === false && tun1.running === false, 'auto tunnel disable stops manager');
+  const tunKeep = await fetch(SIDE + '/api/tunnel/config', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'keep' }) });
+  check(tunKeep.status === 200 && (await tunKeep.json()).mode === 'keep', 'tunnel keep mode accepted');
+  const tunRestart = await fetch(SIDE + '/api/tunnel/restart', { method: 'POST', headers: H() });
+  check(tunRestart.status === 200 && (await tunRestart.json()).mode === 'keep', 'tunnel restart endpoint accepted');
+  await fetch(SIDE + '/api/tunnel/config', { method: 'POST', headers: { ...H(), 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'off' }) });
+  check((await (await fetch(SIDE + '/api/tunnel/state', { headers: H() })).json()).mode === 'off', 'tunnel off mode accepted');
 
   // S1/S3 run_cmd cross-platform + PATH
   const echo = await tool('run_cmd', { cmd: 'echo GSC_OK' });
@@ -673,6 +681,56 @@ try {
     const good = m.state().publicHealth;
     check(good.state === 'ok', 'tunnel manager public health recovers after a failed check', JSON.stringify(good));
     m.stop(); m.config({ enabled: false }); m.dispose();
+  }
+
+  {
+    const dir = path.join(tdir, 'mode-auto');
+    const spawned = [];
+    const spawnFn = () => {
+      const c = new EventEmitter();
+      c.stdout = new EventEmitter();
+      c.stderr = new EventEmitter();
+      spawned.push(c);
+      return c;
+    };
+    const m = createTunnelManager({ dataDir: dir, port: 8768, bin: 'tailscale', execFn: () => ({ status: 0, stdout: '{}' }), spawnFn, tickMs: 3600000 });
+    m.config({ mode: 'auto' });
+    m.tick();
+    check(m.state().running === false && spawned.length === 0, 'auto mode waits for a browser heartbeat');
+    m.heartbeat({ sessionId: 'auto', active: true });
+    check(m.state().running === true && spawned.length === 1, 'auto mode starts after explicit activation');
+    m.config({ mode: 'off' }); m.dispose();
+  }
+
+  {
+    const dir = path.join(tdir, 'mode-keep');
+    const spawned = [];
+    const spawnFn = () => {
+      const c = new EventEmitter();
+      c.stdout = new EventEmitter();
+      c.stderr = new EventEmitter();
+      spawned.push(c);
+      return c;
+    };
+    const m = createTunnelManager({ dataDir: dir, port: 8768, bin: 'tailscale', execFn: () => ({ status: 0, stdout: '{}' }), spawnFn, tickMs: 3600000 });
+    m.config({ mode: 'keep' });
+    check(m.state().running === true && spawned.length === 1, 'keep mode starts without a browser heartbeat');
+    m.heartbeat({ sessionId: 'keep', active: false });
+    check(m.state().running === true, 'keep mode ignores heartbeat loss');
+    const restarted = m.restart();
+    check(restarted.running === true && spawned.length === 2, 'tunnel restart relaunches the managed bridge tunnel');
+    m.config({ mode: 'off' });
+    check(m.state().running === false && /"mode":"off"/.test(fs.readFileSync(path.join(dir, 'tunnel_auto.json'), 'utf8')), 'off mode stops and persists the tunnel mode');
+    m.dispose();
+  }
+
+  {
+    const dir = path.join(tdir, 'mode-migrate');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'tunnel_auto.json'), JSON.stringify({ enabled: true }), 'utf8');
+    const m = createTunnelManager({ dataDir: dir, port: 8768, bin: '', execFn: () => ({ status: 0, stdout: '{}' }), tickMs: 3600000 });
+    check(m.state().mode === 'auto' && m.state().enabled === true, 'legacy enabled config migrates to auto mode');
+    m.config({ mode: 'off' }); m.dispose();
   }
 
   {

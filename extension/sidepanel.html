@@ -483,28 +483,19 @@
       color: var(--ok); cursor: pointer; transition: all .18s ease;
     }
     #autoWakeBtn.off { border-color: rgba(217, 48, 37, .42); background: rgba(217, 48, 37, .10); color: var(--err); }
-    #tunnelBtn {
-      display: inline-flex; align-items: center; gap: 4px; margin-left: 4px;
-      font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px;
-      border: 1px solid var(--border-strong); background: var(--bg-soft); color: var(--muted);
-      cursor: pointer; transition: all .18s ease;
+    .tunnel-ctl { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; }
+    .tunnel-ctl-label { font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+    #tunnelMode {
+      height: 24px; padding: 0 5px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); font: 11px/1 inherit; cursor: pointer;
     }
-    #tunnelBtn:hover { filter: brightness(0.97); }
-    #tunnelBtn .gt-pill {
-      width: 20px; height: 11px; border-radius: 99px; position: relative;
-      background: rgba(128, 128, 128, .35); transition: background .18s; flex: none;
+    #tunnelMode:disabled { opacity: .55; cursor: not-allowed; }
+    .tunnel-restart {
+      height: 24px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--bg-soft); color: var(--text); font: 11px/1 inherit; cursor: pointer;
     }
-    #tunnelBtn .gt-pill::after {
-      content: ''; position: absolute; top: 1.5px; left: 1.5px; width: 8px; height: 8px;
-      border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25);
-      transition: transform .18s ease;
-    }
-    #tunnelBtn.on { border-color: rgba(24, 128, 56, .42); background: rgba(24, 128, 56, .13); color: var(--ok); }
-    #tunnelBtn.on .gt-pill { background: var(--ok); }
-    #tunnelBtn.on .gt-pill::after { transform: translateX(9px); }
-    #tunnelBtn.warn { border-color: rgba(217, 119, 6, .5); background: rgba(217, 119, 6, .12); color: #b45309; }
-    #tunnelBtn.warn .gt-pill { background: #d97706; }
-    #tunnelBtn.off { color: var(--muted); }
+    .tunnel-restart:hover:not(:disabled) { background: var(--hover); }
+    .tunnel-restart:disabled { opacity: .45; cursor: not-allowed; }
   .row-cite { opacity: 0; border: 0; background: transparent; cursor: pointer; font-size: 12px; padding: 1px 4px; border-radius: 4px; color: var(--muted); }
   .row:hover .row-cite { opacity: 1; }
   .row-cite:hover { background: var(--accent-soft); color: var(--accent); }
@@ -662,7 +653,15 @@
       </span>
     </span>
     <button id="autoWakeBtn" class="on" title="自动唤醒总开关（目标提醒 / 后台任务完成）"><span data-i18n="auto_wake">自动唤醒</span></button>
-    <button id="tunnelBtn" class="off" title="自动隧道功能（仅 Tailscale；随浏览器启停其托管的 Funnel，不是手动隧道总开关）"><svg class="ico" viewBox="0 0 24 24"><path d="M17.5 19H7a5 5 0 0 1-.9-9.9A7 7 0 0 1 19.5 11a4 4 0 0 1-2 8z"/></svg><span data-i18n="tunnel_toggle">自动隧道</span><span class="gt-pill"></span></button>
+    <span class="tunnel-ctl">
+      <span class="tunnel-ctl-label" data-i18n="tunnel_mode_label">MCP 隧道</span>
+      <select id="tunnelMode" aria-label="MCP 隧道模式" title="MCP 隧道模式" disabled>
+        <option value="off" data-i18n="tunnel_mode_off">关闭</option>
+        <option value="keep" data-i18n="tunnel_mode_keep">保持开启</option>
+        <option value="auto" data-i18n="tunnel_mode_auto">随浏览器自动</option>
+      </select>
+      <button id="tunnelRestart" class="tunnel-restart" title="重启由桥托管的 MCP 隧道" disabled><span data-i18n="tunnel_restart">重启</span></button>
+    </span>
     <button id="webBtn" title="预览本地 HTML 或 localhost 开发网站"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span data-i18n="local_web">本地网站</span></button>
   </div>
   <div id="pushbar"></div>

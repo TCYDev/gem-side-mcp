@@ -6,26 +6,26 @@ Gemini Web 运行在云端，它需要能通过 **HTTPS** 访问你本机的桥�
 > 隧道本身只负责转发；真正的访问控制由 GemSideMCP 的 OAuth Approval PIN、Sidecar Token 和权限模式完成。
 > 但隧道 URL 一旦公开，**任何知道地址的人都能访问 `/authorize` 页面**——所以 Approval PIN 不要泄露，不用时关掉隧道更稳妥。
 
-## 随浏览器启停（可选，仅 Tailscale）
+## MCP 隧道模式（可选，仅 Tailscale）
 
-顶栏 **「隧道」** 开关（默认关闭）。打开后：
+顶栏 **「MCP 隧道」** 三态选择器（默认 **关闭**）：
 
-- 当前浏览器会话里打开过侧栏 → 桥以**前台子进程**运行 `tailscale funnel 8768`；
-- 扩展后台每分钟发心跳；**仅关闭侧栏不会关闭隧道**；
-- 关闭浏览器实例后心跳停止，约 2–3 分钟后桥自动结束该子进程；
-- 重新打开浏览器并打开侧栏 → 重新启动；
-- 桥未运行或在标准安装位置（Windows `Program Files\Tailscale`，macOS `/Applications/Tailscale.app`、`/usr/local/bin`、`/opt/homebrew/bin`，Linux `/usr/bin`、`/usr/sbin`、`/usr/local/bin`）找不到 `tailscale` 时不会启动；桥不会从 PATH 里找它（避免被同名程序冒充），装在别处请用环境变量 `MCP_TAILSCALE_BIN` 指定完整路径；按钮悬停提示会显示错误；Cloudflare 快速隧道地址每次会变，不适用；
-- 如果已有指向桥端口的后台 Funnel（例如手动 `--bg`），自动模式会**接管**它，关闭浏览器或关闭自动模式时只删除这一条（`tailscale funnel --https=443 off`），**不会** `tailscale funnel reset`，其他 Serve/Funnel 配置保持不动；
-- 443 端口上若还有别的条目（文件/文本、指向其他端口的代理、TCP 转发、另一个前台会话），自动模式不会启动，按钮会提示，请先用 `tailscale funnel status` 查看并自行处理；
+- **关闭**：桥停止并移除它托管的前台 `tailscale funnel 8768`。
+- **保持开启**：桥托管前台 `tailscale funnel 8768`，不依赖浏览器心跳；只要桥进程还活着就保持运行，直到切回关闭或桥退出。桥重启后按保存的模式恢复。
+- **随浏览器自动**：当前浏览器会话里打开过侧栏 → 启动；扩展后台每分钟发心跳；**仅关闭侧栏不会关闭隧道**；关闭浏览器实例后心跳停止，约 2–3 分钟后桥自动结束该子进程；重新打开浏览器并打开侧栏 → 重新启动。
+- 顶栏 **「重启」** 按钮：重启桥托管的 Funnel。顶栏 **「隧道」** 状态灯检查公网 `/health`、`/mcp` 的 401 OAuth 挑战和 OAuth 元数据。
+- 桥未运行或在标准安装位置（Windows `Program Files\Tailscale`，macOS `/Applications/Tailscale.app`、`/usr/local/bin`、`/opt/homebrew/bin`，Linux `/usr/bin`、`/usr/sbin`、`/usr/local/bin`）找不到 `tailscale` 时不会启动；桥不会从 PATH 里找它（避免被同名程序冒充），装在别处请用环境变量 `MCP_TAILSCALE_BIN` 指定完整路径；悬停提示会显示错误；Cloudflare 快速隧道地址每次会变，不适用；
+- 如果已有指向桥端口的后台 Funnel（例如手动 `--bg`），托管模式会**接管**它，托管模式停止时只删除这一条（`tailscale funnel --https=443 off`），**不会** `tailscale funnel reset`，其他 Serve/Funnel 配置保持不动；
+- 443 端口上若还有别的条目（文件/文本、指向其他端口的代理、TCP 转发、另一个前台会话），托管模式不会启动，界面会提示，请先用 `tailscale funnel status` 查看并自行处理；
 - 也可以继续手动运行 `node scripts/tunnel.mjs --foreground`，两者互不影响（但不要同时占用同一 Funnel）。
 
 ## 实测验证（2026-12-16，Windows）
 
-- Chrome 完全关闭（Chrome 进程数为 0）后，自动隧道在心跳宽限期内停止：状态从 `active:true / running:true / managed:"foreground"` 变为 `enabled:true / active:false / running:false / managed:""`。
+- 在 **随浏览器自动** 模式下，Chrome 完全关闭（Chrome 进程数为 0）后在心跳宽限期内停止：状态从 `active:true / running:true / managed:"foreground"` 变为 `mode:"auto" / active:false / running:false / managed:""`。
 - 停止后 `tailscale funnel status --json` 返回 `{}`，公网地址的 `/health` 无法访问。
 - 停止过程没有执行 `tailscale funnel reset`；正常停止后引擎状态中的 `error` 为空（1.0.16 起修复了此前残留的 `tailscale 已退出（1）` 显示）。
 
-Field verification (Windows, 2026-12-16): after Chrome fully exited (0 processes), the auto tunnel stopped within the heartbeat grace window; `tailscale funnel status --json` was empty and the public `/health` was unreachable. No `tailscale funnel reset` was run, and the engine state's `error` stays empty on an intentional stop since 1.0.16.
+Field verification (Windows, 2026-12-16): in Auto mode, after Chrome fully exited (0 processes), the managed tunnel stopped within the heartbeat grace window; `tailscale funnel status --json` was empty and the public `/health` was unreachable. No `tailscale funnel reset` was run, and the engine state's `error` stays empty on an intentional stop since 1.0.16.
 
 ## 一键脚本
 

@@ -466,38 +466,41 @@ if (autoWakeBtn) {
 }
 loadAutoWake();
 
-// 隧道开关（顶栏）：随浏览器会话启停 Tailscale Funnel
-const tunnelBtn = document.getElementById('tunnelBtn');
-let tunnelState = { enabled: false, active: false, running: false, managed: '', error: '', publicHealth: { state: 'disabled', error: '' } };
+// MCP 隧道控制（三态）：关闭 / 保持开启 / 随浏览器自动
+const tunnelModeSel = document.getElementById('tunnelMode');
+const tunnelRestartBtn = document.getElementById('tunnelRestart');
+let tunnelState = { enabled: false, mode: 'off', active: false, running: false, managed: '', error: '', publicHealth: { state: 'disabled', error: '' } };
 let tunnelKnown = false;
+let tunnelBusy = false;
+function tunnelModeOf() {
+  if (tunnelState && ['off', 'keep', 'auto'].includes(tunnelState.mode)) return tunnelState.mode;
+  return tunnelState && tunnelState.enabled ? 'auto' : 'off';
+}
+function tunnelModeLabel(mode) {
+  if (mode === 'keep') return L('保持开启', 'Keep on');
+  if (mode === 'auto') return L('随浏览器自动', 'Auto (browser session)');
+  return L('关闭', 'Off');
+}
 function renderTunnel() {
-  renderTunnelStatus();
-  if (!tunnelBtn) return;
-  const en = !!tunnelState.enabled;
-  const run = !!tunnelState.running;
-  const pub = tunnelState.publicHealth || {};
-  const publicBad = en && run && pub.state === 'unreachable';
-  tunnelBtn.classList.toggle('on', en && run && !publicBad);
-  tunnelBtn.classList.toggle('warn', (en && !run) || publicBad);
-  tunnelBtn.classList.toggle('off', !en);
-  let title;
-  if (!en) title = L('自动隧道功能未启用（只管理由它启动或接管的 Tailscale Funnel）', 'Auto tunnel feature is off (only manages the Tailscale Funnel it starts or adopts)');
-  else if (run) {
-    if (publicBad) {
-      title = L('自动隧道功能已开启，但它托管的 Tailscale Funnel 公网不可达', 'Auto tunnel feature is on, but its managed Tailscale Funnel is unreachable publicly') + (pub.error ? '：' + pub.error : '');
-    } else if (pub.state === 'pending') {
-      title = L('自动隧道功能已开启，正在检查其托管的 Tailscale Funnel 公网可达性', 'Auto tunnel feature is on; checking public reachability of its managed Tailscale Funnel');
-    } else {
-      title = L('自动隧道功能已开启；它托管的 Tailscale Funnel 运行中', 'Auto tunnel feature is on; its managed Tailscale Funnel is running') + (pub.state === 'ok' ? L('（公网可达）', ' (public endpoint reachable)') : '') + (tunnelState.managed === 'adopted' ? L('（已接管现有 Funnel）', ' (adopted existing Funnel)') : '');
-    }
+  const mode = tunnelModeOf();
+  if (tunnelModeSel) {
+    if (tunnelModeSel.value !== mode) tunnelModeSel.value = mode;
+    tunnelModeSel.disabled = tunnelBusy || !tunnelKnown;
+    tunnelModeSel.title = L('MCP 隧道模式：关闭 / 保持开启 / 随浏览器自动', 'MCP tunnel mode: Off / Keep on / Auto (browser session)');
   }
-  else title = L('自动隧道功能已开启，但自动托管的 Tailscale Funnel 未运行', 'Auto tunnel feature is on, but its managed Tailscale Funnel is not running') + (tunnelState.error ? '：' + tunnelState.error : '');
-  tunnelBtn.title = title;
+  if (tunnelRestartBtn) {
+    tunnelRestartBtn.disabled = tunnelBusy || !tunnelKnown || mode === 'off';
+    tunnelRestartBtn.title = mode === 'off'
+      ? L('先切换到“保持开启”或“随浏览器自动”再重启', 'Select Keep on or Auto before restarting')
+      : L('重启由桥托管的 MCP 隧道', 'Restart the MCP tunnel managed by the bridge');
+  }
+  renderTunnelStatus();
 }
 function renderTunnelStatus() {
   const el = document.getElementById('tunnelStatus');
   if (!el) return;
-  const en = !!tunnelState.enabled;
+  const mode = tunnelModeOf();
+  const en = mode !== 'off';
   const run = !!tunnelState.running;
   const pub = tunnelState.publicHealth || {};
   const online = tunnelKnown && en && run && pub.state === 'ok';
@@ -510,25 +513,25 @@ function renderTunnelStatus() {
   let title;
   if (!tunnelKnown) {
     text = L('● 隧道 检测中', '● Tunnel Checking');
-    title = L('正在检测隧道状态…', 'Checking the tunnel status…');
+    title = L('正在检测 MCP 隧道状态…', 'Checking the MCP tunnel status…');
   } else if (!en) {
     text = L('● 隧道 关闭', '● Tunnel Off');
-    title = L('自动隧道功能未启用；状态灯不跟踪额外的隧道配置', 'Auto tunnel feature is off; this indicator does not track separate tunnel configuration');
+    title = L('MCP 隧道已关闭；状态灯不跟踪额外的隧道配置', 'MCP tunnel is off; this indicator does not track separate tunnel configuration');
   } else if (online) {
     text = L('● 隧道 在线', '● Tunnel Online');
-    title = L('自动隧道托管的 Tailscale Funnel 公网可达', 'The Tailscale Funnel managed by the auto tunnel is publicly reachable');
+    title = L('MCP 隧道公网可达', 'MCP tunnel is publicly reachable') + '（' + tunnelModeLabel(mode) + '）';
   } else if (offline) {
     text = L('● 隧道 离线', '● Tunnel Offline');
     const reason = !run
       ? (tunnelState.error || L('隧道进程未运行', 'tunnel process is not running'))
       : (pub.error || L('公网不可达', 'public endpoint is unreachable'));
-    title = L('自动隧道托管的 Tailscale Funnel 不可用', 'The Tailscale Funnel managed by the auto tunnel is unavailable') + '：' + reason;
+    title = L('MCP 隧道不可用', 'MCP tunnel is unavailable') + '：' + reason;
   } else if (run && pub.state !== 'pending') {
     text = L('● 隧道 运行中', '● Tunnel Running');
-    title = L('自动隧道托管的 Tailscale Funnel 运行中（未验证公网可达性）', 'The Tailscale Funnel managed by the auto tunnel is running (public reachability is not verified)');
+    title = L('MCP 隧道进程运行中（尚未验证公网可达性）', 'MCP tunnel process is running (public reachability is not verified)');
   } else {
     text = L('● 隧道 检测中', '● Tunnel Checking');
-    title = L('正在检测自动隧道托管的 Tailscale Funnel 公网可达性', 'Checking public reachability of the Tailscale Funnel managed by the auto tunnel');
+    title = L('正在检测 MCP 隧道的公网可达性', 'Checking public reachability of the MCP tunnel');
   }
   el.textContent = text;
   el.title = title;
@@ -544,28 +547,67 @@ async function loadTunnelState() {
     renderTunnel();
   } catch {}
 }
-async function toggleTunnel() {
-  const next = !tunnelState.enabled;
+async function activateTunnelSession() {
+  try { await chrome.runtime.sendMessage({ type: 'gsc-tunnel-activate' }); } catch {}
+}
+async function setTunnelMode(next) {
+  if (!['off', 'keep', 'auto'].includes(next) || tunnelBusy) return;
+  const prev = tunnelModeOf();
+  if (next === prev) return;
+  tunnelBusy = true;
+  renderTunnel();
   try {
     const r = await fetch(API + '/tunnel/config', {
       method: 'POST',
       headers: authHeaders({ 'content-type': 'application/json' }),
-      body: JSON.stringify({ enabled: next }),
+      body: JSON.stringify({ mode: next, enabled: next !== 'off' }),
     });
     const jj = await r.json().catch(() => ({}));
     if (!r.ok || !jj.ok) throw new Error(jj.error || ('HTTP ' + r.status));
     tunnelState = { ...tunnelState, ...jj };
-    if (next) {
-      try { await chrome.runtime.sendMessage({ type: 'gsc-tunnel-activate' }); } catch {}
-    }
-    renderTunnel();
+    if (typeof tunnelState.mode !== 'string') tunnelState.mode = next;
+    tunnelKnown = true;
+    if (next !== 'off') await activateTunnelSession();
     setTimeout(loadTunnelState, 600);
     setTimeout(loadTunnelState, 1600);
-    if (!next) msg(L('自动隧道功能已关闭：由自动模式启动或接管的 Tailscale Funnel 已停止并移除', 'Auto tunnel feature off: the Tailscale Funnel started or adopted by auto mode was stopped and removed'));
-    else msg(L('自动隧道功能已启用：侧栏在线时启动 Tailscale Funnel，关闭浏览器约 2–3 分钟后自动关闭', 'Auto tunnel feature on: starts Tailscale Funnel while the side panel is active and stops it ~2–3 min after the browser closes'));
-  } catch (e) { msg(L('自动隧道功能设置失败：', 'Auto tunnel feature setting failed: ') + (e.message || e)); }
+    if (next === 'off') msg(L('MCP 隧道已关闭：桥已停止并移除它托管的 Tailscale Funnel', 'MCP tunnel off: the bridge stopped and removed its managed Tailscale Funnel'));
+    else if (next === 'keep') msg(L('MCP 隧道已切换为保持开启：不随浏览器关闭而停止，直到切回关闭或桥退出', 'MCP tunnel set to Keep on: stays up after the browser closes until switched off or the bridge exits'));
+    else msg(L('MCP 隧道已切换为随浏览器自动：侧栏打开后启动，Chrome 完全关闭后停止', 'MCP tunnel set to Auto: starts after the side panel opens and stops after Chrome fully closes'));
+  } catch (e) {
+    if (tunnelModeSel) tunnelModeSel.value = prev;
+    msg(L('切换 MCP 隧道模式失败：', 'Failed to change the MCP tunnel mode: ') + (e.message || e));
+  } finally {
+    tunnelBusy = false;
+    renderTunnel();
+  }
 }
-if (tunnelBtn) tunnelBtn.onclick = toggleTunnel;
+async function restartTunnel() {
+  const mode = tunnelModeOf();
+  if (mode === 'off' || tunnelBusy) return;
+  tunnelBusy = true;
+  renderTunnel();
+  try {
+    if (mode === 'auto') await activateTunnelSession();
+    const r = await fetch(API + '/tunnel/restart', {
+      method: 'POST',
+      headers: authHeaders({ 'content-type': 'application/json' }),
+      body: '{}',
+    });
+    const jj = await r.json().catch(() => ({}));
+    if (!r.ok || !jj.ok) throw new Error(jj.error || ('HTTP ' + r.status));
+    tunnelState = { ...tunnelState, ...jj };
+    tunnelKnown = true;
+    msg(L('已请求重启 MCP 隧道，正在重新发布公网入口…', 'Requested an MCP tunnel restart; republishing the public endpoint…'));
+    setTimeout(loadTunnelState, 800);
+  } catch (e) {
+    msg(L('重启 MCP 隧道失败：', 'Failed to restart the MCP tunnel: ') + (e.message || e));
+  } finally {
+    tunnelBusy = false;
+    renderTunnel();
+  }
+}
+if (tunnelModeSel) tunnelModeSel.addEventListener('change', () => setTunnelMode(tunnelModeSel.value));
+if (tunnelRestartBtn) tunnelRestartBtn.addEventListener('click', restartTunnel);
 loadTunnelState();
 setInterval(loadTunnelState, 15000);
 
@@ -1343,7 +1385,7 @@ window.__gscShowPath = showPath;
       cat_content: '内容', btn_copy_reply: '复制回复', btn_save_img: '保存新图', btn_copy_code: '复制代码',
       cat_tools: '协作', btn_call_mcp: '调用 MCP', btn_retry_at: '补 @ 重发', btn_open_dir: '打开目录',
       tab_tools: '工具', tab_running: '运行中', tab_artifacts: '交付', tab_changes: '变更', tab_goals: '目标',
-      auto_wake: '自动唤醒', ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', cfg_tunnel_auto: '自动隧道功能（仅管理由自动模式启动或接管的 Tailscale Funnel，不是手动隧道总开关）', tunnel_toggle: '自动隧道', cfg_cmd_mode: '命令确认策略', cfg_cmd_auto: '自动（仅高危）', cfg_cmd_every: '逐条确认', cfg_cmd_full: '完全（不审批）', cmd_mode_prefix: '命令', cmd_quick_auto: '自动', cmd_quick_every: '逐条', cmd_quick_full: '不审批', cfg_shot_perm: '标签页截图权限', cfg_shot_grant: '允许截取标签页', cfg_shot_revoke: '撤销标签页截图权限', cfg_shot_granted: '已授权', cfg_shot_not_granted: '未授权', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '取消',
+      auto_wake: '自动唤醒', ready: '就绪', view_back: '← 返回', view_send: '发给对话', view_reveal: '定位', view_open: '打开', web_go: '访问', web_source: '看源码', cfg_title: '连接本地桥 (GemSideMCP)', tunnel_mode_label: 'MCP 隧道', tunnel_mode_off: '关闭', tunnel_mode_keep: '保持开启', tunnel_mode_auto: '随浏览器自动', tunnel_restart: '重启', cfg_cmd_mode: '命令确认策略', cfg_cmd_auto: '自动（仅高危）', cfg_cmd_every: '逐条确认', cfg_cmd_full: '完全（不审批）', cmd_mode_prefix: '命令', cmd_quick_auto: '自动', cmd_quick_every: '逐条', cmd_quick_full: '不审批', cfg_shot_perm: '标签页截图权限', cfg_shot_grant: '允许截取标签页', cfg_shot_revoke: '撤销标签页截图权限', cfg_shot_granted: '已授权', cfg_shot_not_granted: '未授权', cfg_url: '侧栏接口地址', cfg_token: 'Sidecar Token（运行 setup.mjs 生成）', cfg_mention: 'MCP 唤醒前缀', cfg_save: '测试并保存', cfg_revoke: '撤销全部授权', cfg_close: '取消',
     },
     en: {
       ws_switch: 'Switch', ws_ph: 'Workspace path, e.g. D:\\Projects\\my-app', quota_loading: 'Reading quota…',
@@ -1353,7 +1395,7 @@ window.__gscShowPath = showPath;
       cat_content: 'Data', btn_copy_reply: 'Copy Reply', btn_save_img: 'Save Img', btn_copy_code: 'Copy Code',
       cat_tools: 'MCP', btn_call_mcp: 'Call MCP', btn_retry_at: 'Retry @', btn_open_dir: 'Open Dir',
       tab_tools: 'Tools', tab_running: 'Active', tab_artifacts: 'Outputs', tab_changes: 'Diffs', tab_goals: 'Goals',
-      auto_wake: 'Auto-Wake', ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', cfg_tunnel_auto: 'Auto tunnel feature (only manages the Tailscale Funnel started or adopted by auto mode; not a manual tunnel master switch)', tunnel_toggle: 'Auto tunnel', cfg_cmd_mode: 'Command confirmation policy', cfg_cmd_auto: 'Auto (high-risk only)', cfg_cmd_every: 'Confirm every command', cfg_cmd_full: 'Full (no approval)', cmd_mode_prefix: 'Cmd', cmd_quick_auto: 'Auto', cmd_quick_every: 'Every', cmd_quick_full: 'Full', cfg_shot_perm: 'Tab screenshot permission', cfg_shot_grant: 'Allow tab screenshots', cfg_shot_revoke: 'Revoke tab screenshot permission', cfg_shot_granted: 'Granted', cfg_shot_not_granted: 'Not granted', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
+      auto_wake: 'Auto-Wake', ready: 'Ready', view_back: '← Back', view_send: 'Send', view_reveal: 'Reveal', view_open: 'Open', web_go: 'Go', web_source: 'Source', cfg_title: 'Connect Local Bridge (GemSideMCP)', tunnel_mode_label: 'MCP tunnel', tunnel_mode_off: 'Off', tunnel_mode_keep: 'Keep on', tunnel_mode_auto: 'Auto (browser session)', tunnel_restart: 'Restart', cfg_cmd_mode: 'Command confirmation policy', cfg_cmd_auto: 'Auto (high-risk only)', cfg_cmd_every: 'Confirm every command', cfg_cmd_full: 'Full (no approval)', cmd_mode_prefix: 'Cmd', cmd_quick_auto: 'Auto', cmd_quick_every: 'Every', cmd_quick_full: 'Full', cfg_shot_perm: 'Tab screenshot permission', cfg_shot_grant: 'Allow tab screenshots', cfg_shot_revoke: 'Revoke tab screenshot permission', cfg_shot_granted: 'Granted', cfg_shot_not_granted: 'Not granted', cfg_url: 'Sidecar API URL', cfg_token: 'Sidecar Token (from setup.mjs)', cfg_mention: 'MCP Mention Prefix', cfg_save: 'Test & Save', cfg_revoke: 'Revoke All Grants', cfg_close: 'Close',
     },
   };
 
@@ -1365,7 +1407,8 @@ window.__gscShowPath = showPath;
       themeToggle: '切换浅色 / 深色主题',
       qrefresh: '刷新额度',
       autoWakeBtn: '自动唤醒总开关（目标提醒 / 后台任务完成）',
-      tunnelBtn: '自动隧道功能（仅 Tailscale；随浏览器启停其托管的 Funnel，不是手动隧道总开关）',
+      tunnelMode: 'MCP 隧道模式（关闭 / 保持开启 / 随浏览器自动）',
+      tunnelRestart: '重启由桥托管的 MCP 隧道',
       webBtn: '预览本地 HTML 或 localhost 开发网站',
       btnPackNew: '打包项目上下文、新开任务模式对话并自动发送',
       handoffBtn: '生成项目交接包并复制到剪贴板/预览',
@@ -1390,7 +1433,8 @@ window.__gscShowPath = showPath;
       themeToggle: 'Switch light / dark theme',
       qrefresh: 'Refresh quota',
       autoWakeBtn: 'Auto-wake master switch (goal reminders / background job completion)',
-      tunnelBtn: 'Auto tunnel feature (Tailscale only; starts/stops its managed Funnel with the browser session, not a manual tunnel master switch)',
+      tunnelMode: 'MCP tunnel mode (Off / Keep on / Auto (browser session))',
+      tunnelRestart: 'Restart the MCP tunnel managed by the bridge',
       webBtn: 'Preview local HTML or a localhost dev site',
       btnPackNew: 'Pack project context, open a new Task-mode chat and send',
       handoffBtn: 'Build a project handoff and copy/preview it',

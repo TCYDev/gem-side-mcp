@@ -3024,9 +3024,22 @@ const baseHandler = async (req, res) => {
       if (p === '/api/tunnel/config' && req.method === 'POST') {
         let obj = {};
         try { obj = JSON.parse((await readBody()) || '{}'); } catch {}
-        const st = tunnelManager.config({ enabled: obj.enabled === true });
+        let st;
+        try {
+          const patch = {};
+          if (typeof obj.mode === 'string') patch.mode = obj.mode;
+          else if (typeof obj.enabled === 'boolean') patch.enabled = obj.enabled;
+          st = tunnelManager.config(patch);
+        } catch (e) {
+          sidecarCors(res);
+          return send(res, 400, { ok: false, error: String(e.message || e) });
+        }
         sidecarCors(res);
         return send(res, 200, { ok: true, ...st });
+      }
+      if (p === '/api/tunnel/restart' && req.method === 'POST') {
+        sidecarCors(res);
+        return send(res, 200, { ok: true, ...tunnelManager.restart() });
       }
       if (p === '/api/tunnel/heartbeat' && req.method === 'POST') {
         let obj = {};
