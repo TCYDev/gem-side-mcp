@@ -16,11 +16,11 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 [English Overview](#what-it-can-do) · [Quick Start](#quick-start-step-by-step) · [Behind the Project](#behind-the-project) · [中文完整介绍与使用指南](#中文完整介绍与使用指南) · [项目背后的故事](#项目背后的故事) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases)
 
-> **Latest — v1.0.30 (December 2026)**
+> **Latest — v1.0.31 (December 2026)**
 >
-> - New deep-blue browser/side-panel icon across the extension (16/32/48/128px), the Side Panel header, and the docs favicon.
-> - Refreshed README and bilingual website promotional assets (overview, workflow GIF, gallery/auto-wake, checkpoint diff, optional-path preview, and social preview) with aligned Open Graph / Twitter image metadata.
-> - Added a `--stdio` transport and `glama.json` for Glama's sandboxed build and evaluation. Glama quality score: **A (3.7/5 overall, 19 tools)**.
+> - Three-state **MCP tunnel** control (**Off / Keep on / Auto**) in the redesigned Side Panel settings, with tunnel restart and deeper public health checks (`/health`, `/mcp` OAuth challenge and OAuth metadata).
+> - Settings now has **Connection / MCP tunnel / Permissions** left-side tabs and labels **save-to-apply** versus **click-to-apply** controls; command policy stays on the toolbar.
+> - Added a public tunnel health pill beside the MCP indicator.
 >
 > Full history: [CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases).
 
@@ -241,10 +241,10 @@ Google may eventually bring similar native capabilities to Gemini on Windows. In
 
 > 界面预览：见上方 [Preview](#preview)（完整界面、操作流程 GIF、画廊保存/自动唤醒与 Checkpoint Diff）。
 >
-> **最近更新（v1.0.30，2026-12）：**
-> - 扩展（16/32/48/128px）、侧栏标题与官网 favicon 统一使用新版深蓝色浏览器/侧栏图标。
-> - README 与中英文官网宣传素材（总览、完整流程 GIF、画廊/自动唤醒、Checkpoint Diff、路径预览与 Social preview）及 Open Graph / Twitter 卡片图已更新。
-> - 新增 `--stdio` 传输与 `glama.json`，Glama 已完成沙箱构建与评估；质量评分 **A（整体 3.7/5，19 个工具）**。
+> **最近更新（v1.0.31，2026-12）：**
+> - 侧栏设置重做：**MCP 隧道**三态控制（**关闭 / 保持开启 / 随浏览器自动**）、重启隧道，以及更完整的公网健康检查（`/health`、`/mcp` OAuth 挑战和 OAuth 元数据）。
+> - 设置面板改为左侧 **连接 / MCP 隧道 / 权限** 分类标签，并区分 **保存生效** 与 **点击生效**；命令确认策略仍留在工具栏，不再重复。
+> - 顶栏新增隧道健康状态灯，位于 MCP 指示灯旁。
 >
 > 完整历史：[CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases)。
 

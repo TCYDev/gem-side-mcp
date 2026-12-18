@@ -4,6 +4,18 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.31] - 2026-12-18
+
+### Added
+- Three-state MCP tunnel control in Side Panel settings: **Off**, **Keep on**, and **Auto (browser session)**. Existing `{enabled: true}` settings migrate to Auto mode.
+- Tunnel health detection now verifies public `/health`, the `/mcp` 401 OAuth challenge and OAuth protected-resource metadata; a public tunnel pill sits beside the MCP indicator.
+- Restart tunnel action with the `/api/tunnel/restart` endpoint, plus a tunnel health summary in settings.
+
+### Changed
+- Side Panel settings reorganized into left-side tabs (Connection / MCP tunnel / Permissions), marking save-required and click-to-apply actions. Command policy is no longer duplicated in settings and remains on the toolbar.
+- MCP tunnel mode and restart controls moved from the toolbar into settings.
+- Documentation, website metadata and version notices updated for v1.0.31.
+
 ## [1.0.30] - 2026-12-17
 
 ### Added
