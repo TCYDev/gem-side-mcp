@@ -2188,7 +2188,7 @@ function pushPanelEvent(ev) {
 }
 
 const checkpoints = createCheckpointManager({ baseDir: DATA_DIR, pushEvent: (...a) => pushEvent(...a) });
-const tunnelManager = createTunnelManager({ dataDir: DATA_DIR, port: PORT, pushEvent: (...a) => pushEvent(...a) });
+const tunnelManager = createTunnelManager({ dataDir: DATA_DIR, port: PORT, publicUrl: PUBLIC_URL, pushEvent: (...a) => pushEvent(...a) });
 const panelFocus = createPanelFocus();
 const approvalGate = createApprovalGate({
   baseDir: DATA_DIR,

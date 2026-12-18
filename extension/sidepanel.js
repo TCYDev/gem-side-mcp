@@ -468,17 +468,27 @@ loadAutoWake();
 
 // 隧道开关（顶栏）：随浏览器会话启停 Tailscale Funnel
 const tunnelBtn = document.getElementById('tunnelBtn');
-let tunnelState = { enabled: false, active: false, running: false, managed: '', error: '' };
+let tunnelState = { enabled: false, active: false, running: false, managed: '', error: '', publicHealth: { state: 'disabled', error: '' } };
 function renderTunnel() {
   if (!tunnelBtn) return;
   const en = !!tunnelState.enabled;
   const run = !!tunnelState.running;
-  tunnelBtn.classList.toggle('on', en && run);
-  tunnelBtn.classList.toggle('warn', en && !run);
+  const pub = tunnelState.publicHealth || {};
+  const publicBad = en && run && pub.state === 'unreachable';
+  tunnelBtn.classList.toggle('on', en && run && !publicBad);
+  tunnelBtn.classList.toggle('warn', (en && !run) || publicBad);
   tunnelBtn.classList.toggle('off', !en);
   let title;
   if (!en) title = L('随浏览器启停 Tailscale 隧道（未启用）', 'Auto Tailscale tunnel (off)');
-  else if (run) title = L('Tailscale 隧道运行中', 'Tailscale tunnel running') + (tunnelState.managed === 'adopted' ? L('（已接管现有 Funnel）', ' (adopted existing Funnel)') : '');
+  else if (run) {
+    if (publicBad) {
+      title = L('Tailscale 隧道进程运行中，但公网不可达', 'Tailscale tunnel running, but the public endpoint is unreachable') + (pub.error ? '：' + pub.error : '');
+    } else if (pub.state === 'pending') {
+      title = L('Tailscale 隧道运行中（正在检查公网可达性）', 'Tailscale tunnel running (checking public reachability)');
+    } else {
+      title = L('Tailscale 隧道运行中', 'Tailscale tunnel running') + (pub.state === 'ok' ? L('（公网可达）', ' (public endpoint reachable)') : '') + (tunnelState.managed === 'adopted' ? L('（已接管现有 Funnel）', ' (adopted existing Funnel)') : '');
+    }
+  }
   else title = L('Tailscale 隧道已启用但未运行', 'Tailscale tunnel enabled but not running') + (tunnelState.error ? '：' + tunnelState.error : '');
   tunnelBtn.title = title;
 }

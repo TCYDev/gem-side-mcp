@@ -14,12 +14,157 @@
 const FUNNEL_HTTPS_PORT = 443;
 import fs from 'node:fs';
 import path from 'node:path';
+import https from 'node:https';
 import { spawn, spawnSync } from 'node:child_process';
 import { findTailscale, systemBin, trustedEnv } from './trusted_bin.mjs';
+
+const PUBLIC_DOH_PROVIDERS = [
+  { name: 'AliDNS', url: 'https://dns.alidns.com/resolve', headers: {} },
+  { name: 'Cloudflare', url: 'https://cloudflare-dns.com/dns-query', headers: { accept: 'application/dns-json' } },
+  { name: 'Google', url: 'https://dns.google/resolve', headers: {} },
+];
+
+function isPublicIp(ip) {
+  const s = String(ip || '').trim();
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(s)) {
+    const [a, b] = s.split('.').map(Number);
+    if ([a, b].some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+    return !(
+      a === 0 || a === 10 || a === 127 || a >= 224 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168)
+    );
+  }
+  if (s.includes(':')) {
+    const low = s.toLowerCase();
+    return !(
+      low === '::' || low === '::1' || low.startsWith('fe80:') ||
+      low.startsWith('ff') || low.startsWith('fc') || low.startsWith('fd')
+    );
+  }
+  return false;
+}
+
+async function readDoh(provider, host, type, timeoutMs) {
+  const url = new URL(provider.url);
+  url.searchParams.set('name', host);
+  url.searchParams.set('type', type);
+  const res = await fetch(url, {
+    headers: { 'User-Agent': 'GemSideMCP-tunnel-health/1.0', ...(provider.headers || {}) },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
+async function resolvePublicHost(host, type, timeoutMs) {
+  let answered = false;
+  let lastError = '';
+  for (const provider of PUBLIC_DOH_PROVIDERS) {
+    try {
+      const json = await readDoh(provider, host, type, timeoutMs);
+      const status = Number(json && json.Status);
+      if (status === 0) {
+        answered = true;
+        const wantType = type === 'A' ? 1 : 28;
+        const ips = (Array.isArray(json.Answer) ? json.Answer : [])
+          .filter((a) => Number(a && a.type) === wantType)
+          .map((a) => String((a && a.data) || '').trim())
+          .filter(isPublicIp);
+        if (ips.length) return [...new Set(ips)];
+      } else if (status === 3) {
+        answered = true;
+      } else {
+        lastError = `${provider.name}: DNS status ${json && json.Status}`;
+      }
+    } catch (e) {
+      lastError = `${provider.name}: ${String((e && e.message) || e)}`;
+    }
+  }
+  if (answered) return [];
+  throw new Error(lastError || 'public DNS lookup failed');
+}
+
+function fetchPublicHealth(publicUrl, address, timeoutMs) {
+  const url = new URL(publicUrl);
+  const host = url.hostname;
+  const family = address.includes(':') ? 6 : 4;
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const done = (err, value) => {
+      if (settled) return;
+      settled = true;
+      if (err) reject(err);
+      else resolve(value);
+    };
+    const req = https.request({
+      protocol: 'https:',
+      hostname: host,
+      port: url.port || 443,
+      path: '/health',
+      method: 'GET',
+      servername: host,
+      family,
+      headers: { Host: url.host, 'User-Agent': 'GemSideMCP-tunnel-health/1.0' },
+      lookup: (_hostname, opts, cb) => {
+        if (opts && opts.all) cb(null, [{ address, family }]);
+        else cb(null, address, family);
+      },
+      timeout: timeoutMs,
+    }, (res) => {
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => {
+        if (body.length < 16384) body += chunk;
+      });
+      res.on('end', () => {
+        if (res.statusCode !== 200) return done(new Error('HTTP ' + res.statusCode));
+        try {
+          const json = JSON.parse(body);
+          if (json && json.ok === true) done(null, { ok: true });
+          else done(new Error('/health did not return ok:true'));
+        } catch {
+          done(new Error('/health returned non-JSON'));
+        }
+      });
+      res.on('error', done);
+    });
+    req.on('timeout', () => {
+      try { req.destroy(new Error('request timed out')); } catch {}
+    });
+    req.on('error', (e) => done(e));
+    req.end();
+  });
+}
+
+export async function probePublicFunnel(publicUrl, { timeoutMs = 3000 } = {}) {
+  const url = new URL(publicUrl);
+  if (url.protocol !== 'https:') throw new Error('public URL is not HTTPS');
+  if (/^(localhost|127\.0\.0\.1|\[?::1\]?)$/i.test(url.hostname)) throw new Error('public URL points at localhost');
+  let addresses = await resolvePublicHost(url.hostname, 'A', timeoutMs);
+  if (!addresses.length) addresses = await resolvePublicHost(url.hostname, 'AAAA', timeoutMs);
+  if (!addresses.length) throw new Error(`public DNS has no Funnel ingress address for ${url.hostname}`);
+  let lastError = null;
+  for (const address of addresses.slice(0, 4)) {
+    try {
+      await fetchPublicHealth(publicUrl, address, timeoutMs);
+      return { ok: true, host: url.hostname, via: address, addresses: addresses.slice(0, 4) };
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  throw new Error('public /health unreachable: ' + String((lastError && lastError.message) || lastError || 'no ingress address'));
+}
 
 export function createTunnelManager({
   dataDir,
   port,
+  publicUrl = '',
+  publicGraceMs = 180000,
+  publicCheckMs = 60000,
+  publicHealthFn = probePublicFunnel,
   bin = findTailscale(),
   graceMs = 150000,
   tickMs = 10000,
@@ -43,6 +188,19 @@ export function createTunnelManager({
   let adopted = false;
   let error = '';
   let disposed = false;
+  const publicEligible = (() => {
+    try {
+      const u = new URL(publicUrl);
+      return u.protocol === 'https:' && !/^(localhost|127\.0\.0\.1|\[?::1\]?)$/i.test(u.hostname);
+    } catch {
+      return false;
+    }
+  })();
+  let publicHealth = { state: 'disabled', error: '', checkedAt: '' };
+  let publicStartedAt = 0;
+  let publicLastCheckAt = 0;
+  let publicInFlight = false;
+  let publicGeneration = 0;
 
   function saveCfg() {
     try {
@@ -55,6 +213,63 @@ export function createTunnelManager({
     return lastHeartbeatAt > 0 && now() - lastHeartbeatAt <= graceMs;
   }
 
+  function setPublicHealth(state, errorText = '', checkedAt = publicHealth.checkedAt) {
+    const next = { state, error: errorText || '', checkedAt: checkedAt || '' };
+    if (publicHealth.state === next.state && publicHealth.error === next.error && publicHealth.checkedAt === next.checkedAt) return;
+    publicHealth = next;
+    notify();
+  }
+
+  function markManagedStarted() {
+    publicGeneration += 1;
+    publicStartedAt = now();
+    publicLastCheckAt = 0;
+    publicInFlight = false;
+    publicHealth = {
+      state: publicEligible ? 'pending' : 'disabled',
+      error: '',
+      checkedAt: '',
+    };
+  }
+
+  function resetPublicHealth() {
+    publicGeneration += 1;
+    publicStartedAt = 0;
+    publicLastCheckAt = 0;
+    publicInFlight = false;
+    publicHealth = { state: 'disabled', error: '', checkedAt: '' };
+  }
+
+  function maybeCheckPublicHealth() {
+    if (!publicEligible || !publicUrl) return;
+    if (!(child || adopted) || !publicStartedAt) return;
+    if (!enabled || !active || !heartbeatFresh()) return;
+    if (now() - publicStartedAt < publicGraceMs) return;
+    if (publicInFlight) return;
+    if (publicLastCheckAt && now() - publicLastCheckAt < publicCheckMs) return;
+    publicLastCheckAt = now();
+    publicInFlight = true;
+    const generation = publicGeneration;
+    Promise.resolve()
+      .then(() => publicHealthFn(publicUrl, { timeoutMs: 3000 }))
+      .then((result) => {
+        if (generation !== publicGeneration || disposed || !(child || adopted)) return;
+        if (result && result.ok) {
+          setPublicHealth('ok', '', new Date(now()).toISOString());
+        } else {
+          setPublicHealth('unreachable', String((result && result.error) || 'public endpoint unreachable'), new Date(now()).toISOString());
+        }
+      })
+      .catch((e) => {
+        if (generation === publicGeneration && !disposed && (child || adopted)) {
+          setPublicHealth('unreachable', String((e && e.message) || e), new Date(now()).toISOString());
+        }
+      })
+      .finally(() => {
+        if (generation === publicGeneration) publicInFlight = false;
+      });
+  }
+
   function state() {
     return {
       enabled,
@@ -62,6 +277,7 @@ export function createTunnelManager({
       running: !!(child || adopted),
       managed: adopted ? 'adopted' : (child ? 'foreground' : ''),
       error: error || '',
+      publicHealth: { ...publicHealth },
       port,
       updatedAt: new Date(now()).toISOString(),
     };
@@ -165,6 +381,7 @@ export function createTunnelManager({
     const had = !!(child || adopted);
     killChild();
     adopted = false;
+    resetPublicHealth();
     if (had) {
       // An intentional stop is not an error.
       error = '';
@@ -210,6 +427,7 @@ export function createTunnelManager({
     if (probe.state === 'ours') {
       adopted = true;
       error = '';
+      markManagedStarted();
       notify();
       return;
     }
@@ -236,12 +454,14 @@ export function createTunnelManager({
         env: trustedEnv(),
       });
       child = c;
+      markManagedStarted();
       let errBuf = '';
       c.stdout?.on('data', () => {});
       c.stderr?.on('data', (d) => { errBuf = (errBuf + String(d)).slice(-800); });
       c.once('error', (e) => {
         if (child === c) child = null;
         if (!disposed) {
+          resetPublicHealth();
           error = 'tailscale 启动失败：' + String(e?.message || e);
           notify();
         }
@@ -249,6 +469,7 @@ export function createTunnelManager({
       c.once('exit', (code, signal) => {
         if (child === c) child = null;
         if (!disposed && !c.__gscIntentionalStop) {
+          resetPublicHealth();
           const tail = errBuf.trim().split(/\r?\n/).filter(Boolean).slice(-1)[0] || '';
           if (/listener already exists/i.test(tail)) {
             error = 'Tailscale Funnel 端口已被现有配置占用；下一次探测会自动接管同一端口的 Funnel。';
@@ -260,6 +481,7 @@ export function createTunnelManager({
       });
       notify();
     } catch (e) {
+      resetPublicHealth();
       error = 'tailscale 启动失败：' + String(e?.message || e);
       notify();
     }
@@ -275,6 +497,7 @@ export function createTunnelManager({
       return;
     }
     startIfNeeded();
+    maybeCheckPublicHealth();
   }
 
   function config(patch = {}) {

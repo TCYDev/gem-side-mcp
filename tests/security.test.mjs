@@ -135,6 +135,7 @@ try {
   check(/tunnelBtn/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.js'), 'utf8')) && /id="tunnelBtn"/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.html'), 'utf8')), 'auto tunnel toggle in toolbar');
   const panelJs2 = fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.js'), 'utf8');
   check(panelJs2.includes('function openCfg') && panelJs2.includes('cfgToggle.onclick'), 'settings gear handler present');
+  check(panelJs2.includes('publicHealth') && panelJs2.includes('public endpoint is unreachable'), 'Side Panel warns when the tunnel process is up but public access is unavailable');
   check(/data-cmd-mode="auto"/.test(panelHtml) && !/id="gateToggle"/.test(panelHtml), 'command policy replaces high-risk toggle');
   check(fs.readFileSync(path.join(HERE, '..', 'server', 'tunnel_manager.mjs'), 'utf8').includes('adopted'), 'tunnel manager can adopt same-port Funnel');
   const bgSrc = fs.readFileSync(path.join(HERE, '..', 'extension', 'background.js'), 'utf8');
@@ -635,6 +636,41 @@ try {
     t.m.stop();
     check(!t.calls.some((c) => /reset|\boff\b/.test(c)), 'stopping foreground tunnel leaves other ports untouched', t.calls.join(' | '));
     t.m.config({ enabled: false }); t.m.dispose();
+  }
+
+  {
+    let healthOk = false;
+    const healthUrls = [];
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    const m = createTunnelManager({
+      dataDir: tdir,
+      port: 8768,
+      bin: 'tailscale',
+      publicUrl: 'https://public.example.ts.net',
+      publicGraceMs: 0,
+      publicCheckMs: 0,
+      tickMs: 3600000,
+      execFn: () => ({ status: 0, stdout: '{}' }),
+      spawnFn: () => child,
+      publicHealthFn: async (url) => {
+        healthUrls.push(url);
+        return healthOk ? { ok: true } : { ok: false, error: 'public DNS missing' };
+      },
+    });
+    m.config({ enabled: true });
+    m.heartbeat({ sessionId: 'health', active: true });
+    m.tick();
+    await sleep(30);
+    const bad = m.state().publicHealth;
+    check(bad.state === 'unreachable' && healthUrls.length === 1, 'tunnel manager reports an unreachable public endpoint', JSON.stringify(bad));
+    healthOk = true;
+    m.tick();
+    await sleep(30);
+    const good = m.state().publicHealth;
+    check(good.state === 'ok', 'tunnel manager public health recovers after a failed check', JSON.stringify(good));
+    m.stop(); m.config({ enabled: false }); m.dispose();
   }
 
   {
