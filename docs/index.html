@@ -67,7 +67,7 @@ a{color:var(--accent)}
     {
       "@type": "SoftwareSourceCode",
       "name": "GemSideMCP",
-      "version": "1.0.31",
+      "version": "1.0.32",
       "description": "Turn official Gemini Web (gemini.google.com) into a local coding, frontend dev & workspace agent via Chrome Side Panel + Remote MCP — zero npm deps, zero reverse proxy, zero CDP/9222.",
       "codeRepository": "https://github.com/TCYDev/gem-side-mcp",
       "license": "https://github.com/TCYDev/gem-side-mcp/blob/main/LICENSE",
@@ -120,7 +120,7 @@ a{color:var(--accent)}
   <a class="btn" href="https://github.com/TCYDev/gem-side-mcp/blob/main/llms.txt">llms.txt</a>
 </div>
 
-<div class="notice"><b>最新 v1.0.31：</b>侧栏设置重做，MCP 隧道支持关闭 / 保持开启 / 随浏览器自动、重启隧道和更完整的公网健康检测；顶栏新增隧道健康状态灯；设置按连接 / 隧道 / 权限标签分类并区分保存生效与点击生效。<a href="https://github.com/TCYDev/gem-side-mcp/releases/tag/v1.0.31">Release 说明</a></div>
+<div class="notice"><b>最新 v1.0.32：</b>侧栏界面重做：顶栏只留可点击的 MCP / 隧道状态灯，语言与主题移到设置「界面」；权限与命令开关加上前缀、图标和按档位着色；九个快捷按钮改为三个带下拉的快捷命令；提示改为底部自动消失的浮层。<a href="https://github.com/TCYDev/gem-side-mcp/releases/tag/v1.0.32">Release 说明</a></div>
 
 <div class="shot"><img src="https://raw.githubusercontent.com/TCYDev/gem-side-mcp/main/assets/gemside-mcp-readme.gif" alt="GemSideMCP 完整操作流程（动图）"></div>
 
@@ -130,7 +130,7 @@ a{color:var(--accent)}
   <div class="card"><h3>命令托管 + 高危审批</h3><p><code>run_cmd</code> 支持后台任务、内联 Python/Node、完成自动唤醒；高危命令弹出侧栏审批卡（展示完整命令，可展开确认）。</p></div>
   <div class="card"><h3>多模态双向传输</h3><p>图片、视频、PDF、音频直接送进 Gemini 输入框；生成图一键回收到本地磁盘。<code>capture_screenshot</code> 桌面模式仅 Windows，标签页截图需侧栏打开、活动标签为 Gemini 并授权可撤销的 <code>&lt;all_urls&gt;</code> 权限；<code>preview_grid</code> 支持多图 / PDF 拼图。</p></div>
   <div class="card"><h3>官方协议直连</h3><p>Streamable HTTP + OAuth 2.1 PKCE，通过你自己的 HTTPS 隧道（Tailscale Funnel / Cloudflare Tunnel）接入 Gemini Web 的 Remote MCP。</p></div>
-  <div class="card"><h3>侧栏控制台</h3><p>5 小时 / 每周额度、3×3 快捷操作、工具日志、运行中、交付物、变更、目标；浅色/深色主题，中/英实时切换。</p></div>
+  <div class="card"><h3>侧栏控制台</h3><p>5 小时 / 每周额度、快捷命令（拆分按钮 + 下拉）、工具日志、运行中、交付物、变更、目标；浅色/深色主题，中/英实时切换。</p></div>
   <div class="card"><h3>双向推送：对话 ⇄ 侧栏</h3><p><code>show_in_panel</code> 把文件 / 网址推到侧栏；回复里的本地路径 / 文件名可点击预览（兼容新版 Gemini 聊天 UI 与 open Shadow DOM，只写文件名时在工作区子目录解析唯一匹配）；生成图零额度回存；侧栏把原图、完整 PDF、整段视频、音频、视频帧直传进 Gemini 输入框，或插路径 / 插网址 / 发消息；侧栏焦点可被模型读取。</p></div>
   <div class="card"><h3>侧栏直接看文件</h3><p>图片、内置 PDF 阅读、视频内嵌播放、Markdown / 源码文本预览、HTML 网页 / 源码切换、Office 文件一键定位 / 打开；音频可在预览工具栏发送到对话。</p></div>
   <div class="card"><h3>目标与自动唤醒</h3><p>目标周期提醒 + <code>wake_text</code> 到点自动发消息；后台 <code>run_cmd</code> 跑完 <code>wake_on_done</code> 唤醒；延迟审批放行后自动唤醒重跑；侧栏关着由扩展后台每分钟轮询提醒。</p></div>

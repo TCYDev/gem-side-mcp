@@ -4,6 +4,24 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.32] - 2026-12-18
+
+### Changed
+- Side Panel header slimmed down to the MCP and tunnel status lights plus Settings; clicking a light opens its settings tab (Connection / MCP tunnel). The brand mark that repeated Chrome's side-panel title was removed.
+- Language and theme moved from the header into a new **Settings → Display** tab.
+- Access level and command policy now both carry a prefix label (**Access** / **Command**), an icon on every option and a color for the selected level: green (Read-only / Confirm every), blue (Workspace / Auto), amber (Full / No approval). Command policy options now run from strictest to loosest (Confirm every / Auto / No approval), matching the access row. Access options gained tooltips; auto-wake gained an icon; on narrow panels the row splits into "Access … Auto-wake" and "Command … Local website".
+- The 3×3 quick buttons became one **Quick** row of three split buttons: **Pack & New**, **Copy Reply** and **Call MCP** are one click, and the rest sit in each ▾ menu (Handoff, New Chat / Copy Code, Save Img / Retry @). Menus close on Escape or an outside click and support arrow keys. Labels are never truncated: on very narrow panels the icons, then the prefix, drop out, measured with the actual font. **Open folder** moved to the file list header.
+- Quota condensed into one line with the update time and ↻ refresh at the right; hovering an item shows its reset time.
+- Status messages became a bottom toast: info and success fade after about 3.5 s, warnings and errors stay until closed with ✕, and hovering pauses the timer. The per-folder item-count message was removed.
+- An empty bottom tab (Tools, Active, …) shrinks to one line with a hint and returns to the dragged height when content arrives.
+- Side Panel stylesheet consolidated: dead rules and a duplicated override layer removed, shared type, radius and status-color variables.
+
+### Fixed
+- The high-risk approval banner follows the panel theme in dark mode; it previously followed the OS color scheme.
+
+### Tests
+- Added checks for zh/en coverage of every `data-i18n` key, toast lifetimes, status-light shortcuts, the Display tab, switch labels / icons / order, and quick-command menus keeping their button ids.
+
 ## [1.0.31] - 2026-12-18
 
 ### Added

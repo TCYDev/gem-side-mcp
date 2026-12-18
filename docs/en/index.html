@@ -66,7 +66,7 @@ a{color:var(--accent)}
     {
       "@type": "SoftwareSourceCode",
       "name": "GemSideMCP",
-      "version": "1.0.31",
+      "version": "1.0.32",
       "description": "Turn official Gemini Web (gemini.google.com) into a local coding, frontend dev & workspace agent via Chrome Side Panel + Remote MCP — zero npm deps, zero reverse proxy, zero CDP/9222.",
       "codeRepository": "https://github.com/TCYDev/gem-side-mcp",
       "license": "https://github.com/TCYDev/gem-side-mcp/blob/main/LICENSE",
@@ -119,7 +119,7 @@ a{color:var(--accent)}
   <a class="btn" href="https://github.com/TCYDev/gem-side-mcp/blob/main/llms.txt">llms.txt</a>
 </div>
 
-<div class="notice"><b>New in v1.0.31:</b> three-state MCP tunnel control in a redesigned Side Panel Settings panel; tunnel restart and public health checks for <code>/health</code>, <code>/mcp</code> OAuth and OAuth metadata; settings tabs with save-to-apply and click-to-apply labels; new tunnel health pill. <a href="https://github.com/TCYDev/gem-side-mcp/releases/tag/v1.0.31">Release notes</a></div>
+<div class="notice"><b>New in v1.0.32:</b> Side Panel redesign: a slim header with clickable MCP / tunnel status lights, language and theme in Settings → Display; Access and Command switches with labels, icons and per-level colors; three Quick split buttons with menus instead of nine buttons; an auto-fading bottom toast for status messages. <a href="https://github.com/TCYDev/gem-side-mcp/releases/tag/v1.0.32">Release notes</a></div>
 
 <div class="shot"><img src="https://raw.githubusercontent.com/TCYDev/gem-side-mcp/main/assets/gemside-mcp-readme.gif" alt="GemSideMCP end-to-end workflow (animated)"></div>
 
@@ -129,7 +129,7 @@ a{color:var(--accent)}
   <div class="card"><h3>Command runner + approval gate</h3><p><code>run_cmd</code> supports background jobs, inline Python/Node, and completion wake-up. High-risk commands open a Side Panel approval card showing the full command and require confirmation for long commands.</p></div>
   <div class="card"><h3>Multimodal bridge</h3><p>Send local images, videos, PDFs and audio straight into Gemini's composer; harvest generated images back to disk. <code>capture_screenshot</code> desktop mode is Windows-only; tab capture needs the Side Panel open, the active tab to be Gemini and the revocable <code>&lt;all_urls&gt;</code> permission. <code>preview_grid</code> adds multi-image / PDF contact sheets.</p></div>
   <div class="card"><h3>Official protocol only</h3><p>Streamable HTTP + OAuth 2.1 PKCE. Connect through your own HTTPS tunnel (Tailscale Funnel / Cloudflare Tunnel) to Gemini Web's custom Remote MCP connector.</p></div>
-  <div class="card"><h3>Side panel control deck</h3><p>5-hour &amp; weekly quota, 3×3 quick actions, file browser (breadcrumbs, filter), workspace switch &amp; connection card, tool log, active jobs (live tail / kill), outputs, changes (diff / undo), goals; light/dark theme and live English/Chinese switching.</p></div>
+  <div class="card"><h3>Side panel control deck</h3><p>5-hour &amp; weekly quota, quick commands (split buttons with menus), file browser (breadcrumbs, filter), workspace switch &amp; connection card, tool log, active jobs (live tail / kill), outputs, changes (diff / undo), goals; light/dark theme and live English/Chinese switching.</p></div>
   <div class="card"><h3>Two-way: chat ⇄ side panel</h3><p><code>show_in_panel</code> pushes files/URLs into the panel; clickable local paths and filenames open previews (current Gemini UI + open Shadow DOM; bare filenames resolve in workspace subdirectories); generated images are saved back; the panel pushes original images, full PDFs, full videos, audio and video frames into Gemini's composer, or inserts paths / URLs / messages; the model can read the panel's focus state.</p></div>
   <div class="card"><h3>Open files in the panel</h3><p>Images, built-in PDF reader, inline video playback, Markdown &amp; source text preview, HTML page/source toggle, Office locate/open; audio files can be sent to chat from the preview toolbar.</p></div>
   <div class="card"><h3>Goals &amp; auto-wake</h3><p>Goal reminders with <code>wake_text</code> auto-send to the chat; background <code>run_cmd</code> wakes on completion (<code>wake_on_done</code>); delayed approvals wake the chat to re-run; panel-closed wake uses the background alarm.</p></div>
