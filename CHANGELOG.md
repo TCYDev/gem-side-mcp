@@ -4,6 +4,14 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.33] - 2026-12-20
+
+### Added
+- MCP call diagnostics for authenticated `/mcp` POST requests: each call logs its method, tool, duration and HTTP status (`mcp`, `mcp_http`), calls still running after 45 seconds log `mcp_slow`, and an early client disconnect is logged as `mcp_client_closed` before the eventual completion records `client=closed_early`. This separates Gemini-side RPC timeouts from local bridge or Tailscale Funnel failures.
+
+### Tests
+- Added a regression check for the diagnostic log fields.
+
 ## [1.0.32] - 2026-12-18
 
 ### Changed

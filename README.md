@@ -16,11 +16,10 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 [English Overview](#what-it-can-do) · [Quick Start](#quick-start-step-by-step) · [Behind the Project](#behind-the-project) · [中文完整介绍与使用指南](#中文完整介绍与使用指南) · [项目背后的故事](#项目背后的故事) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases)
 
-> **Latest — v1.0.32 (December 2026)**
+> **Latest — v1.0.33 (December 2026)**
 >
-> - Side Panel redesign: a slim header with clickable MCP / tunnel status lights; language and theme moved to **Settings → Display**; a one-line quota bar.
-> - **Access** and **Command** switches gained labels, icons and per-level colors (green / blue / amber), ordered from strictest to loosest.
-> - Nine quick buttons became three **Quick** split buttons with ▾ menus; status messages are now an auto-fading bottom toast, and the dark-mode approval banner follows the panel theme.
+> - MCP call diagnostics: authenticated `/mcp` calls log method, tool, duration and HTTP status; calls still running after 45 seconds log `mcp_slow`, and early client disconnects log `mcp_client_closed`. This distinguishes Gemini-side timeouts from local bridge or Tailscale Funnel failures.
+> - Builds on the v1.0.32 Side Panel redesign: a slim header with clickable MCP / tunnel status lights, language and theme in **Settings → Display**, labeled and color-coded **Access** and **Command** switches, three **Quick** split buttons with menus, and an auto-fading bottom toast.
 >
 > Full history: [CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases).
 
@@ -242,10 +241,9 @@ Google may eventually bring similar native capabilities to Gemini on Windows. In
 
 > 界面预览：见上方 [Preview](#preview)（完整界面、操作流程 GIF、画廊保存/自动唤醒与 Checkpoint Diff）。
 >
-> **最近更新（v1.0.32，2026-12）：**
-> - 侧栏界面重做：顶栏只留可点击的 MCP / 隧道状态灯；语言与主题移到 **设置 →「界面」**；额度压缩为一行。
-> - **权限** 与 **命令** 两组开关加上前缀、图标和按档位着色（绿 / 蓝 / 琥珀），都按从稳到宽排列。
-> - 九个快捷按钮改为三个 **快捷命令** 拆分按钮加 ▾ 下拉；提示改为底部自动消失的浮层；深色模式下高危审批横幅跟随面板主题。
+> **最近更新（v1.0.33，2026-12）：**
+> - MCP 调用诊断：每个认证 `/mcp` 请求都会记录方法、工具、耗时和 HTTP 状态；运行超过 45 秒记录 `mcp_slow`，客户端提前断开记录 `mcp_client_closed`，用于区分 Gemini 侧超时与本地桥 / Tailscale Funnel 故障。
+> - 包含 v1.0.32 的侧栏界面重做：顶栏只留可点击的 MCP / 隧道状态灯，语言与主题移到 **设置 →「界面」**，**权限** 与 **命令** 开关加上前缀、图标和按档位着色，九个快捷按钮改为三个 **快捷命令** 拆分按钮加 ▾ 下拉，提示改为底部自动消失的浮层。
 >
 > 完整历史：[CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases)。
 

@@ -5,7 +5,7 @@
 Repository: https://github.com/TCYDev/gem-side-mcp
 Landing page: https://tcydev.github.io/gem-side-mcp/
 License: MIT (not affiliated with Google)
-Current release: v1.0.32 (2026-12-18)
+Current release: v1.0.33 (2026-12-20)
 Changelog: https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md
 
 ## What it is
