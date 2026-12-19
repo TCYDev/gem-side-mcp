@@ -2602,6 +2602,13 @@ const baseHandler = async (req, res) => {
   }
 
   if (p === '/mcp' || p === '/mcp/') {
+    const mcpStartedAt = Date.now();
+    let mcpMethod = '';
+    let mcpTool = '';
+    let mcpClientClosed = false;
+    let mcpResponseFinished = false;
+    let mcpSlowTimer = null;
+    const mcpLabel = () => `method=${mcpMethod || req.method}${mcpTool ? ` tool=${mcpTool}` : ''}`;
     const auth = req.headers['authorization'] || '';
     const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
     if (!bearer || !validToken(bearer)) {
@@ -2610,6 +2617,22 @@ const baseHandler = async (req, res) => {
       });
     }
     if (req.method !== 'POST') { res.writeHead(405, { allow: 'POST' }); return res.end('use POST'); }
+    res.on('finish', () => {
+      mcpResponseFinished = true;
+      if (mcpSlowTimer) clearTimeout(mcpSlowTimer);
+      log('mcp_http', mcpLabel(), `status=${res.statusCode}`, `ms=${Date.now() - mcpStartedAt}`);
+    });
+    res.on('close', () => {
+      if (mcpSlowTimer) clearTimeout(mcpSlowTimer);
+      if (!mcpResponseFinished) {
+        mcpClientClosed = true;
+        log('mcp_client_closed', mcpLabel(), 'status=none', `ms=${Date.now() - mcpStartedAt}`);
+      }
+    });
+    mcpSlowTimer = setTimeout(() => {
+      if (!mcpResponseFinished) log('mcp_slow', mcpLabel(), 'still_running=true', `client=${mcpClientClosed ? 'closed_early' : 'open'}`);
+    }, 45000);
+    mcpSlowTimer.unref?.();
     const rb = await readBodySafe(32 * 1024 * 1024);
     if (!rb.ok) return;
     let body;
@@ -2618,6 +2641,11 @@ const baseHandler = async (req, res) => {
     }
     if (Array.isArray(body)) {
       if (!body.length) return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } });
+      mcpMethod = 'batch(' + body.length + ')';
+      const batchTools = [...new Set(body
+        .filter((item) => item && item.method === 'tools/call' && item.params && item.params.name)
+        .map((item) => String(item.params.name)))];
+      if (batchTools.length) mcpTool = batchTools.slice(0, 4).join(',') + (batchTools.length > 4 ? ',…' : '');
       const outs = [];
       for (const item of body) {
         if (!item || typeof item !== 'object' || Array.isArray(item)) {
@@ -2627,18 +2655,21 @@ const baseHandler = async (req, res) => {
         if (item.id === undefined) { try { await handleRpc(item); } catch {} continue; }
         outs.push(await handleRpc(item));
       }
-      log('mcp', 'batch(' + body.length + ')');
+      log('mcp', mcpMethod, outs.some((o) => o && o.error) ? 'ERR' : 'ok', `ms=${Date.now() - mcpStartedAt}`, mcpTool ? `tool=${mcpTool}` : '', `client=${(mcpClientClosed || res.destroyed) ? 'closed_early' : 'open'}`);
       if (!outs.length) { res.writeHead(202); return res.end(); }
       return send(res, 200, outs);
     }
     if (!body || typeof body !== 'object') return send(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } });
+    mcpMethod = body.method || '?';
+    mcpTool = body.method === 'tools/call' && body.params && body.params.name ? String(body.params.name) : '';
     if (body.id === undefined) {
       try { await handleRpc(body); } catch {}
+      log('mcp', mcpMethod, 'notify', `ms=${Date.now() - mcpStartedAt}`, mcpTool ? `tool=${mcpTool}` : '', `client=${(mcpClientClosed || res.destroyed) ? 'closed_early' : 'open'}`);
       res.writeHead(202);
       return res.end();
     }
     const out = await handleRpc(body);
-    log('mcp', body?.method || '?', out?.error ? 'ERR' : 'ok');
+    log('mcp', mcpMethod, out?.error ? 'ERR' : 'ok', `ms=${Date.now() - mcpStartedAt}`, mcpTool ? `tool=${mcpTool}` : '', `client=${(mcpClientClosed || res.destroyed) ? 'closed_early' : 'open'}`);
     return send(res, 200, out, { 'content-type': 'application/json' });
   }
 
