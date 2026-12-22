@@ -53,6 +53,15 @@
     [/内容脚本未响应（刷新 Gemini 页面）/g, 'Content script did not respond (refresh the Gemini tab)'],
     [/内容脚本未注入（刷新 Gemini 页面）/g, 'Content script is not injected (refresh the Gemini tab)'],
 
+    // Tunnel status reasons (shown in the tunnel strip and in Settings)
+    [/未在标准安装位置找到 Tailscale（不会从 PATH 里找，避免被同名程序冒充）；可用环境变量 MCP_TAILSCALE_BIN 指定完整路径。/g, 'Tailscale was not found in its standard install location (PATH is not searched, so a same-named program cannot stand in for it); set MCP_TAILSCALE_BIN to the full path.'],
+    [/Tailscale 的 443 端口上已有其他 Serve\/Funnel 条目（文件、文本、TCP 转发或指向其他端口）；为避免改动它们，MCP 隧道不会启动。用 tailscale funnel status 查看并手动处理后再试。/g, 'Other Serve/Funnel entries already use Tailscale port 443, so the tunnel does not start and leaves them unchanged. Check them with tailscale funnel status, then try again.'],
+    [/已有另一个前台 tailscale funnel 指向本端口；MCP 隧道不接管它。请先结束那个进程。/g, 'Another foreground tailscale funnel already points at this port; stop that process first.'],
+    [/已有指向本端口的 Tailscale Serve，但没有开启 Funnel（只在 tailnet 内可见）；MCP 隧道不改动它。/g, 'A Tailscale Serve entry points at this port without Funnel (visible only inside your tailnet); the tunnel leaves it unchanged.'],
+    [/Tailscale Funnel 端口已被现有配置占用；下一次探测会自动接管同一端口的 Funnel。/g, 'The Tailscale Funnel port is used by an existing configuration; the next check takes over a Funnel on the same port.'],
+    [/tailscale 启动失败：/g, 'tailscale failed to start: '],
+    [/tailscale 已退出（([^）]*)）：?/g, 'tailscale exited ($1) '],
+
     // Bridge tool tips / hints
     [/已转入后台托管，可在侧栏「运行中」查看实时日志或中止/g, 'Moved to background — view the live log or stop it in the Side Panel Active tab'],
     [/已通过侧栏扩展从当前 Chrome 收图存盘/g, 'Saved images from the current Chrome chat via the Side Panel extension'],

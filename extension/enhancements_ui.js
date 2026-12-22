@@ -426,7 +426,7 @@
   // 2. 插入相对路径到 Gemini 输入框
   async function insertPathToChat(relPath) {
     const res = await sendToGeminiTab({ type: 'gsc-insert-text', text: relPath });
-    if (res && res.ok) { msg('已插入路径到对话：' + relPath); showTopToast('✓ 已插入路径：' + relPath.split('/').pop(), 'ok', 1800); }
+    if (res && res.ok) showTopToast('✓ 已插入路径：' + relPath.split('/').pop(), 'ok', 1800);
     else msg('插入失败：' + (res?.error || '未连接 Gemini 页面'));
   }
 
@@ -435,13 +435,28 @@
   const viewSendBtn = document.getElementById('viewsend');
   const viewSendBtn2 = document.getElementById('viewsend2');
 
+  // 按钮里是“图标 + 文字”，只改里面那个 span，图标不受影响
+  function setBtnLabel(btn, text) {
+    const span = btn?.querySelector('span');
+    if (span) span.textContent = text;
+  }
+  function paintAction(btn, act) {
+    if (!btn) return;
+    btn.style.display = act ? '' : 'none';
+    if (!act) return;
+    btn.querySelector('.ico')?.remove();
+    btn.insertAdjacentHTML('afterbegin', GscUI.icon(act.icon));
+    setBtnLabel(btn, act.label);
+    btn.title = act.title;
+    btn.onclick = act.busy ? () => withBtnBusy(btn, act.busy, act.run) : act.run;
+  }
   async function withBtnBusy(btn, busyText, fn) {
     if (!btn) return fn();
-    const oldText = btn.textContent;
+    const oldText = btn.querySelector('span')?.textContent || '';
     btn.disabled = true;
-    btn.textContent = busyText;
+    setBtnLabel(btn, busyText);
     try { return await fn(); }
-    finally { btn.disabled = false; btn.textContent = oldText; }
+    finally { btn.disabled = false; setBtnLabel(btn, oldText); }
   }
 
   async function sendVideoFrameToChat() {
@@ -493,54 +508,20 @@
 
   function updatePreviewActions(item) {
     currentPreviewItem = item || null;
-    if (!viewSendBtn) return;
-    const isEn = window.__gscLang === 'en';
     const cat = detectCategory(item);
-    if (cat === 'image') {
-      viewSendBtn.textContent = isEn ? 'Send Image' : '发原图';
-      viewSendBtn.title = isEn ? 'Upload the original image directly to Gemini chat' : '把原图直接作为附件发到 Gemini 输入框';
-      viewSendBtn.onclick = () => withBtnBusy(viewSendBtn, isEn ? 'Sending…' : '发送中…', () => sendRawFileToChat(isEn ? 'image' : '原图'));
-      if (viewSendBtn2) viewSendBtn2.style.display = 'none';
-    } else if (cat === 'video') {
-      viewSendBtn.textContent = isEn ? 'Send Frame' : '发当前帧';
-      viewSendBtn.title = isEn ? 'Capture current video frame + timestamp and send to Gemini chat' : '截取当前视频画面 + 时间戳发到 Gemini 输入框';
-      viewSendBtn.onclick = () => withBtnBusy(viewSendBtn, isEn ? 'Capturing…' : '截帧中…', sendVideoFrameToChat);
-      if (viewSendBtn2) {
-        viewSendBtn2.style.display = '';
-        viewSendBtn2.textContent = isEn ? 'Send Video' : '发整段视频';
-        viewSendBtn2.title = isEn ? 'Upload the full video file to Gemini chat (≤100MB)' : '把完整视频文件作为附件上传到 Gemini 输入框（≤100MB）';
-        viewSendBtn2.onclick = () => withBtnBusy(viewSendBtn2, isEn ? 'Uploading…' : '上传中…', () => sendRawFileToChat(isEn ? 'video' : '视频'));
-      }
-    } else if (cat === 'pdf') {
-      viewSendBtn.textContent = isEn ? 'Send PDF' : '发 PDF';
-      viewSendBtn.title = isEn ? 'Upload the full PDF file to Gemini chat' : '把完整 PDF 文件作为附件上传到 Gemini 输入框';
-      viewSendBtn.onclick = () => withBtnBusy(viewSendBtn, isEn ? 'Uploading…' : '上传中…', () => sendRawFileToChat('PDF'));
-      if (viewSendBtn2) {
-        viewSendBtn2.style.display = '';
-        viewSendBtn2.textContent = isEn ? 'Path Only' : '仅插路径';
-        viewSendBtn2.title = isEn ? 'Insert relative path only (best for large documents)' : '只插入相对路径（适合大文档让本地脚本解析）';
-        viewSendBtn2.onclick = () => currentFile && insertPathToChat(currentFile);
-      }
-    } else if (cat === 'audio') {
-      viewSendBtn.textContent = isEn ? 'Send Audio' : '发音频';
-      viewSendBtn.title = isEn ? 'Upload the full audio file to Gemini chat' : '把完整音频文件作为附件上传到 Gemini 输入框';
-      viewSendBtn.onclick = () => withBtnBusy(viewSendBtn, isEn ? 'Uploading…' : '上传中…', () => sendRawFileToChat(isEn ? 'audio' : '音频'));
-      if (viewSendBtn2) {
-        viewSendBtn2.style.display = '';
-        viewSendBtn2.textContent = isEn ? 'Path Only' : '仅插路径';
-        viewSendBtn2.title = isEn ? 'Insert relative path only' : '只插入相对路径';
-        viewSendBtn2.onclick = () => currentFile && insertPathToChat(currentFile);
-      }
-    } else {
-      viewSendBtn.textContent = isEn ? 'Insert Path' : '插路径';
-      viewSendBtn.title = isEn ? 'Insert relative path into Gemini chat (fastest for local edits)' : '插入相对路径到 Gemini 输入框（本地直读直改最快）';
-      viewSendBtn.onclick = () => currentFile && insertPathToChat(currentFile);
-      if (viewSendBtn2) viewSendBtn2.style.display = 'none';
-    }
+    const uploading = L('上传中…', 'Uploading…');
+    const insertPath = () => currentFile && insertPathToChat(currentFile);
+    const pathOnly = { icon: 'quote', label: L('仅插路径', 'Path only'), title: L('只插入相对路径（适合大文件，让本地脚本去读）', 'Insert the relative path only (best for large files read by local scripts)'), run: insertPath };
+    const [first, second] = {
+      image: [{ icon: 'send', label: L('发原图', 'Send image'), title: L('把原图直接作为附件发到 Gemini 输入框', 'Upload the original image directly to Gemini chat'), busy: L('发送中…', 'Sending…'), run: () => sendRawFileToChat(L('原图', 'image')) }, pathOnly],
+      video: [{ icon: 'image', label: L('发当前帧', 'Send frame'), title: L('截取当前视频画面 + 时间戳发到 Gemini 输入框', 'Capture current video frame + timestamp and send to Gemini chat'), busy: L('截帧中…', 'Capturing…'), run: sendVideoFrameToChat },
+        { icon: 'send', label: L('发整段视频', 'Send video'), title: L('把完整视频文件作为附件上传到 Gemini 输入框（≤100MB）', 'Upload the full video file to Gemini chat (≤100MB)'), busy: uploading, run: () => sendRawFileToChat(L('视频', 'video')) }],
+      pdf: [{ icon: 'send', label: L('发 PDF', 'Send PDF'), title: L('把完整 PDF 文件作为附件上传到 Gemini 输入框', 'Upload the full PDF file to Gemini chat'), busy: uploading, run: () => sendRawFileToChat('PDF') }, pathOnly],
+      audio: [{ icon: 'send', label: L('发音频', 'Send audio'), title: L('把完整音频文件作为附件上传到 Gemini 输入框', 'Upload the full audio file to Gemini chat'), busy: uploading, run: () => sendRawFileToChat(L('音频', 'audio')) }, pathOnly],
+    }[cat] || [{ icon: 'quote', label: L('插入路径', 'Insert path'), title: L('插入相对路径到 Gemini 输入框（本地直读直改最快）', 'Insert relative path into Gemini chat (fastest for local edits)'), run: insertPath }];
+    paintAction(viewSendBtn, first);
+    paintAction(viewSendBtn2, second);
   }
-
-  // 默认绑定（兜底）
-  if (viewSendBtn) viewSendBtn.onclick = () => currentFile && insertPathToChat(currentFile);
 
   // 4. 项目级一键交接（Smart Handoff v2：含项目全景 + 状态文档 + 近期对话脉络）
   async function extractRecentGeminiTurns() {
@@ -836,23 +817,29 @@
   async function openCheckpointDiff(cp) {
     try {
       const d = await apiGet('/checkpoints/diff', { id: cp.id });
+      previewSeq++;
       currentFile = cp.path;
-      viewTitle.textContent = (d.isDir ? L('目录快照', 'Directory snapshot') : 'Diff') + ' · ' + cp.path + (d.isText ? ` (+${d.add}/-${d.del})` : '');
+      hideWebBar();
+      const base = String(cp.path || '').split('/').pop();
+      window.__gscSetViewHead?.({ name: base, kind: cp.isDir ? 'dir' : 'text', meta: d.isText ? L(`和改前相比，+${d.add} −${d.del}`, `Compared with before: +${d.add} −${d.del}`) : d.isDir ? L('目录快照', 'Directory snapshot') : L('和改前相比', 'Compared with before') });
+      viewTitle.title = cp.path;
+      updatePreviewActions({ path: cp.path, kind: cp.isDir ? 'dir' : 'text' });
       viewBody.textContent = '';
+      viewBody.className = '';
       viewEl.classList.add('on');
 
       const box = document.createElement('div');
       box.className = 'diff-box';
       if (!d.isText) {
         const p = document.createElement('div');
-        p.style.padding = '16px';
+        p.className = 'diff-note';
         p.textContent = d.isDir
           ? L('目录快照暂不展示行级 Diff，可直接点击「撤回」恢复目录改前内容。', 'Directory snapshots do not show a line diff; click Undo to restore the directory.')
           : L('二进制或超大文件，暂不展示行级 Diff，可直接点击「撤回」恢复改前版本。', 'Binary or oversized files do not show a line diff; click Undo to restore the previous version.');
         box.appendChild(p);
       } else if (!d.lines || !d.lines.length) {
         const p = document.createElement('div');
-        p.style.padding = '16px';
+        p.className = 'diff-note';
         p.textContent = L('文件内容无行级差异。', 'No line-level changes.');
         box.appendChild(p);
       } else {
@@ -867,7 +854,7 @@
             ln.textContent = l.type === 'del' ? (l.oldLine ?? '') : (l.newLine ?? '');
             const sign = document.createElement('span');
             sign.className = 'diff-sign';
-            sign.textContent = l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' ';
+            sign.textContent = l.type === 'add' ? '+' : l.type === 'del' ? '−' : ' ';
             const txt = document.createElement('span');
             txt.textContent = l.text;
             row.append(ln, sign, txt);
@@ -876,7 +863,6 @@
         }
       }
       viewBody.appendChild(box);
-      msg(`查看快照 Diff：${cp.path}`);
     } catch (e) {
       msg('读取 Diff 失败：' + e.message);
     }
@@ -903,114 +889,120 @@
     }
   }
 
-  // 6. 后台任务实时日志尾
-  let expandedJobId = null;
-  let tailTimer = null;
+  // 6. 最近结束的后台任务
   let recentBgCache = [];
 
-  async function refreshRunningTail(jobId, preEl) {
-    try {
-      const d = await apiGet('/running/tail', { id: jobId });
-      const text = [d.out || '', d.err ? '\n[stderr]\n' + d.err : ''].join('').trim() || L('(暂无输出…)', '(no output yet…)');
-      if (preEl) {
-        preEl.textContent = text;
-        preEl.scrollTop = preEl.scrollHeight;
-      }
-    } catch {
-      clearInterval(tailTimer);
-    }
-  }
-
-  // 7. 高危审批闸门 Banner + 开关
+  // 7. 审批：从底部升起的确认单，可以先收成一条
   const aprBanner = document.getElementById('approvalBanner');
-  const gateToggle = document.getElementById('gateToggle');
   let approvalsCache = [];
-  let gateEnabled = true;
-
-  function renderGateToggle() {
-    if (!gateToggle) return;
-    gateToggle.classList.toggle('on', gateEnabled);
-    const isEn = window.__gscLang === 'en';
-    const icoOn = '<svg class="ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>';
-    const icoOff = '<svg class="ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="9" y1="9" x2="15" y2="15"/><line x1="15" y1="9" x2="9" y2="15"/></svg>';
-    gateToggle.innerHTML = (gateEnabled ? (icoOn + (isEn ? 'Guard' : '高危审批')) : (icoOff + (isEn ? 'Guard Off' : '审批已关'))) + '<span class="gt-pill"></span>';
-  }
+  let aprMin = false;
+  let aprHtml = '';
+  let aprEndWatcher = null;
+  let aprTimer = null;
+  const aprState = new Map(); // id -> { read: 看到过命令结尾, ok: 勾选了, full: 展开了 }，重画时保留
 
   const approvalBusyIds = new Set();
   function approvalReasonLabel(reason) {
     const raw = String(reason || '');
-    if (window.__gscLang !== 'en') return raw;
+    if (/^命令策略：逐条确认/.test(raw)) return L('你设置了每条命令都要先确认', 'You chose to confirm every command');
+    if (window.__gscLang !== 'en') return '命中高危规则：' + raw;
     const translated = typeof translateMsgToEn === 'function' ? translateMsgToEn(raw) : raw;
-    return /[\u4e00-\u9fa5]/.test(translated) ? 'high-risk operation' : translated;
+    return 'High-risk block: ' + (/[\u4e00-\u9fa5]/.test(translated) ? 'high-risk operation' : translated);
+  }
+  const APR_ART = '<svg viewBox="0 0 74 66" aria-hidden="true"><g fill="none" stroke="var(--askink)" stroke-width="3" stroke-linecap="round"><path d="M4 40h20"/><path d="M52 40h18" stroke-dasharray="1 7"/></g>' +
+    '<rect x="26" y="14" width="25" height="44" rx="6" fill="var(--askmid)"/><rect x="23" y="11" width="25" height="44" rx="6" fill="var(--askink)"/><rect x="28" y="18" width="15" height="3" rx="1.5" fill="var(--ask)" opacity=".6"/>' +
+    '<circle cx="35.5" cy="38" r="6" fill="var(--ask)"/><path d="M35.5 35.5v3.5" stroke="var(--askink)" stroke-width="2.4" stroke-linecap="round"/></svg>';
+
+  function approvalCard(item, many) {
+    const st = aprState.get(item.id) || {};
+    const full = String(item.summary || '');
+    const busy = approvalBusyIds.has(item.id);
+    const id = esc(item.id);
+    const until = item.expiresAt ? new Date(item.expiresAt).toLocaleTimeString(window.__gscLang === 'en' ? 'en-US' : 'zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
+    const count = L(`共 ${full.length.toLocaleString()} 个字符`, `${full.length.toLocaleString()} characters`);
+    const row = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
+    return `<div class="apr-card" data-id="${id}"><dl class="facts">` +
+      (many ? row(L('原因', 'Reason'), esc(approvalReasonLabel(item.reason))) : '') +
+      row(L('工具', 'Tool'), `<span class="mono">${esc(item.tool)}</span>`) +
+      (workspaceRoot ? row(L('工作区', 'Folder'), `<span class="mono">${esc(workspaceRoot)}</span>`) : '') +
+      (until ? row(L('有效期', 'Valid'), L(until + ' 前', 'until ' + until)) : '') + '</dl>' +
+      // 完整命令，不截断；标出来的只是提示
+      `<div class="term apr-sum${st.full ? ' full' : ''}" tabindex="0" role="group" aria-label="${L('完整命令', 'Full command')}">${GscUI.markCommand(full)}<i class="apr-end"></i></div>` +
+      (full.length > 600 ? `<button class="tb quiet apr-expand" type="button">${st.full ? L('收起', 'Collapse') : L('展开完整命令', 'Show full command')}</button>` : '') +
+      (item.requireConfirm ? `<label class="apr-confirm"><input type="checkbox" class="apr-ok"${st.ok ? ' checked' : ''}${st.read && !busy ? '' : ' disabled'}><span>${L('我已看完整条命令', 'I have read the whole command')}<small>${count}${st.read ? '' : L('，滚动到结尾才能勾选', '; scroll to the end to tick this')}</small></span></label>` : '') +
+      `<div class="apr-btns"><button class="sec apr-allow" type="button"${busy || (item.requireConfirm && !st.ok) ? ' disabled' : ''}>${busy ? L('处理中…', 'Working…') : L('允许执行', 'Allow')}</button><button class="pri apr-deny" type="button"${busy ? ' disabled' : ''}>${L('拒绝', 'Deny')}</button></div></div>`;
+  }
+
+  // 确认单打开时，后面的界面不能点也不能用 Tab 进入
+  function setBehindInert(on) {
+    for (const el of document.body.children) if (el !== aprBanner && el !== topMsgEl && el.tagName !== 'SCRIPT') el.inert = on;
   }
 
   function renderApprovals() {
     if (!aprBanner) return;
-    aprBanner.textContent = '';
-    if (!approvalsCache.length) {
-      aprBanner.classList.remove('on');
-      return;
+    const n = approvalsCache.length;
+    aprBanner.classList.toggle('on', n > 0);
+    aprBanner.classList.toggle('min', n > 0 && aprMin);
+    setBehindInert(n > 0 && !aprMin);
+    if (!n) { aprBanner.textContent = ''; aprHtml = ''; return; }
+    const allCmd = approvalsCache.every((x) => x.tool === 'run_cmd');
+    const title = n > 1 ? L(`${n} 个操作需要你确认`, `${n} actions need your approval`)
+      : allCmd ? L('这条命令需要你确认', 'This command needs your approval') : L('这个操作需要你确认', 'This action needs your approval');
+    const html = aprMin
+      ? `<button class="apr-bar" type="button">${GscUI.icon('shield')}<span class="cut">${title}</span><b>${L('查看', 'Review')}</b></button>`
+      : `<div class="sheet" role="dialog" aria-modal="true" aria-label="${title}" tabindex="-1"><div class="sheet-h"><div><h3>${title}</h3><p>${n > 1 ? L('逐个看过再决定', 'Review each one before deciding') : esc(approvalReasonLabel(approvalsCache[0].reason))}</p></div>${APR_ART}</div>` +
+        `<div class="sheet-b">${approvalsCache.map((x) => approvalCard(x, n > 1)).join('')}<button class="apr-later" type="button">${L('先收起，稍后再决定', 'Hide for now')}</button></div></div>`;
+    if (html === aprHtml) return;
+    // 重画时保住滚动位置和焦点
+    const pos = [...aprBanner.querySelectorAll('.sheet-b, .apr-sum')].map((el) => [el.closest('.apr-card')?.dataset.id || '', el.scrollTop]);
+    const held = aprBanner.contains(document.activeElement) ? [document.activeElement.closest('.apr-card')?.dataset.id || '', document.activeElement.classList[document.activeElement.classList.length - 1]] : null;
+    aprHtml = html;
+    aprBanner.innerHTML = html;
+    for (const el of aprBanner.querySelectorAll('.sheet-b, .apr-sum')) {
+      const p = pos.find(([id]) => id === (el.closest('.apr-card')?.dataset.id || ''));
+      if (p) el.scrollTop = p[1];
     }
-    const isEn = window.__gscLang === 'en';
-    aprBanner.classList.add('on');
-    for (const item of approvalsCache) {
-      const card = document.createElement('div');
-      card.className = 'apr-card';
-      const full = String(item.summary || '');
-      const longText = full.length > 800 || item.requireConfirm;
-      const busy = approvalBusyIds.has(item.id);
-      const titlePrefix = isEn ? '⚠ High-risk block: ' : '⚠ 高危拦截：';
-      const reason = esc(approvalReasonLabel(item.reason));
-      const meta = isEn
-        ? `${full.length} characters${item.requireConfirm ? ' · over 2000 characters — expand and review before confirming' : ''}`
-        : `共 ${full.length} 字符${item.requireConfirm ? ' · 超过 2000 字符，需展开核对后确认' : ''}`;
-      const expandLabel = isEn ? 'Show full command' : '展开完整命令';
-      const collapseLabel = isEn ? 'Collapse' : '收起';
-      const confirmLabel = isEn ? 'I have reviewed the full command and confirm execution' : '我已查看完整命令并确认执行';
-      card.innerHTML =
-        `<div class="apr-title"><span>${titlePrefix}${reason}</span><span>${esc(item.tool)}</span></div>` +
-        `<div class="apr-meta">${meta}</div>` +
-        `<pre class="apr-sum${longText ? ' collapsed' : ''}"></pre>` +
-        (longText ? `<button class="btn apr-expand">${expandLabel}</button>` : '') +
-        (item.requireConfirm ? `<label class="apr-confirm"><input type="checkbox" class="apr-ok" disabled> ${confirmLabel}</label>` : '') +
-        `<div class="apr-btns">` +
-          `<button class="btn apr-allow">${isEn ? 'Allow' : '允许执行'}</button>` +
-          `<button class="btn apr-deny">${isEn ? 'Deny' : '拒绝'}</button>` +
-        `</div>`;
-      const sumEl = card.querySelector('.apr-sum');
-      sumEl.textContent = full; // 完整命令，不截断
-      const allowBtn = card.querySelector('.apr-allow');
-      const denyBtn = card.querySelector('.apr-deny');
-      const chk = card.querySelector('.apr-ok');
-      const expandBtn = card.querySelector('.apr-expand');
-      let expanded = !longText;
-      if (chk) {
-        allowBtn.disabled = true;
-        chk.onchange = () => { allowBtn.disabled = busy || !chk.checked; };
+    if (held?.[1]) (held[0] ? aprBanner.querySelector(`[data-id="${CSS.escape(held[0])}"] .${CSS.escape(held[1])}`) : aprBanner.querySelector('.' + CSS.escape(held[1])))?.focus({ preventScroll: true });
+    // 命令结尾真正出现在屏幕上，才算看完
+    aprEndWatcher?.disconnect();
+    aprEndWatcher = new IntersectionObserver((entries) => {
+      let changed = false;
+      for (const en of entries) {
+        const id = en.isIntersecting && en.target.closest('.apr-card')?.dataset.id;
+        if (!id || aprState.get(id)?.read) continue;
+        aprState.set(id, { ...aprState.get(id), read: true });
+        changed = true;
       }
-      if (expandBtn) {
-        expandBtn.onclick = () => {
-          expanded = !expanded;
-          sumEl.classList.toggle('collapsed', !expanded);
-          expandBtn.textContent = expanded ? collapseLabel : expandLabel;
-          if (chk && expanded) chk.disabled = false;
-        };
-      }
-      if (busy) {
-        allowBtn.disabled = true;
-        denyBtn.disabled = true;
-      }
-      allowBtn.onclick = () => decideApproval(item.id, 'allow', chk ? chk.checked : false);
-      denyBtn.onclick = () => decideApproval(item.id, 'deny');
-      aprBanner.appendChild(card);
-    }
+      if (changed) renderApprovals();
+    });
+    for (const el of aprBanner.querySelectorAll('.apr-end')) aprEndWatcher.observe(el);
   }
+
+  aprBanner?.addEventListener('click', (e) => {
+    if (e.target.closest('.apr-bar')) { aprMin = false; renderApprovals(); aprBanner.querySelector('.sheet')?.focus(); return; }
+    if (e.target.closest('.apr-later')) { aprMin = true; renderApprovals(); return; }
+    const id = e.target.closest('.apr-card')?.dataset.id;
+    if (!id) return;
+    if (e.target.closest('.apr-expand')) { aprState.set(id, { ...aprState.get(id), full: !aprState.get(id)?.full }); renderApprovals(); }
+    if (e.target.closest('.apr-allow')) decideApproval(id, 'allow', !!aprState.get(id)?.ok);
+    if (e.target.closest('.apr-deny')) decideApproval(id, 'deny');
+  });
+  aprBanner?.addEventListener('change', (e) => {
+    const id = e.target.classList.contains('apr-ok') && e.target.closest('.apr-card')?.dataset.id;
+    if (id) { aprState.set(id, { ...aprState.get(id), ok: e.target.checked }); renderApprovals(); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || aprMin || !approvalsCache.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    aprMin = true;
+    renderApprovals();
+  }, true);
 
   async function decideApproval(id, decision, confirmReviewed = false) {
     if (approvalBusyIds.has(id)) return;
     approvalBusyIds.add(id);
     renderApprovals();
-    msg('正在处理审批…');
     try {
       const r = await fetch(`${API}/approvals/decide`, {
         method: 'POST',
@@ -1039,10 +1031,18 @@
   async function loadApprovals() {
     try {
       const d = await apiGet('/approvals');
-      gateEnabled = d.enabled !== false;
+      const known = new Set(approvalsCache.map((x) => x.id));
       approvalsCache = d.items || [];
-      renderGateToggle();
+      const fresh = approvalsCache.some((x) => !known.has(x.id));
+      if (fresh) aprMin = false;
+      for (const id of aprState.keys()) if (!approvalsCache.some((x) => x.id === id)) aprState.delete(id);
+      aprBanner?.classList.toggle('fresh', fresh && !known.size);
       renderApprovals();
+      if (fresh) aprBanner?.querySelector('.sheet')?.focus({ preventScroll: true });
+      // 过期的单子到点自动撤下
+      clearTimeout(aprTimer);
+      const next = Math.min(...approvalsCache.map((x) => new Date(x.expiresAt).getTime()).filter(Number.isFinite));
+      if (Number.isFinite(next)) aprTimer = setTimeout(loadApprovals, Math.max(1000, next - Date.now() + 1000));
     } catch {}
   }
 
@@ -1248,15 +1248,15 @@
     if (webModeBtn) webModeBtn.style.display = 'none';
   }
 
+  const urlAction = () => ({ icon: 'quote', label: L('插入网址', 'Insert URL'), title: L('把当前网址插入输入框', 'Insert the current URL into the composer'), run: () => insertPathToChat(activeWebUrl) });
+  function setWebHead() {
+    window.__gscSetViewHead?.({ name: '', kind: 'web', title: L('本地网站预览', 'Local website preview'), meta: activeWebUrl, web: true });
+  }
   function refreshWebPreviewLabels() {
     if (typeof viewEl === 'undefined' || !viewEl || !viewEl.classList.contains('on')) return;
-    const title = viewTitle ? String(viewTitle.textContent || '') : '';
-    if (activeWebUrl && (title === '本地网站预览' || title === 'Local website preview')) {
-      if (viewTitle) viewTitle.textContent = L('本地网站预览', 'Local website preview');
-      if (viewSendBtn) {
-        viewSendBtn.textContent = L('插网址', 'Insert URL');
-        viewSendBtn.title = L('把当前网址插入输入框', 'Insert the current URL into the composer');
-      }
+    if (viewEl.classList.contains('web')) {
+      setWebHead();
+      paintAction(viewSendBtn, urlAction());
       return;
     }
     if (activeHtmlItem && webModeBtn) {
@@ -1279,6 +1279,7 @@
     activeWebUrl = targetUrl;
     if (webUrlInput) webUrlInput.value = targetUrl;
     viewBody.textContent = '';
+    viewBody.className = '';
     const frame = document.createElement('iframe');
     try {
       const u = new URL(targetUrl, location.href);
@@ -1289,10 +1290,6 @@
     } catch (e) {}
     frame.addEventListener('load', () => { if (activeHtmlItem) postLangToPreview(); });
     frame.src = targetUrl;
-    frame.style.width = '100%';
-    frame.style.height = '100%';
-    frame.style.border = '0';
-    frame.style.background = '#fff';
     viewBody.appendChild(frame);
   }
 
@@ -1305,19 +1302,17 @@
     activeHtmlItem = null;
     activePreviewTicket = '';
     htmlShowingSource = false;
+    previewSeq++;
     currentFile = null;
-    if (typeof viewTitle !== 'undefined' && viewTitle) viewTitle.textContent = L('本地网站预览', 'Local website preview');
-    if (typeof viewEl !== 'undefined' && viewEl) viewEl.classList.add('on');
+    currentPreviewItem = null;
+    activeWebUrl = u;
+    setWebHead();
+    viewEl.classList.add('on');
     if (webBar) webBar.style.display = 'flex';
     if (webModeBtn) webModeBtn.style.display = 'none';
-    if (viewSendBtn) {
-      viewSendBtn.textContent = L('插网址', 'Insert URL');
-      viewSendBtn.title = L('把当前网址插入输入框', 'Insert the current URL into the composer');
-      viewSendBtn.onclick = () => insertPathToChat(activeWebUrl);
-    }
-    if (viewSendBtn2) viewSendBtn2.style.display = 'none';
+    paintAction(viewSendBtn, urlAction());
+    paintAction(viewSendBtn2, null);
     renderWebIframe(u);
-    msg('正在预览：' + u);
   }
 
   async function openHtmlPreview(it) {
@@ -1327,10 +1322,12 @@
       msg(L('提示：根目录 HTML 预览可读取整个工作区文件（已限制外发）；仅预览可信页面。', 'Note: a root-level HTML preview can read files across the workspace (external sending is blocked); even so, only preview trusted pages.'));
     }
     htmlShowingSource = false;
+    const seq = previewSeq;
     const encPath = it.path.split('/').map(encodeURIComponent).join('/');
     let prevUrl;
     try {
       const ticket = await fetchSidecarTicket(it.path);
+      if (seq !== previewSeq) return; // 等票据时已经切到别的文件了
       activePreviewTicket = ticket;
       prevUrl = `${typeof previewBaseUrl === 'function' ? previewBaseUrl() : API.replace(/\/api\/?$/, '')}/preview/${encPath}?ticket=${encodeURIComponent(ticket)}&lang=${window.__gscLang === 'en' ? 'en' : 'zh'}`;
     } catch (err) {
@@ -1388,36 +1385,18 @@
   }
 
   
-  // 10. MCP 状态呼吸灯、最近工作区记忆、列表一键直传、Esc 快捷返回
-  const mcpStatusEl = document.getElementById('mcpStatus');
-  let lastMcpOnline = null;
-  function setMcpStatus(online) {
-    lastMcpOnline = !!online;
-    if (!mcpStatusEl) return;
-    const isEn = window.__gscLang === 'en';
-    mcpStatusEl.classList.toggle('on', !!online);
-    mcpStatusEl.classList.toggle('off', !online);
-    mcpStatusEl.textContent = online ? (isEn ? '● MCP Online' : '● MCP 在线') : (isEn ? '● MCP Offline' : '● MCP 离线');
-    mcpStatusEl.title = online
-      ? ((isEn ? 'Local MCP bridge connected: ' : 'MCP 本地桥已连接：') + API)
-      : (isEn ? 'Local MCP bridge offline — make sure the local bridge is running' : 'MCP 本地桥离线，请确认本地桥已启动');
-    mcpStatusEl.title += isEn ? ' (click for connection settings)' : '（点击打开连接设置）';
-  }
-  function refreshMcpStatusLang() {
-    if (lastMcpOnline !== null) setMcpStatus(lastMcpOnline);
-  }
-  // 启动时主动探测一次连接状态
-  fetch(`${API}/permission`, { headers: authHeaders() }).then((r) => setMcpStatus(r.ok)).catch(() => setMcpStatus(false));
-
+  // 10. 最近工作区、列表一键直传、Esc 快捷返回
+  let wsHistory = [];
   function renderWsHistory(list) {
-    const dl = document.getElementById('wsHistory');
-    if (!dl) return;
-    dl.innerHTML = '';
-    for (const p of (list || [])) {
-      const opt = document.createElement('option');
-      opt.value = p;
-      dl.appendChild(opt);
-    }
+    wsHistory = list || wsHistory;
+    const box = document.getElementById('wsRecent');
+    if (!box) return;
+    const cap = document.querySelector('#wsbar .cap');
+    if (cap) cap.hidden = !wsHistory.length;
+    box.innerHTML = wsHistory.map((p) => {
+      const on = p === workspaceRoot;
+      return `<button type="button" data-ws="${esc(p)}" title="${esc(p)}"${on ? ' class="on" aria-current="true"' : ''}><span class="ic">${GscUI.icon(on ? 'ok' : 'folder')}</span><span class="cut"><b class="cut">${esc(p.split(/[\\/]/).filter(Boolean).pop() || p)}</b><small class="mono cut">${esc(p)}</small></span></button>`;
+    }).join('');
   }
   function rememberWorkspace(wsPath) {
     const p = String(wsPath || '').trim();
@@ -1449,7 +1428,7 @@
   }
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && !e.defaultPrevented) {
       if (document.activeElement === webUrlInput) {
         webUrlInput.blur();
         return;
@@ -1626,8 +1605,6 @@
     openLocalWeb,
     openHtmlPreview,
     hideWebBar,
-    setMcpStatus,
-    refreshMcpStatusLang,
     refreshPreviewActionsLang: () => {
       if (currentPreviewItem) updatePreviewActions(currentPreviewItem);
       refreshWebPreviewLabels();
@@ -1640,7 +1617,6 @@
     saveLatestImage,
     copyLatestCode,
     retryLastWithAt,
-    renderGateToggle,
     refreshApprovalsLang: renderApprovals,
     updatePreviewActions,
     insertPathToChat,
@@ -1651,22 +1627,6 @@
     getCheckpoints: () => cpCache,
     setRecentBg: (arr) => { recentBgCache = arr || []; },
     getRecentBg: () => recentBgCache,
-    toggleJobTail: (jobId, container) => {
-      clearInterval(tailTimer);
-      if (expandedJobId === jobId) {
-        expandedJobId = null;
-        return false;
-      }
-      expandedJobId = jobId;
-      const pre = document.createElement('div');
-      pre.className = 'run-tail';
-      pre.textContent = L('加载日志中…', 'Loading log…');
-      container.appendChild(pre);
-      refreshRunningTail(jobId, pre);
-      tailTimer = setInterval(() => refreshRunningTail(jobId, pre), 1500);
-      return true;
-    },
-    getExpandedJobId: () => expandedJobId,
     onSseEvent: (type, data) => {
       if (type === 'ext-rpc') {
         handleExtRpc(data);
@@ -1674,7 +1634,6 @@
         loadCheckpoints();
       } else if (type === 'approval') {
         loadApprovals();
-        if (data?.action === 'request') msg('⚠ 等待审批：' + (data.item?.reason || '高危操作'));
       } else if (type === 'goal-remind' && data?.wakeText) {
         // 侧栏开着时由这里直接唤醒（后台任务/目标/审批放行共用）；只读权限下不自动发送
         (async () => {
@@ -1694,13 +1653,10 @@
             msg((data.id || '').startsWith('bg_') ? '后台任务完成，已自动唤醒对话' : '目标提醒，已自动唤醒对话');
           }
         })();
-      } else if (type === 'approval-config') {
-        gateEnabled = !!data?.enabled;
-        renderGateToggle();
       }
     },
   };
 
-  loadCheckpoints();
-  loadApprovals();
+  // 平时由 setBridge('up') 统一读取；如果在这个脚本载入之前就已经连上，这里补读
+  if (bridge === 'up') { loadCheckpoints(); loadApprovals(); }
 })();

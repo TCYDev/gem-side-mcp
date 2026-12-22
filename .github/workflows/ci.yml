@@ -29,6 +29,7 @@ jobs:
           node --check scripts/sandbox-acl.mjs
           node --check extension/background.js
           node --check extension/content.js
+          node --check extension/panel_ui.js
           node --check extension/sidepanel.js
           node --check extension/messages_i18n.js
           node --check extension/enhancements_ui.js

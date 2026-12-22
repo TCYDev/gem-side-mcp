@@ -135,11 +135,28 @@ try {
   const panelJs2 = fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.js'), 'utf8');
   check(/id="tunnelMode"/.test(panelHtml) && /id="tunnelRestart"/.test(panelHtml) && panelJs2.includes('setTunnelMode') && panelJs2.includes('restartTunnel'), 'MCP tunnel mode selector and restart button in settings');
   check(panelJs2.includes("tunnel_mode_off: '关闭'") && panelJs2.includes("tunnel_mode_keep: '保持开启'") && panelJs2.includes("tunnel_mode_auto: '随浏览器自动'"), 'MCP tunnel modes are labelled');
-  check(/class="cfg-tabs"/.test(panelHtml) && /data-cfg-tab="bridge"/.test(panelHtml) && /data-cfg-tab="tunnel"/.test(panelHtml) && /data-cfg-tab="access"/.test(panelHtml) && panelJs2.includes('showCfgTab'), 'settings uses functional left-side tabs');
-  check(/class="cfg-badge save"/.test(panelHtml) && /class="cfg-badge live"/.test(panelHtml) && /id="cfgCmdMode"/.test(panelHtml) === false && /data-cmd-mode="auto"/.test(panelHtml), 'settings marks immediate vs saved settings and does not duplicate command policy');
+  check(['bridge', 'tunnel', 'access', 'display'].every((p) => panelHtml.includes(`data-cfg-pane="${p}"`)) && panelJs2.includes('showCfgTab'), 'settings is one page with four named sections');
+  check(/class="cfg-note save"/.test(panelHtml) && /class="cfg-note live"/.test(panelHtml) && /id="cfgCmdMode"/.test(panelHtml) === false && /data-cmd-mode="auto"/.test(panelHtml), 'settings marks immediate vs saved settings and does not duplicate command policy');
   check(panelJs2.includes('function openCfg') && panelJs2.includes('cfgToggle.onclick'), 'settings gear handler present');
   check(panelJs2.includes('publicHealth') && panelJs2.includes('public endpoint is unreachable'), 'Side Panel warns when the tunnel process is up but public access is unavailable');
-  check(/id="mcpStatus"[\s\S]{0,300}id="tunnelStatus"/.test(panelHtml) && panelJs2.includes('function renderTunnelStatus') && panelJs2.includes('● 隧道 在线'), 'tunnel status indicator mirrors the MCP indicator and sits beside it');
+  check(/id="chatStatus"[\s\S]*id="tunnelStatus"[\s\S]*id="mcpStatus"[\s\S]*id="pcStatus"/.test(panelHtml) && panelJs2.includes('function renderTunnelStatus') && panelJs2.includes("setHop('tunnelStatus'"), 'the connection line runs chat, tunnel, MCP, this computer');
+  check(panelHtml.indexOf('panel_ui.js') > 0 && panelHtml.indexOf('panel_ui.js') < panelHtml.indexOf('"sidepanel.js"') && !panelHtml.includes('{{') && !/<script(?![^>]*\bsrc=)/.test(panelHtml), 'panel_ui.js loads before sidepanel.js; no inline scripts');
+  {
+    // The step that failed is read from the error text; /mcp errors also mention OAuth.
+    const step = new Function('tunnelState', panelJs2.match(/function tunnelFailedStep\(\) \{([\s\S]*?)\n\}/)[1]);
+    const at = (error) => step({ publicHealth: { error } });
+    check(at('public /health returned HTTP 502') === 0 && at('public /mcp did not return an OAuth protected-resource challenge') === 1 && at('public OAuth metadata returned HTTP 404') === 2, 'tunnel checks point at the step that failed');
+  }
+  await import(new URL('../extension/panel_ui.js', import.meta.url).href);
+  {
+    const ui = globalThis.GscUI;
+    const zh = (a) => a;
+    const failed = ui.describeTool({ tool: 'run_cmd', ok: true, args: '{"cmd":"python a.py"}', result: '{"exit_code":1,"stderr":"Traceback\\nValueError: bad"}' }, zh);
+    check(failed.state === 'bad' && failed.detail === 'python a.py' && failed.error === 'ValueError: bad', 'a command with a non-zero exit code is shown as failed', JSON.stringify(failed));
+    check(ui.describeTool({ tool: 'x', ok: true, args: '{"cut off', result: '' }, zh).state === 'ok', 'truncated tool arguments do not break the record list');
+    check(ui.markCommand('rm -rf <a> & "b"') === '<mark>rm -rf</mark> &lt;a&gt; &amp; &quot;b&quot;' && !/<img/.test(ui.fileName('<img src=x>.png') + ui.fileMark('<img>.png', 'image')), 'commands and file names are escaped before they reach the page');
+    check(ui.parseTable('a,b\n"1, ""x""",2\n', ',', 5).length === 2 && ui.parseTable('a,b\n"1, ""x""",2\n', ',', 5)[1][0] === '1, "x"', 'CSV preview handles quoted cells');
+  }
   check(/data-cmd-mode="auto"/.test(panelHtml) && !/id="gateToggle"/.test(panelHtml), 'command policy replaces high-risk toggle');
   {
     const i18nKeys = [...new Set([...panelHtml.matchAll(/data-i18n(?:-label)?="([a-z_]+)"/g)].map((m) => m[1]))];
@@ -148,8 +165,8 @@ try {
   }
   check(/id="msg" class="hide" role="status"/.test(panelHtml) && panelJs2.includes('MSG_LIFETIME') && /warn: 0, err: 0/.test(panelJs2), 'status messages are a toast; warnings and errors stay until closed');
   check(panelJs2.includes("bindStatusShortcut('tunnelStatus', 'tunnel')") && panelJs2.includes("bindStatusShortcut('mcpStatus', 'bridge')"), 'status lights open their settings tab');
-  check(/data-cfg-tab="display"/.test(panelHtml) && /data-set-lang="en"/.test(panelHtml) && /data-set-theme="dark"/.test(panelHtml) && !/id="langToggle"|id="themeToggle"/.test(panelHtml), 'language and theme live in Settings > Display');
-  check(!panelJs2.includes('${data.items.length} 项`)') && panelJs2.includes("classList.add('is-empty')"), 'no item-count toast; an empty bottom tab shrinks to one line');
+  check(/data-cfg-pane="display"/.test(panelHtml) && /data-set-lang="en"/.test(panelHtml) && /data-set-theme="dark"/.test(panelHtml) && !/id="langToggle"|id="themeToggle"/.test(panelHtml), 'language and theme live in Settings > Display');
+  check(!panelJs2.includes('${data.items.length} 项`)') && (panelJs2.match(/return emptyHint\(/g) || []).length === 5, 'no item-count toast; each of the five bottom tabs explains itself when empty');
   check(/class="pol pm-policy"[\s\S]{0,200}data-i18n="pm_prefix"/.test(panelHtml) && /class="pol cmd-policy"[\s\S]{0,200}data-i18n="cmd_mode_prefix"/.test(panelHtml), 'access and command switches both carry a prefix label');
   {
     const opts = [...panelHtml.matchAll(/<button class="(?:pm|cmd-pm) [^"]*"[^>]*>([\s\S]*?)<\/button>/g)];
@@ -208,6 +225,7 @@ try {
     'message bar, wake and approval texts translate to English'
   );
   check(/approvalBusyIds/.test(enhSrc) && /High-risk block:/.test(enhSrc) && /'Allow'/.test(enhSrc) && /'Deny'/.test(enhSrc) && /refreshApprovalsLang/.test(enhSrc), 'approval UI localizes labels and prevents duplicate decisions');
+  check(/apr-end/.test(enhSrc) && /IntersectionObserver/.test(enhSrc) && /item\.requireConfirm && !st\.ok/.test(enhSrc) && /confirmReviewed: !!confirmReviewed/.test(enhSrc), 'a long command can be allowed only after its end was on screen and the box is ticked');
   check(panelSrc4.includes('refreshApprovalsLang') && panelSrc4.includes('refreshPreviewPageLang') && panelSrc4.includes('x-gsc-lang') && serverSrc.includes('setUiLang') && serverSrc.includes('uiT('), 'language selection syncs to approval UI and server wake text');
   check(serverSrc.includes('Saved current page content') && serverSrc.includes('lang: gscLang') && serverSrc.includes("x-gsc-lang"), 'preview save helper localizes page-save feedback and wake text');
   check(

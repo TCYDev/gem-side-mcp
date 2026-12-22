@@ -20,7 +20,7 @@
     "setup": "node setup.mjs",
     "start": "node server/server.mjs",
     "tunnel": "node scripts/tunnel.mjs",
-    "check": "node --check setup.mjs && node --check server/server.mjs && node --check server/enhancements.mjs && node --check extension/background.js && node --check extension/content.js && node --check extension/sidepanel.js && node --check extension/enhancements_ui.js && node -e \"const fs=require('fs');const m=JSON.parse(fs.readFileSync('extension/manifest.json','utf8'));if(m.manifest_version!==3)process.exit(1);console.log('manifest OK:',m.name,m.version);\""
+    "check": "node --check setup.mjs && node --check server/server.mjs && node --check server/enhancements.mjs && node --check extension/background.js && node --check extension/content.js && node --check extension/panel_ui.js && node --check extension/sidepanel.js && node --check extension/enhancements_ui.js && node -e \"const fs=require('fs');const m=JSON.parse(fs.readFileSync('extension/manifest.json','utf8'));if(m.manifest_version!==3)process.exit(1);console.log('manifest OK:',m.name,m.version);\""
   },
   "keywords": [
     "gemini",
