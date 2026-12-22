@@ -33,6 +33,8 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 ![Checkpoint diff showing a single-line change in red and green](assets/preview-checkpoint-diff.png)
 
+![The Side Panel in the light and dark themes](assets/preview-themes.png)
+
 > **Install with your AI assistant (copy & paste to Claude Code / Cursor / Codex):**
 >
 > ```text
