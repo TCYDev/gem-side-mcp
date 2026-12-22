@@ -4,6 +4,14 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.34] - 2026-12-22
+
+### Fixed
+- **Gemini React chat UI**: user turns are now detected via `section[data-test-id="user-query"]` and replies via `section[data-test-id="model-response"]` (plus `.markdown` reply text). **Retry @** / **补 @ 重发** and previous-prompt-based MCP-drop recovery no longer report "未找到上一条提问" / "No previous prompt found" for accounts on the React frontend. Conversation stats, copy reply/code and harvested images use the new containers too.
+
+### Tests
+- Added a selector regression check for the React frontend containers.
+
 ## [1.0.33] - 2026-12-20
 
 ### Added

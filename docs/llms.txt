@@ -4,7 +4,7 @@
 
 GemSideMCP combines a zero-dependency Node.js Remote MCP server (Streamable HTTP + OAuth 2.1 PKCE) with a Chrome Manifest V3 Side Panel extension. Users run the server locally, expose it through their own HTTPS tunnel (Tailscale Funnel / Cloudflare Tunnel / custom proxy), load the extension, and add the URL as a custom Remote MCP server in Gemini Web. No API key and no reverse proxy are required — it uses the official Gemini Web MCP connector and the user's own browser session.
 
-Current release: **v1.0.33** (2026-12-20). Full history: https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md
+Current release: **v1.0.34** (2026-12-22). Full history: https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md
 
 ## Quick facts
 
@@ -49,10 +49,10 @@ Current release: **v1.0.33** (2026-12-20). Full history: https://github.com/TCYD
 4. Load `extension/` as an unpacked Chrome extension; open the GemSideMCP Side Panel on `gemini.google.com`, set Sidecar API URL to `http://127.0.0.1:8769` (local-only) and paste the Sidecar Token.
 5. Add `<YOUR_HTTPS_URL>/mcp` as a custom Remote MCP server in Gemini Web (OAuth); enter the OAuth Approval PIN on the consent page.
 
-## Latest changes (v1.0.33)
+## Latest changes (v1.0.34)
 
-- MCP call diagnostics: authenticated `/mcp` calls log method, tool, duration and HTTP status; calls still running after 45 seconds log `mcp_slow`; early client disconnects log `mcp_client_closed` and late completions record `client=closed_early`.
-- Builds on the v1.0.32 Side Panel redesign: clickable MCP / tunnel status lights, language and theme in Settings → Display, labeled and color-coded Access and Command switches, three Quick split buttons with menus, and an auto-fading bottom toast.
+- Gemini React chat UI support: user turns are detected via `section[data-test-id="user-query"]` and replies via `section[data-test-id="model-response"]`, restoring previous-prompt detection and Retry @ for accounts on the React frontend.
+- Includes v1.0.33 MCP call diagnostics and the v1.0.32 Side Panel redesign.
 
 ## Keywords
 
