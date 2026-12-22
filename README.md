@@ -80,7 +80,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 **Chat → Side Panel**
 - **Push deliverables to the panel**: `show_in_panel` sends files, folders or a localhost URL straight into the Side Panel (images / PDF / video / text open immediately; Office shows Locate/Open). Rapid pushes become numbered chips you can switch between; reopening the panel replays the last push (within 3 minutes).
-- **Clickable path tokens**: local paths and filenames in Gemini's reply are clickable — click opens the item in the panel, Ctrl+click reveals it in the file manager, Alt+click opens it with the OS default app. Detection supports both the legacy `<user-query>` / `<model-response>` markup and Gemini's current `main.chat-app article` UI, plus open Shadow DOM fallback. Bare filenames are resolved in the current Side Panel folder first, then as a unique workspace subdirectory match; ambiguous names report candidates instead of guessing.
+- **Clickable path tokens**: local paths and filenames in Gemini's reply are clickable — click opens the item in the panel, Ctrl+click reveals it in the file manager, Alt+click opens it with the OS default app. Detection supports the legacy `<user-query>` / `<model-response>` markup, Gemini's current `main.chat-app article` UI, the React frontend's `section[data-test-id=user-query]` / `section[data-test-id=model-response]` sections, plus open Shadow DOM fallback. Bare filenames are resolved in the current Side Panel folder first, then as a unique workspace subdirectory match; ambiguous names report candidates instead of guessing.
 
   ![Clicking a path token opens the image in the Side Panel](assets/optional-path-preview.png)
 
@@ -139,7 +139,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 ## What Makes GemSideMCP Different
 
-- **Official MCP channel, no CDP**: uses Gemini Web's native Remote MCP connector (Streamable HTTP + OAuth 2.1 PKCE) over your own HTTPS tunnel — no API key, no reverse-proxy/cookie scraping, no CDP/9222. The Side Panel's file upload/harvest/wake/quota helpers still use page automation through the extension and depend on Gemini's current DOM/internal `/usage` endpoint, so future Gemini UI changes may temporarily break them. The selector registry currently covers the legacy `<user-query>` / `<model-response>` DOM, the plain-markup `main.chat-app article` UI (December 2026) and open Shadow DOM variants; extension reloads force-reinject and version-check the in-page script.
+- **Official MCP channel, no CDP**: uses Gemini Web's native Remote MCP connector (Streamable HTTP + OAuth 2.1 PKCE) over your own HTTPS tunnel — no API key, no reverse-proxy/cookie scraping, no CDP/9222. The Side Panel's file upload/harvest/wake/quota helpers still use page automation through the extension and depend on Gemini's current DOM/internal `/usage` endpoint, so future Gemini UI changes may temporarily break them. The selector registry currently covers the legacy `<user-query>` / `<model-response>` DOM, the plain-markup `main.chat-app article` UI (December 2026), the React frontend's `section[data-test-id=user-query]` / `section[data-test-id=model-response]` sections (v1.0.34) and open Shadow DOM variants; extension reloads force-reinject and version-check the in-page script.
 - **Change safety**: file-tool writes/edits, single-file deletes, file move/copy overwrites, and directory move/copy/delete (bounded snapshots) create Checkpoints for diff/undo; `run_cmd` changes are not snapshotted.
 - **Security by design**: local OAuth Approval PIN, per-client secrets for dynamic registration, redirect-URI allowlist, Sidecar Token only in request headers (short-lived tickets for SSE/preview), command confirmation policies (auto high-risk only / every command / full no-approval), and a high-risk approval card that shows the **full** command (explicit confirm over 2000 chars, hard reject over 20000).
 - **Two-way, not one-way**: Gemini pushes deliverables into the panel (`show_in_panel`, clickable paths, focus reporting), and the panel pushes images / PDFs / full videos / audio / frames into Gemini's composer — plus built-in viewers for images, PDF, video, audio, text, HTML and Office files, and an edit→preview loop for local frontends.
@@ -203,7 +203,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 **Does it require CDP / a `9222` debugging port?** No. All browser interactions (file attach, image harvest, wake-up, quota) run through the Chrome Side Panel extension. No `--remote-debugging-port`, no dedicated Chrome profile.
 
-**Do path clicks work with the new Gemini chat UI?** Yes. As of v1.0.25 the selector registry recognizes both the legacy `user-query` / `model-response` markup and the plain-markup `main.chat-app article` UI used by Gemini in December 2026, with an open-Shadow-DOM fallback. Bare filenames can resolve to files in workspace subdirectories; if the same name exists more than once, the panel reports the candidates instead of opening a guessed file.
+**Do path clicks work with the new Gemini chat UI?** Yes. The selector registry recognizes the legacy `user-query` / `model-response` markup, the plain-markup `main.chat-app article` UI used by Gemini in December 2026, the React frontend's `section[data-test-id=user-query]` / `section[data-test-id=model-response]` sections (added in v1.0.34), and open Shadow DOM variants. Bare filenames can resolve to files in workspace subdirectories; if the same name exists more than once, the panel reports the candidates instead of opening a guessed file.
 
 **Which MCP clients work?** Any client that supports Streamable HTTP + OAuth 2.1 (Gemini Web custom MCP connectors, Claude Code, Cursor, …). The Side Panel UI is tailored for Gemini Web.
 
@@ -280,7 +280,7 @@ Google may eventually bring similar native capabilities to Gemini on Windows. In
 
 **对话 → 侧栏**
 - `show_in_panel` 把文件、目录或 localhost 网址直接推到侧栏：图片 / PDF / 视频 / 文本立即预览，Office 显示定位 / 打开；连续推送会变成可切换的编号标签；重新打开侧栏会回放最近一次推送（3 分钟内）。
-- 对话回复里的本地路径 / 文件名**可点击**：点击 → 侧栏预览；Ctrl+点击 → 在资源管理器定位；Alt+点击 → 用系统默认程序打开。同时兼容旧版 `<user-query>` / `<model-response>` 和 Gemini 当前 `main.chat-app article` 结构，并带 open Shadow DOM 后备；只出现文件名时会先在侧栏当前目录查找，再在工作区子目录中解析唯一匹配，重名会列出候选而不是猜一个。
+- 对话回复里的本地路径 / 文件名**可点击**：点击 → 侧栏预览；Ctrl+点击 → 在资源管理器定位；Alt+点击 → 用系统默认程序打开。同时兼容旧版 `<user-query>` / `<model-response>`、Gemini 当前 `main.chat-app article` 结构、React 新版界面的 `section[data-test-id=user-query]` / `section[data-test-id=model-response]` 容器，并带 open Shadow DOM 后备；只出现文件名时会先在侧栏当前目录查找，再在工作区子目录中解析唯一匹配，重名会列出候选而不是猜一个。
 - 侧栏把当前浏览的目录 / 文件 / 类型上报给桥，`get_panel_state` 让 Gemini 能读到你正在看什么、当前权限、运行中的任务和待审批项。
 - `harvest_gemini_images` 把生成图零额度存回工作区（进入「交付」列表）；快捷命令里的「保存新图」则是通过浏览器下载。
 - 文件一有变动，「变更」会显示实时文件事件；写/改/删的 Checkpoint（可 Diff/撤回）由上面列出的文件工具产生。
@@ -328,7 +328,7 @@ Google may eventually bring similar native capabilities to Gemini on Windows. In
 
 ### 差异化亮点
 
-- **官方 MCP 通道，不是 CDP**：走 Gemini Web 原生 Remote MCP 连接器（Streamable HTTP + OAuth 2.1 PKCE）+ 你自己的 HTTPS 隧道，不用 API Key、不反代抠 Cookie、不开 CDP/9222。侧栏的传图/收图/唤醒/额度等功能仍依赖扩展对 Gemini 页面的自动化与内部 `/usage` 接口，未来 Gemini 前端改版仍可能让这些功能暂时失效；选择器已兼容旧版 `<user-query>` / `<model-response>`、2026-12 的 `main.chat-app article` 纯标签 UI 和 open Shadow DOM 变体，扩展更新后会自动强制重注入并校验内容脚本版本。
+- **官方 MCP 通道，不是 CDP**：走 Gemini Web 原生 Remote MCP 连接器（Streamable HTTP + OAuth 2.1 PKCE）+ 你自己的 HTTPS 隧道，不用 API Key、不反代抠 Cookie、不开 CDP/9222。侧栏的传图/收图/唤醒/额度等功能仍依赖扩展对 Gemini 页面的自动化与内部 `/usage` 接口，未来 Gemini 前端改版仍可能让这些功能暂时失效；选择器已兼容旧版 `<user-query>` / `<model-response>`、2026-12 的 `main.chat-app article` 纯标签 UI、React 新版界面的 `section[data-test-id=user-query]` / `section[data-test-id=model-response]` 容器（v1.0.34）和 open Shadow DOM 变体，扩展更新后会自动强制重注入并校验内容脚本版本。
 - **写操作可撤回**：文件工具的写/改/单文件删除、文件 move/copy 覆盖与目录 move/copy/delete 会生成 Checkpoint（目录快照有 2000 文件 / 50MB 上限），可看 Diff、一键撤回（`run_cmd` 除外）。
 - **安全是设计的一部分**：OAuth 授权页本机批准码、动态注册客户端独立密钥、回调地址白名单、侧栏令牌只走请求头（SSE / 预览用短时 ticket）、高危审批卡展示**完整命令**（>2000 字符需显式勾选，>20000 字符直接拒绝）、命令确认策略（自动仅高危 / 逐条确认 / 完全）。
 - **侧栏工作台，不是聊天壳**：文件树与预览、工具日志、运行中、交付物、变更、目标、额度、浅色/深色主题、中英双语、本地网页内联预览。
@@ -356,7 +356,7 @@ Google may eventually bring similar native capabilities to Gemini on Windows. In
 - **需要 Gemini API Key 吗？** 不需要。走官方 Remote MCP + 你自己的 `gemini.google.com` 会话，不用 API Key、不用反代、不抠 Cookie。
 - **和 Google 官方有关系吗？** 没有，独立开源项目。
 - **必须开 9222 / CDP 吗？** 不用，浏览器操作全部由 Chrome 侧栏扩展完成，不需要调试端口和独立 Chrome Profile。
-- **新版 Gemini 界面的路径点击还能用吗？** 可以。v1.0.25 同时识别旧版 `user-query` / `model-response`、2026-12 的 `main.chat-app article` 纯标签界面和 open Shadow DOM 变体；只写文件名时可在工作区子目录中解析，若存在多个同名文件会列出候选而不会擅自打开。
+- **新版 Gemini 界面的路径点击还能用吗？** 可以。选择器同时识别旧版 `user-query` / `model-response`、2026-12 的 `main.chat-app article` 纯标签界面、React 新版界面的 `section[data-test-id=user-query]` / `section[data-test-id=model-response]` 容器（v1.0.34 起）和 open Shadow DOM 变体；只写文件名时可在工作区子目录中解析，若存在多个同名文件会列出候选而不会擅自打开。
 - **安全吗？** 默认只读；OAuth 授权要填本机授权码；动态注册客户端独立密钥；回调地址白名单；高危命令需在侧栏确认并展示完整命令，可选「逐条确认」或「完全（不审批）」命令策略。`run_cmd` 以当前系统用户身份运行；Windows/macOS 上命令读不到桥的密钥目录和扩展 token、改不了桥和扩展代码，但仍不是通用 OS 沙箱，写权限下命令可以接管你的账户。请只对你信任的客户端提高权限，提高时优先选「逐条确认」。
 - **支持哪些 MCP 客户端？** 任何支持 Streamable HTTP + OAuth 2.1 的客户端（Gemini Web 自定义连接器、Claude Code、Cursor 等），侧栏 UI 主要面向 Gemini Web。
 - **环境要求？** Node.js ≥ 20（Windows / macOS / Linux 均可）、Chrome（Manifest V3）、一个把 MCP 端口暴露成 HTTPS 的公网入口（Tailscale Funnel / Cloudflare Tunnel，或 Caddy、Nginx 等隧道）；PDF 拼图可选装 Python 依赖；桌面截图模式仅支持 Windows。
