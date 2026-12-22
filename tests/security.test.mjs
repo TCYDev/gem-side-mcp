@@ -188,6 +188,7 @@ try {
   const selSrc3 = fs.readFileSync(path.join(HERE, '..', 'extension', 'gemini-selectors.js'), 'utf8');
   const contentSrc3 = fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8');
   check(/main\.chat-app article/.test(selSrc3) && /\barticle\b/.test(selSrc3), 'new chat DOM fallback');
+  check(selSrc3.includes('section[data-test-id="user-query"]') && selSrc3.includes('section[data-test-id="model-response"]'), 'Gemini React rewrite user/model turns supported');
   check(/function isPathContext/.test(contentSrc3) && /main\.chat-app/.test(contentSrc3), 'path clicks no longer require old message tags');
   const panelSrc4 = fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.js'), 'utf8');
   const contentSrc4 = fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8');

@@ -5,10 +5,12 @@
 // are fallbacks for Gemini UI rollouts.
 (function (root) {
   const GEMINI_SELECTORS = {
-    user: ['user-query', '.user-query-container', '.user-query'],
-    model: ['model-response', '.model-response-container', '.response-content', 'message-content', '.message-content', 'main.chat-app article', 'article'],
+    // Gemini serves both the legacy Angular chat custom elements and the React
+    // rewrite (sections with data-test-id) to different accounts.
+    user: ['user-query', 'section[data-test-id="user-query"]', 'section[data-testid="user-query"]', '.user-query-container', '.user-query'],
+    model: ['model-response', 'section[data-test-id="model-response"]', 'section[data-testid="model-response"]', '.model-response-container', '.response-content', 'message-content', '.message-content', 'main.chat-app article', 'article'],
     queryText: ['.query-text', '.query-text-line'],
-    modelText: ['.model-response-text', '.response-content', 'message-content'],
+    modelText: ['section[data-test-id="model-response"] .markdown', 'section[data-testid="model-response"] .markdown', '.model-response-text', '.response-content', 'message-content'],
     editor: [
       'div.ql-editor[role="textbox"]',
       'rich-textarea [contenteditable="true"]',
