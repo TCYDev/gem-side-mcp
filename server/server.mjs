@@ -305,7 +305,7 @@ const PREVIEW_SAVE_HELPER = `(function () {
   }
   window.GSC = Object.assign({}, window.GSC || {}, { saveCurrentPage: saveCurrentPage });
 })();`;
-const SERVER_VERSION = '1.0.34';
+const SERVER_VERSION = '1.0.35';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 // Paths run_cmd children may read but never modify: the bridge code, the repo
 // it was started from, the Node runtime running it, plus MCP_PROTECT_PATHS

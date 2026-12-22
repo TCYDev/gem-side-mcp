@@ -4,7 +4,7 @@
 
 GemSideMCP combines a zero-dependency Node.js Remote MCP server (Streamable HTTP + OAuth 2.1 PKCE) with a Chrome Manifest V3 Side Panel extension. Users run the server locally, expose it through their own HTTPS tunnel (Tailscale Funnel / Cloudflare Tunnel / custom proxy), load the extension, and add the URL as a custom Remote MCP server in Gemini Web. No API key and no reverse proxy are required — it uses the official Gemini Web MCP connector and the user's own browser session.
 
-Current release: **v1.0.34** (2026-12-22). Full history: https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md
+Current release: **v1.0.35** (2026-12-22). Full history: https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md
 
 ## Quick facts
 
@@ -13,11 +13,11 @@ Current release: **v1.0.34** (2026-12-22). Full history: https://github.com/TCYD
 - Clickable path tokens: click = Side Panel preview, Ctrl+click = reveal in file manager, Alt+click = open with OS default app. Detection supports the legacy `user-query` / `model-response` markup, Gemini's current (December 2026) plain-markup `main.chat-app article` UI, and open Shadow DOM variants. Bare filenames resolve in the current Side Panel folder first, then as a unique workspace subdirectory match; duplicate names return candidates instead of guessing.
 - Interactive HTML boards: an HTML page opts in with `<meta name="gsc-preview-save" content="1">`; only then does preview inject `GSC.saveCurrentPage(payload?, opts?)`. Saving writes `<name>.saved.json` (custom `payload`, or DOM-fallback `state`), `<name>.saved.html` and a timestamped archive under `<name>.saved-history/`. Requires write permission, refuses symlinked targets, records Checkpoints, and can auto-wake Gemini when auto-wake + Side Panel are active. Gemini reads the JSON with `fs_read_batch`.
 - Built-in side panel viewers: images, PDF reader, video playback, Markdown/source text, HTML page/source toggle, Office locate/open, localhost & workspace HTML preview; audio files can be sent from the preview toolbar (no inline player).
-- Side panel UX: workspace switch bar (with remembered history), breadcrumb/filter file browser, connection card with Test & Save, Locate/Open via OS commands, web bar (refresh / open in new tab / page-source toggle / insert URL), resizable dock (tools expand, job live tail + kill, line-numbered diff + undo, live watcher, outputs preview, goals done), MCP status pill, theme/lang toggles.
+- Side panel UX: workspace menu (with remembered history), breadcrumb/filter file browser, one-page settings with Test & Save, Locate/Open via OS commands, web bar (refresh / open in new tab / page-source toggle / insert URL), resizable dock (tools expand, job live tail + kill, line-numbered diff + undo, live watcher, outputs preview, goals done), a connection line (chat, tunnel, MCP, this computer) that marks the broken part, light/dark theme and EN/ZH.
 - Notes: `capture_screenshot` desktop mode is Windows-only; tab mode needs the Side Panel open, the active tab in the Side Panel's window to be Gemini, and the optional `<all_urls>` permission granted via the Side Panel (revocable there). Save Img downloads via the browser while `harvest_gemini_images` writes into the workspace.
 - Extension resilience: after extension reload/update, the background force-reinjects and version-checks the content script in already-open Gemini tabs, so old path handlers do not linger.
 - Goals & auto-wake: add_goal/update_goal/complete_goal/list_goals with wake_text; reminders auto-send to the chat; background run_cmd wake_on_done; delayed approvals wake the chat; handoff/Pack & New for continuation.
-- Requirements: Node.js >= 20, Chrome, an HTTPS tunnel. Optional Python packages (`pillow`, `pypdfium2`) for `preview_grid` PDF contact sheets.
+- Requirements: Node.js >= 20, Chrome 123 or later, an HTTPS tunnel. Optional Python packages (`pillow`, `pypdfium2`) for `preview_grid` PDF contact sheets.
 - Permission modes: read / write / full. `run_cmd` executes with the user's OS privileges. On Windows/macOS it runs in a narrow sandbox (de-elevated on Windows): it cannot read the bridge data directory or the extension's token storage and cannot modify the bridge or extension code. It is not a general OS sandbox: with write permission a command can still take over the user account. Linux has no sandbox. Loosening permissions or the command policy through the API needs a side-panel confirmation.
 - Security: local OAuth Approval PIN, per-client DCR secrets, redirect-URI allowlist, side-panel approval for high-risk commands with the full command displayed.
 - License: MIT. Independent project, not affiliated with Google.
@@ -46,13 +46,13 @@ Current release: **v1.0.34** (2026-12-22). Full history: https://github.com/TCYD
 1. `node setup.mjs` — generates the Sidecar Token, OAuth Client ID / Secret and OAuth Approval PIN in `data/`.
 2. Expose port 8768 over HTTPS (e.g., `tailscale funnel 8768` or `cloudflared tunnel --url http://127.0.0.1:8768`).
 3. `node server/server.mjs`
-4. Load `extension/` as an unpacked Chrome extension; open the GemSideMCP Side Panel on `gemini.google.com`, set Sidecar API URL to `http://127.0.0.1:8769` (local-only) and paste the Sidecar Token.
+4. Load `extension/` as an unpacked Chrome extension; open the GemSideMCP Side Panel on `gemini.google.com`, set Local bridge address to `http://127.0.0.1:8769` (local-only) and paste the Sidecar Token into Access token.
 5. Add `<YOUR_HTTPS_URL>/mcp` as a custom Remote MCP server in Gemini Web (OAuth); enter the OAuth Approval PIN on the consent page.
 
-## Latest changes (v1.0.34)
+## Latest changes (v1.0.35)
 
-- Gemini React chat UI support: user turns are detected via `section[data-test-id="user-query"]` and replies via `section[data-test-id="model-response"]`, restoring previous-prompt detection and Retry @ for accounts on the React frontend.
-- Includes v1.0.33 MCP call diagnostics and the v1.0.32 Side Panel redesign.
+- Rebuilt Side Panel (mist and teal; light/dark; English/Chinese): the header shows the connection as chat, tunnel, MCP, this computer and marks the broken part; approvals open as a sheet; settings is one page; CSV/TSV preview as a table. Tools and endpoints are unchanged. Requires Chrome 123 or later.
+- Fixes: requests before the token loaded, reloading after a reconnect, the quota estimate, running logs closing by themselves, expired approvals lingering.
 
 ## Keywords
 

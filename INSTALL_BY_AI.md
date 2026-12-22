@@ -4,7 +4,7 @@ This file is designed for coding agents (Claude Code, Cursor, Codex, Windsurf, e
 
 ## 1. Environment Pre-Check (Run Automatically)
 
-1. Confirm **Google Chrome** is installed. GemSideMCP is a Chrome Manifest V3 Side Panel extension; use a current stable Chrome for the documented setup.
+1. Confirm **Google Chrome** is installed. GemSideMCP is a Chrome Manifest V3 Side Panel extension; it requires Chrome 123 or later.
 2. Verify **Node.js >= 20**:
    ```bash
    node -v
@@ -38,7 +38,7 @@ If the tunnel URL is not known yet, run setup **first** without `--public-url` (
 **Tunnel lifetime.** During and after installation, the local bridge must be running for the tunnel to serve requests.
 
 - With Tailscale, `scripts/tunnel.mjs` defaults to `tailscale funnel --bg`, which keeps the Funnel mapping after a reboot until someone runs `tailscale funnel --https=443 off`. Tell the user which mode they are in:
-  - For everyday use with Tailscale, recommend the Side Panel **Settings → MCP tunnel** modes: **Keep on** keeps the managed tunnel running while the bridge is alive; **Auto (browser session)** starts after the side panel is opened and stops about 2–3 minutes after Chrome fully closes. Both modes adopt an existing same-port `--bg` Funnel and remove it when the managed mode stops, so a `--bg` tunnel you started for verification is cleaned up too.
+  - For everyday use with Tailscale, recommend the Side Panel **Settings → Tunnel** modes: **Keep on** keeps the managed tunnel running while the bridge is alive; **Auto (browser session)** starts after the side panel is opened and stops about 2–3 minutes after Chrome fully closes. Both modes adopt an existing same-port `--bg` Funnel and remove it when the managed mode stops, so a `--bg` tunnel you started for verification is cleaned up too.
   - `--foreground` closes the tunnel when its process stops (Ctrl+C). A foreground tunnel started from your own agent shell usually ends with your session, so use it only for verification, or in a terminal the user keeps open.
   - If the user wants an always-on tunnel, the default `--bg` is fine, but include the stop command in the hand-off (section 4).
 - **Cloudflare Quick Tunnel:** `node scripts/tunnel.mjs --provider cloudflare` keeps running in the foreground, and the random `trycloudflare.com` URL exists only while that process stays alive. Keep the process running in a persistent terminal or background job. Each restart produces a new URL, so update `MCP_PUBLIC_URL` and the Gemini custom MCP URL when that happens. Use a named Cloudflare tunnel (see `TUNNEL.md`) for a stable URL.
@@ -65,7 +65,7 @@ Never ask the user to edit config files. **Do not print secrets (Sidecar Token, 
 ```text
 GemSideMCP is running and verified! Complete these 3 clicks:
 1. Chrome: open chrome://extensions -> enable Developer mode -> Load unpacked -> select: <extension_dir>
-2. Side Panel: open GemSideMCP side panel on gemini.google.com -> set Sidecar API URL: <sidecar_url> (default http://127.0.0.1:8769) -> paste the Sidecar Token from data/sidecar_token.txt -> Test & Save
+2. Side Panel: open GemSideMCP side panel on gemini.google.com -> Connection settings -> set Local bridge address: <sidecar_url> (default http://127.0.0.1:8769) -> paste the Sidecar Token from data/sidecar_token.txt into Access token -> Test & Save
 3. Gemini Web: Customize → Apps → Add custom → Connect to an MCP server (中文: 自定义 → 关联应用 → + 自定义 → 连接到 MCP 服务器); server URL -> <mcp_url>
    (If prompted for OAuth credentials: read Client ID from data/client_id.txt and Client Secret from data/client_secret.txt)
    When the OAuth consent page opens, read the Approval PIN from data/auth_pin.txt and enter it

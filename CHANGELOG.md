@@ -4,6 +4,30 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.35] - 2026-12-22
+
+### Changed
+- **Side Panel rebuilt** in a mist and teal look: every screen, state, icon and illustration was redrawn for light and dark themes, English and Chinese, and widths from 340 px up. From 620 px, files and activity sit side by side. The extension and docs icons are recolored to match. Features, quick commands and bridge endpoints are unchanged.
+- The header shows the connection as one line, **Chat → Tunnel → MCP → this computer**, and marks the part that is broken. Clicking Tunnel or MCP opens its settings.
+- Bridge offline, missing or wrong token, tunnel down and dropped MCP each say what happened and offer the next step. A missing token no longer opens Settings by itself.
+- Approvals open as a sheet over the panel and can be put aside. A command that needs extra confirmation can be allowed only after its end has been on screen and the confirmation box is ticked.
+- Settings is a single page with Connection, Tunnel, Permissions and Display sections instead of left-side tabs.
+- Tool records read as sentences (what was done, to which file, how long it took). A command that exits with a non-zero code is marked as failed.
+- CSV and TSV files preview as a table; outputs show image thumbnails; empty tabs explain what will appear there.
+- The workspace name in the header opens a menu of recent workspaces.
+- The English command policy reads **Ask first: Every / Auto / Never** (previously Cmd: Every / Auto / Full).
+- The extension now requires **Chrome 123** or later.
+
+### Fixed
+- The panel no longer sends requests before the saved token has loaded, and it reloads its lists after the event stream reconnects.
+- The estimate of when the 5-hour quota runs out was wrong; it now appears only when the quota would run out before it resets.
+- The log of a running job no longer closes by itself, and a failure to stop a job or complete a goal is reported.
+- Expired approval requests are removed from the panel.
+- Tunnel errors are explained in plain words in both languages.
+
+### Tests
+- Added checks for script loading order, tunnel failure steps, command failure detection, HTML escaping, CSV parsing and the long-command approval lock; checks tied to the old markup follow the new structure.
+
 ## [1.0.34] - 2026-12-22
 
 ### Fixed

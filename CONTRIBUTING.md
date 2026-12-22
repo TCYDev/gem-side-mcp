@@ -21,7 +21,7 @@ npm start
 ```
 
 1. Open `chrome://extensions`, enable **Developer mode**, and **Load unpacked** on the `extension/` folder.
-2. Configure your Sidecar Token in the Side Panel and verify `● MCP Online`.
+2. Configure your Sidecar Token in the Side Panel and check that MCP in the connection line at the top shows as connected.
 3. Never commit `.env`, `data/`, logs, or personal workspace paths (already listed in `.gitignore`).
 
 ## Verification Before Opening a PR

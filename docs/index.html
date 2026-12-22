@@ -67,7 +67,7 @@ a{color:var(--accent)}
     {
       "@type": "SoftwareSourceCode",
       "name": "GemSideMCP",
-      "version": "1.0.34",
+      "version": "1.0.35",
       "description": "Turn official Gemini Web (gemini.google.com) into a local coding, frontend dev & workspace agent via Chrome Side Panel + Remote MCP — zero npm deps, zero reverse proxy, zero CDP/9222.",
       "codeRepository": "https://github.com/TCYDev/gem-side-mcp",
       "license": "https://github.com/TCYDev/gem-side-mcp/blob/main/LICENSE",
@@ -120,7 +120,7 @@ a{color:var(--accent)}
   <a class="btn" href="https://github.com/TCYDev/gem-side-mcp/blob/main/llms.txt">llms.txt</a>
 </div>
 
-<div class="notice"><b>最新 v1.0.34：</b>支持 Gemini React 版聊天界面，恢复上一句识别与补 @ 重发。包含 v1.0.33 的 MCP 调用诊断与 v1.0.32 的侧栏界面重做。<a href="https://github.com/TCYDev/gem-side-mcp/releases/tag/v1.0.34">Release 说明</a></div>
+<div class="notice"><b>最新 v1.0.35：</b>侧栏界面重做，浅色 / 深色、中 / 英文都适配：顶部直接标出连接断在哪一段，审批改为弹层，设置合成一页，CSV 以表格预览；并修复断线重连、额度预计时间等问题。需要 Chrome 123 或更高版本。<a href="https://github.com/TCYDev/gem-side-mcp/releases/tag/v1.0.35">Release 说明</a></div>
 
 <div class="shot"><img src="https://raw.githubusercontent.com/TCYDev/gem-side-mcp/main/assets/gemside-mcp-readme.gif" alt="GemSideMCP 完整操作流程（动图）"></div>
 
@@ -159,7 +159,7 @@ node scripts/tunnel.mjs
 node server/server.mjs
 
 # 4. Chrome 加载 extension/ 目录（开发者模式仅用于加载扩展，不是 Gemini MCP 开关）
-#    在 gemini.google.com 右侧栏填入侧栏接口地址（默认 127.0.0.1:8769）并粘贴 Sidecar Token
+#    在 gemini.google.com 右侧栏填入本地桥地址（默认 127.0.0.1:8769），并把 Sidecar Token 粘贴到「访问令牌」
 
 # 5. 在 Gemini Web 添加自定义 Remote MCP：自定义 → 关联应用 → + 自定义 → 连接到 MCP 服务器，地址填 https://&lt;你的隧道地址&gt;/mcp（OAuth）
 #    授权页输入 setup 输出的 Approval PIN</code></pre>

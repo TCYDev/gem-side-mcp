@@ -16,10 +16,10 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 [English Overview](#what-it-can-do) · [Quick Start](#quick-start-step-by-step) · [Behind the Project](#behind-the-project) · [中文完整介绍与使用指南](#中文完整介绍与使用指南) · [项目背后的故事](#项目背后的故事) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases)
 
-> **Latest — v1.0.34 (December 2026)**
+> **Latest — v1.0.35 (December 2026)**
 >
-> - Gemini React chat UI support: user turns are read from `section[data-test-id="user-query"]` and replies from `section[data-test-id="model-response"]`, restoring previous-prompt detection and **Retry @** / **补 @ 重发** for accounts on the React frontend.
-> - Includes the v1.0.33 MCP call diagnostics and the v1.0.32 Side Panel redesign.
+> - Rebuilt Side Panel in mist and teal, in light and dark themes, English and Chinese. The header shows the connection as Chat → Tunnel → MCP → this computer and marks the part that is broken; approvals open as a sheet; Settings is one page; CSV files preview as a table.
+> - Fixes for reconnecting, the quota estimate, running logs that closed by themselves and expired approvals. Requires Chrome 123 or later.
 >
 > Full history: [CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases).
 
@@ -65,12 +65,12 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 - **Inline Local Web Preview**: Preview local `.html` files (with Source/Page toggle) or `localhost` dev servers right inside the Side Panel.
 - **Interactive HTML Boards**: For many images or complex review, generate a local HTML page with categories, filtering and selection. Pages opt in with `<meta name="gsc-preview-save" content="1">`; only then does local preview inject `GSC.saveCurrentPage()` (unmodified pages stay untouched). A button labelled **保存当前页面内容** saves a custom `payload` (or DOM-fallback `state`) to `<name>.saved.json`, the current DOM to `<name>.saved.html`, and archives each round under `<name>.saved-history/`. Saves require write permission and are refused for symlinked targets; after a save, when auto-wake is on and the Side Panel is connected, the bridge notifies Gemini to read the result. Gemini reads the JSON with `fs_read_batch`.
 
-### 4. Warm Desktop Side Panel & 3x3 Chat Control Deck
-- **Pro Desktop UI**: Unified 1.5px monochrome SVG icons, **Light / Dark theme**, and full **English / Chinese** live language switching (Settings → Display).
-- **Real-Time Quota + Quick Commands**: a one-line bar tracks official 5-hour & weekly Gemini quotas; below it, three **Quick** split buttons keep the most-used action one click away and the rest in a ▾ menu:
-  - **Chat**: `Pack & New` (Smart Project Handoff + auto Task mode + send); menu: `Handoff`, `New Chat`
-  - **Reply**: `Copy Reply`; menu: `Copy Code`, `Save Img` (zero tokens)
-  - **MCP**: `Call MCP` (insert `@GemSideMCP`); menu: `Retry @` (auto-prepend `@` and resend last prompt if MCP drops)
+### 4. Side Panel & Quick Commands
+- **One consistent look**: mist and teal in **Light / Dark theme**, a connection line that shows which part is broken, and full **English / Chinese** live language switching (Settings → Display).
+- **Real-Time Quota + Quick Commands**: two bars track the official 5-hour & weekly Gemini quotas and the time left until each resets; below it, three **Quick** split buttons keep the most-used action one click away and the rest in a ▾ menu:
+  - **Chat**: `Pack & New` (Smart Project Handoff + auto Task mode + send); menu: `Build handoff`, `New chat`
+  - **Reply**: `Copy Reply`; menu: `Copy code`, `Save new image` (zero tokens)
+  - **MCP**: `Call MCP` (insert `@GemSideMCP`); menu: `Resend with @` (auto-prepend `@` and resend last prompt if MCP drops)
   - `Open folder` sits in the file list header.
 - **Resizable, Collapsible Bottom Dock**: 5 live-badged tabs — **Tools** (click to expand full args/output), **Active Jobs**, **Outputs**, **Diffs**, and **Goals** — plus automatic dropped-MCP detection.
 
@@ -83,44 +83,44 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
   ![Clicking a path token opens the image in the Side Panel](assets/optional-path-preview.png)
 
 - **Panel state for the model**: the panel reports what you're viewing (directory / file / kind) to the bridge; `get_panel_state` lets Gemini read the current view, permission mode, active jobs and pending approvals.
-- **Zero-token harvest**: `harvest_gemini_images` saves generated images from the chat into the workspace (listed under **Outputs**); the **Save Img** deck button downloads the latest image through the browser instead.
+- **Zero-token harvest**: `harvest_gemini_images` saves generated images from the chat into the workspace (listed under **Outputs**); the **Save new image** quick command downloads the latest image through the browser instead.
 - **Live file watcher**: the **Changes** tab lists live filesystem events; Checkpoints with red/green diff and Undo are created by the file tools above.
 
 **Side Panel → Chat**
 - **Push anything into Gemini's composer**: from the file list's row send button (images / PDF / video) or the preview toolbar — images, full PDFs, **full videos (≤100MB, 3MB chunks)**, audio, or the **current video frame** (with timestamp). Direct pushes upload and then auto-send; no local path is inserted automatically (use the row's cite button for paths). `push_image_to_gemini` with `auto_send=true` sends after the current reply ends. Large files also offer "Path Only" to insert a relative path instead.
 - **Insert path / URL / @GemSideMCP** into the composer (`insertPathToChat`, "Insert Path" / "Insert URL"), or send a message directly (`send-text`).
-- **Quick commands**: Pack & New (project handoff + open a new chat + send), Copy Reply and Call MCP one click away; Handoff, New Chat, Copy Code, Save Img and Retry @ in their ▾ menus; Open folder in the file list header.
+- **Quick commands**: Pack & New (project handoff + open a new chat + send), Copy Reply and Call MCP one click away; Build handoff, New chat, Copy code, Save new image and Resend with @ in their ▾ menus; Open folder in the file list header.
 - **Goals & wake**: goal reminders can auto-send `wake_text` (panel open via SSE, panel closed via background alarm); background job completion can wake the chat too.
 
 **Built-in side panel viewers**
 - **Images**: inline; **PDF**: built-in PDF viewer (iframe); **Video**: inline player (≤200MB, bigger files use "Open"); **Audio**: no inline player — click the file to open its preview toolbar and use "Send Audio" / "Path Only" (or Locate / Open).
-- **Text / Markdown / source code**: fast preview (up to 20k chars, 5MB cap) with Locate / Open.
+- **Text / Markdown / source code**: fast preview (up to 20k chars, 5MB cap) with Locate / Open; **CSV / TSV** open as a table.
 - **HTML**: Page ↔ Source toggle, refresh, open in new tab.
 - **Office (docx / xlsx / pptx)**: Locate / Open (and `search_files` extracts .docx / .xlsx text).
 - **Local frontend dev loop**: build/edit an `.html` / CSS / JS frontend with Gemini in the workspace, preview it in the panel (Page/Source), or point the **Web** bar at a `localhost` dev server (refresh + insert URL). Edit → preview → fix, all inside the panel.
 
 **Workbench & session helpers**
 - Resizable, collapsible bottom dock with live badges: **Tools** (expandable args/result), **Active Jobs** (tail + kill), **Outputs** (click to preview), **Changes** (diff + Undo), **Goals**.
-- **Dropped-MCP detection**: detects when the connector is forgotten and offers "Retry @" (auto-prepends `@GemSideMCP` and resends the last prompt) or inserts `@GemSideMCP`.
-- **Quota & burn-rate ETA**: 5-hour & weekly usage from same-origin `/usage` (15-min polling + manual refresh) and an estimated time-to-exhaustion for the 5h quota based on the current burn rate.
-- **Permissions & approvals**: read / write / full switch, high-risk approval banner, three-way command policy control (every / auto / no-approval; replaces the old approval-gate toggle); light/dark theme and EN/ZH live switch in Settings → Display.
+- **Dropped-MCP detection**: detects when the connector is forgotten and offers "Resend with @" (auto-prepends `@GemSideMCP` and resends the last prompt) or inserts `@GemSideMCP`.
+- **Quota & burn-rate ETA**: 5-hour & weekly usage from same-origin `/usage` (15-min polling + manual refresh) and, when the 5h quota would run out before it resets, an estimate of when.
+- **Permissions & approvals**: read / write / full switch, high-risk approval sheet, three-way **Ask first** command policy (Every / Auto / Never; replaces the old approval-gate toggle); light/dark theme and EN/ZH live switch in Settings → Display.
 
 **Panel UX & configuration details**
-- **Workspace switch bar**: type a folder path and click Switch — the bridge switches its active workspace immediately (persisted to `data/workspace.txt`), the file tree resets to the new root and the file watcher follows. Recent workspaces are remembered as input suggestions.
+- **Workspace menu**: click the workspace name in the header, then pick a recent folder or paste a path and click Switch — the bridge switches its active workspace immediately (persisted to `data/workspace.txt`), the file tree resets to the new root and the file watcher follows. Recent workspaces are remembered in the menu.
 - **File browser**: breadcrumb navigation, a filter box when a folder has 6+ items, and per-row buttons to send the file (images / PDF / video) or cite its relative path into the chat.
-- **Side Panel settings**: left-side tabs for **Connection**, **MCP tunnel**, and **Permissions**. Connection (sidecar API URL, Sidecar Token, MCP mention prefix) requires **Test & Save** (probes `/api/permission` with the token, stores in `chrome.storage.local`, reloads the panel); MCP tunnel mode/restart and permission actions apply immediately. The command confirmation selector lives on the toolbar and is not duplicated in settings. **Revoke all grants** removes OAuth access/refresh tokens. The sidecar API is served on a local-only port (default 8769); previews are served only from the local-only preview port (default 8770), and the tunnel exposes only MCP + OAuth.
-- **Preview toolbar**: Back, **Locate** (reveal in the file manager) and **Open** (OS default app) — direct OS commands (`explorer /select`, `cmd start`, `open -R`, `xdg-open`), no helper process. Escape closes the preview / web bar.
+- **Side Panel settings**: one page with **Connection**, **Tunnel**, **Permissions** and **Display** sections. Connection (local bridge address, the Sidecar Token as access token, MCP mention prefix) requires **Test & Save** (probes `/api/permission` with the token, stores in `chrome.storage.local`, reloads the panel); tunnel mode/restart, permission and display choices apply immediately. The command policy lives on the toolbar and is not duplicated in settings. **Revoke all authorizations** removes OAuth access/refresh tokens. The sidecar API is served on a local-only port (default 8769); previews are served only from the local-only preview port (default 8770), and the tunnel exposes only MCP + OAuth.
+- **Preview toolbar**: Back, **Locate** (reveal in the file manager) and **Open** (OS default app) — direct OS commands (`explorer /select`, `cmd start`, `open -R`, `xdg-open`), no helper process. Escape closes the preview, the web bar and Settings.
 - **Web bar**: URL field + Go (`localhost` / `127.0.0.1` only), Refresh, ↗ open in a new browser tab, Page/Source toggle for workspace HTML (source view up to 30k chars), and Insert URL into the chat.
-- **Bottom dock**: drag the splitter to resize (height remembered), ⌄ to collapse. **Tools** rows click to expand full args/result; **Active Jobs** rows click to tail the log live (1.5 s) and have a Kill button; recent background jobs show done/failed badges (hover for output tail); **Changes** — Diff opens a line-numbered diff view, Undo reverts, reverted rows are marked, and Live File Watcher rows open previews on click; **Outputs** rows preview on click; **Goals** have a Done button.
-- **Header**: MCP and tunnel status lights (click one to open its Connection / MCP tunnel settings) and the Settings button. Language (EN/中文) and theme (first run follows the system preference, then remembers) live in **Settings → Display**; the quota line ends with the update time and ↻ refresh; the auto-wake toggle (pause goal/background wakes; see Goals below) sits on the access row.
+- **Bottom dock**: drag the splitter to resize (height remembered), ⌄ to collapse. **Tools** rows click to expand full args/result; **Active Jobs** rows click to tail the log live (1.5 s) and have a Kill button; recent background jobs show done or failed (click for the output tail); **Diffs** — View opens a line-numbered diff view, Undo reverts, reverted rows are marked, and Live File Watcher rows open previews on click; **Outputs** rows preview on click; **Goals** have a Mark done button.
+- **Header**: the workspace name, the connection line Chat → Tunnel → MCP → this computer (click Tunnel or MCP to open its settings; the broken part is marked) and the Settings button. Language (EN/中文) and theme (first run follows the system preference, then remembers) live in **Settings → Display**; the ↻ button refreshes the quota and shows the last update time on hover; the auto-wake toggle (pause goal/background wakes; see Goals below) sits on the access row.
 - **Path tokens**: hovering shows a hint (click = panel preview, Ctrl = locate, Alt = open). If the side panel is closed, clicking a path opens it automatically and then shows the file. Ordinary links, navigation, buttons and composer text are excluded. After an extension reload/update the in-page script is automatically replaced and verified with a version ping.
-- **Save Img**: the 3×3 deck button downloads the latest generated image via the browser (Downloads folder); the MCP tool `harvest_gemini_images` writes images into the workspace instead.
+- **Save new image**: the quick command downloads the latest generated image via the browser (Downloads folder); the MCP tool `harvest_gemini_images` writes images into the workspace instead.
 - **Tool caveats**: `capture_screenshot` desktop mode is Windows-only (PowerShell, DPI-aware primary screen); `mode="tab"` requires the side panel open. `open_file` / Open only allow document/media extensions (PDF, images, Office, text, common audio/video); executables, scripts and macOS `.app` bundles are rejected — use `run_cmd` for those. Locate and folder opens are unrestricted. `capture_screenshot mode="tab"` additionally needs the optional tab-screenshot grant from the Side Panel settings (revocable there) and refuses unless the active tab in the Side Panel's window is Gemini, so it cannot capture another site's active tab. Workspace HTML previews run in a sandboxed iframe with same-origin for the separate preview origin (CSP blocks external connections/images/forms while allowing local fetch and inline scripts/styles); root-level HTML previews can read the whole workspace and show a warning, so only preview trusted pages. localhost dev-server previews stay unsandboxed. On macOS/Linux, killed/timed-out commands terminate the whole process group.
 
 ### 6. Goals, Reminders & Auto-Wake
 
-- **Goals instead of a to-do list**: `add_goal` creates a goal with `every` (minimum 10 minutes, e.g. "30m", "1h"; max 50 goals), optional `wake_text` / `wake_target` (default `@latest`, or a chat title/URL fragment to select one Gemini tab) and periodic reminders until `complete_goal`; `update_goal` / `list_goals` manage them. The header's **Auto-Wake** toggle pauses goal/background wakes (approval wakes still work). The panel's **Goals** tab shows elapsed time, interval, next reminder and wake text/status.
-- **MCP tunnel modes (opt-in)**: **Settings → MCP tunnel** tab with **Off / Keep on / Auto (browser session)**. The bridge manages a foreground `tailscale funnel <port>`. Off stops the managed tunnel. Keep on keeps it running without any browser heartbeat while the bridge is alive. Auto starts it after the side panel has been opened in this browser session and stops it about 2–3 minutes after the browser instance closes (closing only the side panel does not stop it). If a same-port Tailscale Funnel already exists (e.g. from a manual `--bg`), the bridge adopts it and removes only its own entry when the managed mode stops; other entries on port 443 make the bridge refuse to start. Tailscale only; manual `tunnel.mjs` still works. The header **Tunnel** pill reports the managed Funnel's public health (including the public `/mcp` OAuth challenge and OAuth metadata); the **Restart tunnel** button on that tab restarts the managed tunnel.
+- **Goals instead of a to-do list**: `add_goal` creates a goal with `every` (minimum 10 minutes, e.g. "30m", "1h"; max 50 goals), optional `wake_text` / `wake_target` (default `@latest`, or a chat title/URL fragment to select one Gemini tab) and periodic reminders until `complete_goal`; `update_goal` / `list_goals` manage them. The **Wake** button beside the access switches pauses goal/background wakes (approval wakes still work). The panel's **Goals** tab shows elapsed time, interval, next reminder and wake text/status.
+- **MCP tunnel modes (opt-in)**: **Settings → Tunnel** with **Off / Keep on / Auto (browser session)**. The bridge manages a foreground `tailscale funnel <port>`. Off stops the managed tunnel. Keep on keeps it running without any browser heartbeat while the bridge is alive. Auto starts it after the side panel has been opened in this browser session and stops it about 2–3 minutes after the browser instance closes (closing only the side panel does not stop it). If a same-port Tailscale Funnel already exists (e.g. from a manual `--bg`), the bridge adopts it and removes only its own entry when the managed mode stops; other entries on port 443 make the bridge refuse to start. Tailscale only; manual `tunnel.mjs` still works. **Tunnel** in the header's connection line reports the managed Funnel's public health (including the public `/mcp` OAuth challenge and OAuth metadata); **Restart tunnel** in the same settings section restarts the managed tunnel.
 - **Wake on reminder**: when a goal fires with `wake_text`, the message is sent to the current Gemini conversation — panel open via SSE (content script), panel closed via the extension's background alarm polling `/api/reminders` every minute (system notification + send). Wakes trigger a reply and consume quota.
 - **Wake on job completion**: background `run_cmd` supports `wake_on_done` + `wake_text`; when the job finishes, the chat is woken automatically so Gemini can continue without you polling.
 - **Wake after delayed approval**: if you click "Allow" after the 18s fast path already returned `pending_approval`, the server issues a 5-minute one-time grant and wakes the chat to re-run the blocked command.
@@ -172,7 +172,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 4. Pin **GemSideMCP** to your Chrome toolbar.
 
 > **Chrome developer mode is only for loading this unpacked extension** (`chrome://extensions` → Load unpacked). It is **not** the switch for the Gemini MCP connector — Gemini's custom MCP is added from `自定义 → 关联应用` as described in Step 3, and does not require developer mode.
-5. Open `https://gemini.google.com`, open the **GemSideMCP** Side Panel, set the **Sidecar API URL** to the `sidecar_url` printed by `setup.mjs` (default `http://127.0.0.1:8769`; an old `http://127.0.0.1:8768` default is migrated automatically), paste your **Sidecar Token**, and click **Test & Save** until the header shows `● MCP Online`.
+5. Open `https://gemini.google.com`, open the **GemSideMCP** Side Panel, set the **Local bridge address** to the `sidecar_url` printed by `setup.mjs` (default `http://127.0.0.1:8769`; an old `http://127.0.0.1:8768` default is migrated automatically), paste your Sidecar Token into **Access token**, and click **Test & Save**. The MCP part of the connection line at the top turns teal when it is connected. Chrome 123 or later is required.
 
 ### Step 3 — Add Custom Remote MCP Server in Gemini Web
 1. On `https://gemini.google.com`, open Gemini's custom apps entry: **Customize → Apps → Add custom → Connect to an MCP server** (Chinese UI: **自定义 → 关联应用 → + 自定义 → 连接到 MCP 服务器**; labels vary by account/region) and add a custom MCP server.
@@ -241,9 +241,9 @@ Google may eventually bring similar native capabilities to Gemini on Windows. In
 
 > 界面预览：见上方 [Preview](#preview)（完整界面、操作流程 GIF、画廊保存/自动唤醒与 Checkpoint Diff）。
 >
-> **最近更新（v1.0.34，2026-12）：**
-> - 支持 Gemini React 版聊天界面：从 `section[data-test-id="user-query"]` 读取用户消息、从 `section[data-test-id="model-response"]` 读取回复，恢复上一句识别和 **Retry @ / 补 @ 重发**。
-> - 包含 v1.0.33 的 MCP 调用诊断与 v1.0.32 的侧栏界面重做。
+> **最近更新（v1.0.35，2026-12）：**
+> - 侧栏界面重做：雾白配雾青，浅色 / 深色、中 / 英文都适配。顶部把连接画成「对话 → 隧道 → MCP → 本机」，断在哪一段就标哪一段；审批改为弹层；设置合成一页；CSV 以表格预览。
+> - 修复断线重连、额度预计时间、运行日志自己收起、过期审批不消失等问题。需要 Chrome 123 或更高版本。
 >
 > 完整历史：[CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases)。
 
@@ -265,9 +265,9 @@ Google may eventually bring similar native capabilities to Gemini on Windows. In
    - 支持零额度保存 Gemini 生成图（`harvest_gemini_images`）、桌面全屏（Windows）/ 标签页截图（`capture_screenshot`，标签页截图需侧栏打开、当前窗口活动标签为 Gemini 且已授权，权限可在设置里撤销）、多图与大 PDF 按页拼图（`preview_grid`）；
    - 支持**交互式本地 HTML 看板**：页面主动声明 `<meta name="gsc-preview-save" content="1">` 后才注入 `GSC.saveCurrentPage()`；放「保存当前页面内容」按钮，自定义 `payload`（无参数时以 DOM 采集的 `state` 兜底）、当前 DOM 会保存为 HTML 同目录的 `<name>.saved.json` / `<name>.saved.html`，每轮另归档到 `<name>.saved-history/`；保存需要写权限，保存后若自动唤醒开启且侧栏已连接会自动通知 Gemini，随后用 `fs_read_batch` 读取；
    - 内置 **本地网站预览**，支持工作区 `.html`（网页/源码一键切换）及 `localhost` 开发服务器内联预览。
-4. **温润桌面风侧栏 & 3×3 对话控制台**
-   - 统一 1.5px 单色线性 SVG 图标，支持 **浅色 / 深色主题** 与 **全量中 / 英双语** 实时切换（设置 →「界面」）；
-   - 额度压缩为一行，展示官方 5 小时 / 每周真实额度；下方 **快捷命令** 是三个拆分按钮，最常用的一键直达，其余在 ▾ 下拉里：
+4. **侧栏与快捷命令**
+   - 雾白配雾青的统一界面，顶部连接线直接标出断在哪一段；支持 **浅色 / 深色主题** 与 **全量中 / 英双语** 实时切换（设置 →「界面」）；
+   - 两条额度进度条展示官方 5 小时 / 每周真实额度和距离重置的时间；下方 **快捷命令** 是三个拆分按钮，最常用的一键直达，其余在 ▾ 下拉里：
      - **对话**：`交接新开`（自动打包项目上下文 + 切任务模式并发送）；下拉：`生成交接`、`新建对话`
      - **内容**：`复制回复`；下拉：`复制代码`、`保存新图`（零额度）
      - **MCP**：`调用 MCP`；下拉：`补 @ 重发`（掉工具一键救场）
@@ -280,7 +280,7 @@ Google may eventually bring similar native capabilities to Gemini on Windows. In
 - `show_in_panel` 把文件、目录或 localhost 网址直接推到侧栏：图片 / PDF / 视频 / 文本立即预览，Office 显示定位 / 打开；连续推送会变成可切换的编号标签；重新打开侧栏会回放最近一次推送（3 分钟内）。
 - 对话回复里的本地路径 / 文件名**可点击**：点击 → 侧栏预览；Ctrl+点击 → 在资源管理器定位；Alt+点击 → 用系统默认程序打开。同时兼容旧版 `<user-query>` / `<model-response>` 和 Gemini 当前 `main.chat-app article` 结构，并带 open Shadow DOM 后备；只出现文件名时会先在侧栏当前目录查找，再在工作区子目录中解析唯一匹配，重名会列出候选而不是猜一个。
 - 侧栏把当前浏览的目录 / 文件 / 类型上报给桥，`get_panel_state` 让 Gemini 能读到你正在看什么、当前权限、运行中的任务和待审批项。
-- `harvest_gemini_images` 把生成图零额度存回工作区（进入「交付」列表）；3×3 的「保存新图」则是通过浏览器下载。
+- `harvest_gemini_images` 把生成图零额度存回工作区（进入「交付」列表）；快捷命令里的「保存新图」则是通过浏览器下载。
 - 文件一有变动，「变更」会显示实时文件事件；写/改/删的 Checkpoint（可 Diff/撤回）由上面列出的文件工具产生。
 
 **侧栏 → 对话**
@@ -291,7 +291,7 @@ Google may eventually bring similar native capabilities to Gemini on Windows. In
 
 **侧栏内置查看器**
 - **图片**内嵌；**PDF** 内置阅读器（iframe）；**视频**内嵌播放（≤200MB，超大用「打开」）；**音频**没有内嵌播放——点开文件后在预览工具栏用「发音频」/「仅插路径」（或定位 / 打开）。
-- **文本 / Markdown / 源码**快速预览（最多 20k 字符、5MB），带定位 / 打开。
+- **文本 / Markdown / 源码**快速预览（最多 20k 字符、5MB），带定位 / 打开；**CSV / TSV** 以表格显示。
 - **HTML**：网页 / 源码一键切换、刷新、新标签页打开。
 - **Office（docx / xlsx / pptx）**：定位 / 打开；`search_files` 还能抽取 .docx / .xlsx 文本。
 - **本地前端边写边看**：让 Gemini 在工作区创建 / 修改 `.html` + CSS / JS，侧栏直接预览（可看源码、可刷新）；也可以把 **Web** 栏指向 `localhost` 开发服务器。改 → 看 → 再改，全程不用切窗口。
@@ -299,25 +299,25 @@ Google may eventually bring similar native capabilities to Gemini on Windows. In
 **工作台与会话辅助**
 - 底部可拖拽 / 可折叠 5 面板：**工具**（展开参数与返回）、**运行中**（日志尾 + 终止）、**交付**（点击预览）、**变更**（Diff + 撤回）、**目标**。
 - **掉 MCP 检测**：识别「连接器被忘掉」并给出「补 @ 重发上一句」或插入 `@GemSideMCP`。
-- **额度与消耗速率**：5 小时 / 每周额度由内容脚本同源读取 `/usage`（15 分钟轮询 + 手动刷新），并按当前消耗速度估算 5h 额度用尽时间。
-- 权限三档切换、高危审批横幅、命令策略三选一（顶栏，逐条 / 自动 / 不审批，替代原审批门开关）；浅色 / 深色主题、中 / 英实时切换（设置 →「界面」）。
+- **额度与消耗速率**：5 小时 / 每周额度由内容脚本同源读取 `/usage`（15 分钟轮询 + 手动刷新），如果按当前速度会在重置前用完，会提示大约还能用多久。
+- 权限三档切换、高危审批弹层、命令策略三选一（顶栏，逐条 / 自动 / 不审批，替代原审批门开关）；浅色 / 深色主题、中 / 英实时切换（设置 →「界面」）。
 
 **侧栏细节与配置**
-- **工作区切换**：输入目录路径点「切换」立即切换桥的活动工作区（写入 `data/workspace.txt`），文件树回到新根目录，文件监听跟随；最近用过的工作区会记成输入建议。
+- **工作区切换**：点顶部的工作区名称，选最近用过的目录，或粘贴路径点「切换」，立即切换桥的活动工作区（写入 `data/workspace.txt`），文件树回到新根目录，文件监听跟随；最近用过的工作区会留在菜单里。
 - **文件浏览**：面包屑导航；文件夹有 6 项以上出现筛选框；每行有「发送」按钮（图片 / PDF / 视频）和「引用路径」按钮（把相对路径插入对话）。
-- **侧栏设置**：左侧分类标签「连接 / MCP 隧道 / 权限」。连接页的侧栏接口地址（默认 `http://127.0.0.1:8769`，仅本机；旧默认 8768 会自动迁移）、Sidecar Token、MCP 唤醒前缀需要「测试并保存」（探测 `/api/permission`、写入 `chrome.storage.local` 后重载侧栏）；MCP 隧道模式/重启和权限操作点击即生效。命令确认策略在工具栏直接切换，设置页不再重复。「撤销全部授权」会撤销 OAuth access/refresh token；预览走独立本机端口 `http://127.0.0.1:8770`（侧栏端口 + 1）；隧道端口只暴露 MCP + OAuth，不转发侧栏接口与预览端口。
-- **预览工具栏**：返回、**定位**（资源管理器选中）、**打开**（系统默认程序）——直接用系统命令（Windows `explorer /select` / `cmd start`，macOS `open -R` / `open`，Linux `xdg-open`），不需要额外 helper；Esc 关闭预览 / 网页栏。
+- **侧栏设置**：一页四段「连接 / 隧道 / 授权 / 界面」。连接里的本地桥地址（默认 `http://127.0.0.1:8769`，仅本机；旧默认 8768 会自动迁移）、访问令牌（即 Sidecar Token）、唤醒前缀需要「测试并保存」（探测 `/api/permission`、写入 `chrome.storage.local` 后重载侧栏）；隧道模式/重启、授权和界面选项点击即生效。命令确认策略在工具栏直接切换，设置页不再重复。「撤销全部授权」会撤销 OAuth access/refresh token；预览走独立本机端口 `http://127.0.0.1:8770`（侧栏端口 + 1）；隧道端口只暴露 MCP + OAuth，不转发侧栏接口与预览端口。
+- **预览工具栏**：返回、**定位**（资源管理器选中）、**打开**（系统默认程序）——直接用系统命令（Windows `explorer /select` / `cmd start`，macOS `open -R` / `open`，Linux `xdg-open`），不需要额外 helper；Esc 关闭预览 / 网页栏 / 设置。
 - **网页栏（Web）**：URL 输入 + 访问（仅 `localhost` / `127.0.0.1`）、刷新、↗ 浏览器新标签打开、工作区 HTML 的「看源码 / 看网页」切换（源码最多 30k 字符）、「插网址」到对话。
-- **底部面板**：拖动分隔条调高（高度记忆）、⌄ 折叠；**工具** 行点击展开完整参数 / 返回；**运行中** 行点击实时看日志尾（1.5 秒刷新）+ 终止；最近后台任务显示完成 / 失败标签（悬停看输出尾）；**变更** —— Diff 打开带行号的对比视图，撤回后该行标记「已撤回」，实时文件监听行点击即可预览；**交付** 行点击预览；**目标** 卡片有「完成」按钮。
-- **顶栏**：MCP 与隧道状态灯（点击直达「连接」/「MCP 隧道」设置）和设置按钮。语言（中 / EN）与浅 / 深主题（首次跟随系统，之后记住选择）在 **设置 →「界面」**；额度行右侧是更新时间与 ↻ 刷新；自动唤醒总开关（暂停目标/后台完成唤醒）在权限行。
+- **底部面板**：拖动分隔条调高（高度记忆）、⌄ 折叠；**工具** 行点击展开完整参数 / 返回；**运行中** 行点击实时看日志尾（1.5 秒刷新）+ 终止；最近后台任务显示完成 / 失败（点击看输出尾）；**变更** —— 「看改动」打开带行号的对比视图，撤回后该行标记「已撤回」，实时文件监听行点击即可预览；**交付** 行点击预览；**目标** 卡片有「完成」按钮。
+- **顶栏**：工作区名称、连接线「对话 → 隧道 → MCP → 本机」（断开的一段会标出来，点隧道或 MCP 直达对应设置）和设置按钮。语言（中 / EN）与浅 / 深主题（首次跟随系统，之后记住选择）在 **设置 →「界面」**；额度旁的 ↻ 用来刷新，悬停可看更新时间；自动唤醒总开关（暂停目标/后台完成唤醒）在权限行。
 - **路径点击**：悬停有提示（点击 = 侧栏预览，Ctrl = 定位，Alt = 打开）；侧栏没开时点击路径会自动打开侧栏再定位到该文件。普通链接、导航、按钮和输入框不参与路径识别；扩展更新后页面脚本会自动强制替换并通过版本握手校验。
-- **保存新图**：3×3 的「保存新图」通过浏览器下载最新生成图（进浏览器下载目录）；MCP 工具 `harvest_gemini_images` 则是把图存进工作区。
+- **保存新图**：快捷命令里的「保存新图」通过浏览器下载最新生成图（进浏览器下载目录）；MCP 工具 `harvest_gemini_images` 则是把图存进工作区。
 - **工具注意**：`capture_screenshot` 的 desktop 模式仅 Windows（PowerShell，DPI 感知主屏全屏）；`mode="tab"` 需要侧栏打开、当前窗口活动标签为 Gemini 且已授权（可在设置里撤销）；否则拒绝截图。`open_file` / 「打开」只允许 PDF、图片、Office、纯文本与常见音视频，脚本/可执行文件和 macOS `.app` 包会被拒绝（请用 `run_cmd`）；定位和打开文件夹不受限。工作区 HTML 预览在独立预览源中允许 same-origin（CSP 禁止外部连接/图片/表单，保留本地 fetch 与内联脚本/样式）；根目录 HTML 仍可读取整个工作区并会提示，只预览可信页面。localhost 开发服务器预览不受影响。macOS/Linux 上超时或终止会结束整个进程组。
 
 ### 6. 目标、提醒与自动唤醒
 
-- **用「目标」代替待办清单**：`add_goal` 可设周期 `every`（最小 10 分钟，如 30m / 1h；最多 50 个目标）和可选 `wake_text` / `wake_target`（默认 `@latest`，或对话标题/URL 片段以选择单个 Gemini 标签页），到点周期性提醒直到 `complete_goal`；`update_goal` / `list_goals` 管理。侧栏「目标」面板显示已进行时长、周期、下次提醒、唤醒内容/状态；顶栏「自动唤醒」可暂停目标与后台完成唤醒（审批放行唤醒不受影响）。
-- **MCP 隧道模式（可选，仅 Tailscale）**：侧栏 **设置 →「MCP 隧道」** 标签页中的三态选择器：**关闭 / 保持开启 / 随浏览器自动**。由桥托管前台 `tailscale funnel <端口>`：**关闭**会停止并移除托管隧道；**保持开启**不依赖浏览器心跳，只要桥还活着就保持运行；**随浏览器自动**在当前浏览器会话打开过侧栏后启动，浏览器实例关闭约 2–3 分钟后自动关闭（仅关闭侧栏不会关闭）。若已存在同端口的 Tailscale Funnel（如手动 `--bg`），桥会接管并在托管模式停止时只撤自己的条目；443 端口上若还有其他 Serve/Funnel 条目，桥会拒绝启动。顶栏「隧道」状态灯显示该托管 Funnel 的公网健康（含公网 `/mcp` 的 OAuth 挑战和 OAuth 元数据），「MCP 隧道」标签页的「重启隧道」按钮用于重启托管隧道。仅支持 Tailscale；手动 `tunnel.mjs` 仍可用。
+- **用「目标」代替待办清单**：`add_goal` 可设周期 `every`（最小 10 分钟，如 30m / 1h；最多 50 个目标）和可选 `wake_text` / `wake_target`（默认 `@latest`，或对话标题/URL 片段以选择单个 Gemini 标签页），到点周期性提醒直到 `complete_goal`；`update_goal` / `list_goals` 管理。侧栏「目标」面板显示已进行时长、周期、下次提醒、唤醒内容/状态；权限行的「唤醒」按钮可暂停目标与后台完成唤醒（审批放行唤醒不受影响）。
+- **MCP 隧道模式（可选，仅 Tailscale）**：侧栏 **设置 →「隧道」** 中的三态选择器：**关闭 / 保持开启 / 随浏览器自动**。由桥托管前台 `tailscale funnel <端口>`：**关闭**会停止并移除托管隧道；**保持开启**不依赖浏览器心跳，只要桥还活着就保持运行；**随浏览器自动**在当前浏览器会话打开过侧栏后启动，浏览器实例关闭约 2–3 分钟后自动关闭（仅关闭侧栏不会关闭）。若已存在同端口的 Tailscale Funnel（如手动 `--bg`），桥会接管并在托管模式停止时只撤自己的条目；443 端口上若还有其他 Serve/Funnel 条目，桥会拒绝启动。顶部连接线的「隧道」显示该托管 Funnel 的公网健康（含公网 `/mcp` 的 OAuth 挑战和 OAuth 元数据），同一段设置里的「重启隧道」按钮用于重启托管隧道。仅支持 Tailscale；手动 `tunnel.mjs` 仍可用。
 - **到点自动唤醒**：带 `wake_text` 的目标触发时自动给当前 Gemini 对话发消息——侧栏开着走 SSE（内容脚本发送）；侧栏关着由扩展后台每分钟轮询 `/api/reminders`（系统通知 + 内容脚本发送）。唤醒会带动一轮回复、消耗额度。
 - **运行结束唤醒**：后台 `run_cmd` 支持 `wake_on_done` + `wake_text`，命令跑完自动唤醒对话让 Gemini 继续处理。
 - **延迟审批后唤醒**：若在 18 秒快速通道返回 `pending_approval` 之后才点「允许执行」，服务端颁发 5 分钟一次性放行凭证并自动唤醒对话重跑被拦截的命令。
@@ -340,7 +340,7 @@ Google may eventually bring similar native capabilities to Gemini on Windows. In
 2. **Chrome 开启开发者模式并安装扩展（仅用于加载扩展，不是 Gemini MCP 开关）**
    - 打开 `chrome://extensions` → 开启右上角 **「开发者模式」** → 点击左上角 **「加载已解压的扩展程序」** 选中 `extension/` 文件夹 → 将 **GemSideMCP** 固定到工具栏；
    - 这里的「开发者模式」只是 Chrome 加载未打包扩展用的，**不是 Gemini MCP 的开关**；Gemini 的 MCP 连接按下面第 3 步在 Gemini 里添加，不需要开发者模式；
-   - 打开 `https://gemini.google.com`，点开右侧边栏，填入侧栏接口地址（`setup.mjs` 输出的 `sidecar_url`，默认 `http://127.0.0.1:8769`；旧默认 8768 会自动迁移）并粘贴 `Sidecar Token`，点击 **「测试并保存」**，看到顶栏亮绿灯 `● MCP 在线` 即可。
+   - 打开 `https://gemini.google.com`，点开右侧边栏，填入本地桥地址（`setup.mjs` 输出的 `sidecar_url`，默认 `http://127.0.0.1:8769`；旧默认 8768 会自动迁移）并把 `Sidecar Token` 粘贴到「访问令牌」，点击 **「测试并保存」**，顶部连接线的 MCP 一段变成雾青色即可。需要 Chrome 123 或更高版本。
 3. **在 Gemini 网页版添加自定义 Remote MCP**
    - 打开 `https://gemini.google.com` → **自定义 → 关联应用 → + 自定义 → 连接到 MCP 服务器**（中文界面可直接用，文案可能因区域/账号略有差异）；
    - 名称填 `GemSideMCP`，服务器地址填 `<公网HTTPS地址>/mcp`，认证选 **OAuth**（如要求填写 Client ID / Secret 直接粘贴 `setup.mjs` 生成的值）；

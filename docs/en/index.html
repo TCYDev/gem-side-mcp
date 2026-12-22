@@ -66,7 +66,7 @@ a{color:var(--accent)}
     {
       "@type": "SoftwareSourceCode",
       "name": "GemSideMCP",
-      "version": "1.0.34",
+      "version": "1.0.35",
       "description": "Turn official Gemini Web (gemini.google.com) into a local coding, frontend dev & workspace agent via Chrome Side Panel + Remote MCP — zero npm deps, zero reverse proxy, zero CDP/9222.",
       "codeRepository": "https://github.com/TCYDev/gem-side-mcp",
       "license": "https://github.com/TCYDev/gem-side-mcp/blob/main/LICENSE",
@@ -119,7 +119,7 @@ a{color:var(--accent)}
   <a class="btn" href="https://github.com/TCYDev/gem-side-mcp/blob/main/llms.txt">llms.txt</a>
 </div>
 
-<div class="notice"><b>New in v1.0.34:</b> Support for Gemini's React chat UI, restoring previous-prompt detection and Retry @ for accounts on the new frontend. Includes v1.0.33 MCP call diagnostics and the v1.0.32 Side Panel redesign. <a href="https://github.com/TCYDev/gem-side-mcp/releases/tag/v1.0.34">Release notes</a></div>
+<div class="notice"><b>New in v1.0.35:</b> Rebuilt Side Panel for light and dark themes, English and Chinese. The header shows which part of the connection is broken, approvals open as a sheet, Settings is one page and CSV files preview as a table. Also fixes reconnecting and the quota estimate. Requires Chrome 123 or later. <a href="https://github.com/TCYDev/gem-side-mcp/releases/tag/v1.0.35">Release notes</a></div>
 
 <div class="shot"><img src="https://raw.githubusercontent.com/TCYDev/gem-side-mcp/main/assets/gemside-mcp-readme.gif" alt="GemSideMCP end-to-end workflow (animated)"></div>
 
@@ -158,7 +158,7 @@ node scripts/tunnel.mjs
 node server/server.mjs
 
 # 4. Load the extension/ folder in Chrome (Developer mode is only for loading extensions, not for Gemini MCP)
-#    Open the Side Panel on gemini.google.com: set Sidecar API URL to http://127.0.0.1:8769 (local-only) and paste the Sidecar Token
+#    Open the Side Panel on gemini.google.com: set Local bridge address to http://127.0.0.1:8769 (local-only) and paste the Sidecar Token into Access token
 
 # 5. In Gemini Web add a custom Remote MCP: Customize → Apps → Add custom → Connect to an MCP server; URL: https://&lt;your-tunnel-url&gt;/mcp (OAuth)
 #    Enter the Approval PIN from setup on the consent page</code></pre>

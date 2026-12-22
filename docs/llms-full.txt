@@ -5,7 +5,7 @@
 Repository: https://github.com/TCYDev/gem-side-mcp
 Landing page: https://tcydev.github.io/gem-side-mcp/
 License: MIT (not affiliated with Google)
-Current release: v1.0.34 (2026-12-22)
+Current release: v1.0.35 (2026-12-22)
 Changelog: https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md
 
 ## What it is
@@ -21,7 +21,7 @@ Gemini Web connects to the server through its native custom Remote MCP connector
 ## Requirements
 
 - Node.js >= 20
-- Chrome (Manifest V3, side panel)
+- Chrome 123 or later (Manifest V3, side panel)
 - A public HTTPS tunnel forwarding to the local MCP port (default 8768); the sidecar API listens on a separate local-only port (default 8769) and previews on another local-only port (default 8770)
 - Optional: Python 3 with `pillow` and `pypdfium2` (`requirements-optional.txt`) for PDF contact sheets via `preview_grid`
 
@@ -38,7 +38,7 @@ node server/server.mjs
 
 Then:
 1. Open `chrome://extensions` → Developer mode → Load unpacked → select `extension/`.
-2. Open `https://gemini.google.com`, open the GemSideMCP Side Panel, set Sidecar API URL to `http://127.0.0.1:8769` (or `sidecar_url` from setup; default is MCP port + 1) and paste the Sidecar Token.
+2. Open `https://gemini.google.com`, open the GemSideMCP Side Panel, set Local bridge address to `http://127.0.0.1:8769` (or `sidecar_url` from setup; default is MCP port + 1) and paste the Sidecar Token into Access token.
 3. In Gemini Web: add custom Remote MCP server `<PUBLIC_URL>/mcp` with OAuth; on the consent page enter the OAuth Approval PIN.
 
 ### Setup outputs (JSON mode)
@@ -80,7 +80,7 @@ Note: `run_cmd` runs with the user's OS privileges. On Windows and macOS it runs
 
 - Command policy modes: `auto` (default; high-risk triggers below), `every` (every `run_cmd` triggers approval), `full` (no approval prompts; permission boundaries and the command sandbox still apply). The old separate approval-gate toggle was removed; `auto`/`every` keep the gate on.
 - Triggered by patterns: recursive deletes (`rm -rf`, `rmdir /s`, `Remove-Item -Recurse/-Force`, `del /s|/q|/f`, `git clean -f`, `fs.rmSync`, `fs.unlinkSync`, `shutil.rmtree`, `os.remove`, `os.unlink`), `git reset --hard`, `git push --force`, destructive system commands, out-of-workspace cwd/delete/write.
-- The approval card shows the **full command**; long commands (>2000 chars) collapse and require expanding + checking a confirmation box; the server rejects allow without `confirmReviewed`; commands >20000 chars are rejected outright.
+- The approval card shows the **full command**; long commands (>2000 chars) must be scrolled to the end before the confirmation box can be checked; the server rejects allow without `confirmReviewed`; commands >20000 chars are rejected outright.
 - One-time grants (5 minutes) are fingerprinted from the full tool args (`sha256(tool + "\0" + JSON.stringify(args))`), not the truncated summary.
 - 18-second fast path: if the user has not decided, the tool call returns `pending_approval` and the approval card stays for 10 minutes; approving later issues a one-time grant and wakes the chat.
 
@@ -129,7 +129,7 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 - Generated images: `harvest_gemini_images` / "Save Img" saves the latest generated image(s) to the workspace with zero tokens; listed under Outputs.
 - Local web preview: workspace `.html` with Page/Source toggle + refresh + open in new tab; localhost/127.0.0.1 dev server inline preview.
 - Built-in viewers: image, PDF, video (≤200MB inline), text/Markdown/source (≤20k chars/5MB), HTML, Office (Locate/Open); `search_files` extracts .docx/.xlsx text. Audio files have no inline player — use "Send Audio" / "Path Only" in the preview toolbar.
-- Workbench: resizable collapsible dock (Tools, Active Jobs, Outputs, Changes, Goals); dropped-MCP detection + "Retry @" (auto-prepend @GemSideMCP and resend last prompt); quota & burn-rate ETA; permission switch; approval banner.
+- Workbench: resizable collapsible dock (Tools, Active Jobs, Outputs, Changes, Goals); dropped-MCP detection + "Resend with @" (auto-prepend @GemSideMCP and resend last prompt); quota and, when it would run out before the reset, an ETA; permission switch; approval sheet.
 
 ## Command policy
 
@@ -152,15 +152,15 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 
 ## Panel UX details
 
-- Workspace switch bar (path + Switch) changes the active workspace immediately (persisted in data/workspace.txt); file tree resets, watcher follows; recent workspaces are remembered as input suggestions.
+- Workspace menu (click the name in the header; recent folders, or path + Switch) changes the active workspace immediately (persisted in data/workspace.txt); file tree resets, watcher follows; recent workspaces are remembered in the menu.
 - File browser: breadcrumb navigation, filter box for 6+ items, per-row send (images/PDF/video) and cite (insert relative path) buttons.
-- Connection card: sidecar API URL (default http://127.0.0.1:8769), Sidecar Token, MCP mention prefix + Test & Save / Revoke all grants; sidecar APIs bind to a local-only port, the tunnel port serves only MCP + OAuth.
-- Preview toolbar: Back, Locate (reveal in file manager), Open (OS default app); Escape closes preview/web bar. Direct OS commands: explorer /select, cmd start, open -R, xdg-open.
+- Settings is one page: Connection (local bridge address, default http://127.0.0.1:8769; access token = Sidecar Token; mention prefix; Test & Save), Tunnel, Permissions (tab screenshots, Revoke all authorizations), Display; sidecar APIs bind to a local-only port, the tunnel port serves only MCP + OAuth.
+- Preview toolbar: Back, Locate (reveal in file manager), Open (OS default app); Escape closes preview, web bar and settings. CSV/TSV open as a table. Direct OS commands: explorer /select, cmd start, open -R, xdg-open.
 - Web bar: URL + Go (localhost/127.0.0.1 only), Refresh, open in new browser tab, Page/Source toggle for workspace HTML (source up to 30k chars), Insert URL into chat.
-- Bottom dock: drag splitter to resize (height remembered), collapse button; Tools rows expand to full args/result; Active Jobs rows tail log live (1.5 s) + Kill; recent jobs show done/failed badges (hover for tail); Changes: Diff view with line numbers, Undo, reverted badge, Live File Watcher rows preview on click; Outputs preview on click; Goals Done button.
-- Header: MCP and tunnel status lights (click to open their settings tab) and Settings. Language (EN/ZH) and light/dark theme (first run follows system preference, then stored) are in Settings → Display; the quota line ends with update time + manual refresh.
+- Bottom dock: drag splitter to resize (height remembered), collapse button; Tools rows expand to full args/result; Active Jobs rows tail log live (1.5 s) + Kill; recent jobs show done or failed (click for tail); Diffs: View opens a diff with line numbers, Undo, reverted badge, Live File Watcher rows preview on click; Outputs preview on click; Goals Mark done button.
+- Header: workspace name, connection line chat → tunnel → MCP → this computer (the broken part is marked; click tunnel or MCP to open its settings) and Settings. Language (EN/ZH) and light/dark theme (first run follows system preference, then stored) are in Settings → Display; quota has a manual refresh button with the update time on hover.
 - Path tokens: hover hint; click = panel preview, Ctrl = locate, Alt = open; if the side panel is closed, clicking a path opens it automatically then shows the file. Bare filenames can resolve under workspace subdirectories (current folder first); ordinary links, navigation, buttons and composer text are excluded. After extension reload/update the content script is force-reinjected and version-checked.
-- Save Img (3×3 deck) downloads the latest generated image via the browser (Downloads); MCP tool harvest_gemini_images writes images into the workspace.
+- Save new image (quick command) downloads the latest generated image via the browser (Downloads); MCP tool harvest_gemini_images writes images into the workspace.
 - capture_screenshot: desktop mode is Windows-only (PowerShell, DPI-aware primary screen); tab mode requires the Side Panel open, the active tab in the Side Panel's window to be Gemini, and the optional `<all_urls>` permission (granted/revoked in the Side Panel settings). open_file / Locate / Open use OS commands directly (no helper process).
 
 ## Extension features
@@ -169,7 +169,7 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 - Side Panel file tree + previews (images, PDF, video, text/Markdown/source, HTML page/source, Office locate/open); audio files can be sent to chat from the preview toolbar.
 - Push/pull between panel and chat: push images/PDF/video/audio/frames to the composer, insert path/URL/@GemSideMCP, push deliverables from chat via show_in_panel; clickable path tokens; focus reporting.
 - Quota widget: 5-hour & weekly Gemini usage fetched same-origin from the page content script; 15-minute polling + manual refresh button.
-- Quick commands: Pack & New, Copy Reply and Call MCP as split buttons; Handoff, New Chat, Copy Code, Save Img and Retry @ in their ▾ menus; Open folder in the file list header.
+- Quick commands: Pack & New, Copy Reply and Call MCP as split buttons; Build handoff, New chat, Copy code, Save new image and Resend with @ in their ▾ menus; Open folder in the file list header.
 - Bottom dock: Tools (expandable args/output), Active Jobs, Outputs, Changes (checkpoint diff/undo), Goals.
 - Inline local web preview for workspace .html and localhost dev servers; interactive HTML pages can opt into `GSC.saveCurrentPage()` (see Two-way interaction) for state/DOM saving and history.
 - Path detection supports Gemini's current `main.chat-app article` UI and open Shadow DOM variants, including names that only appear as bare filenames in the workspace.
