@@ -66,7 +66,7 @@ a{color:var(--accent)}
     {
       "@type": "SoftwareSourceCode",
       "name": "GemSideMCP",
-      "version": "1.0.35",
+      "version": "1.0.36",
       "description": "Turn official Gemini Web (gemini.google.com) into a local coding, frontend dev & workspace agent via Chrome Side Panel + Remote MCP — zero npm deps, zero reverse proxy, zero CDP/9222.",
       "codeRepository": "https://github.com/TCYDev/gem-side-mcp",
       "license": "https://github.com/TCYDev/gem-side-mcp/blob/main/LICENSE",
@@ -119,7 +119,7 @@ a{color:var(--accent)}
   <a class="btn" href="https://github.com/TCYDev/gem-side-mcp/blob/main/llms.txt">llms.txt</a>
 </div>
 
-<div class="notice"><b>New in v1.0.35:</b> Rebuilt Side Panel for light and dark themes, English and Chinese. The header shows which part of the connection is broken, approvals open as a sheet, Settings is one page and CSV files preview as a table. Also fixes reconnecting and the quota estimate. Requires Chrome 123 or later. <a href="https://github.com/TCYDev/gem-side-mcp/releases/tag/v1.0.35">Release notes</a></div>
+<div class="notice"><b>New in v1.0.36:</b> Fixes intermittent 502 Bad Gateway behind Tailscale Serve/Funnel by keeping the MCP listener's idle HTTP connections open for 120 seconds, beyond Tailscale's ~90-second proxy idle pool. Includes the rebuilt Side Panel (v1.0.35) and Gemini React UI support (v1.0.34). <a href="https://github.com/TCYDev/gem-side-mcp/releases/tag/v1.0.36">Release notes</a></div>
 
 <div class="shot"><img src="https://raw.githubusercontent.com/TCYDev/gem-side-mcp/main/assets/gemside-mcp-readme.gif" alt="GemSideMCP end-to-end workflow (animated)"></div>
 

@@ -4,7 +4,7 @@
 
 GemSideMCP combines a zero-dependency Node.js Remote MCP server (Streamable HTTP + OAuth 2.1 PKCE) with a Chrome Manifest V3 Side Panel extension. Users run the server locally, expose it through their own HTTPS tunnel (Tailscale Funnel / Cloudflare Tunnel / custom proxy), load the extension, and add the URL as a custom Remote MCP server in Gemini Web. No API key and no reverse proxy are required — it uses the official Gemini Web MCP connector and the user's own browser session.
 
-Current release: **v1.0.35** (2026-12-22). Full history: https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md
+Current release: **v1.0.36** (2026-12-24). Full history: https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md
 
 ## Quick facts
 
@@ -49,10 +49,10 @@ Current release: **v1.0.35** (2026-12-22). Full history: https://github.com/TCYD
 4. Load `extension/` as an unpacked Chrome extension; open the GemSideMCP Side Panel on `gemini.google.com`, set Local bridge address to `http://127.0.0.1:8769` (local-only) and paste the Sidecar Token into Access token.
 5. Add `<YOUR_HTTPS_URL>/mcp` as a custom Remote MCP server in Gemini Web (OAuth); enter the OAuth Approval PIN on the consent page.
 
-## Latest changes (v1.0.35)
+## Latest changes (v1.0.36)
 
-- Rebuilt Side Panel (mist and teal; light/dark; English/Chinese): the header shows the connection as chat, tunnel, MCP, this computer and marks the broken part; approvals open as a sheet; settings is one page; CSV/TSV preview as a table. Tools and endpoints are unchanged. Requires Chrome 123 or later.
-- Fixes: requests before the token loaded, reloading after a reconnect, the quota estimate, running logs closing by themselves, expired approvals lingering.
+- Fixed intermittent 502 Bad Gateway behind Tailscale Serve/Funnel: the MCP listener's keepAliveTimeout is now 120 seconds and headersTimeout 125 seconds, beyond Tailscale's ~90-second proxy idle connection pool. This removes the race with Node's default 5-second keep-alive timeout.
+- Includes the rebuilt Side Panel (v1.0.35), Gemini React UI support (v1.0.34) and MCP call diagnostics (v1.0.33).
 
 ## Keywords
 

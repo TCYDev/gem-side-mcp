@@ -4,6 +4,14 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.36] - 2026-12-24
+
+### Fixed
+- Intermittent **502 Bad Gateway** behind Tailscale Serve/Funnel: the public MCP listener now sets `keepAliveTimeout` to 120 seconds and `headersTimeout` to 125 seconds, outliving Tailscale's ~90-second idle proxy pool. Node's default 5-second keep-alive timeout made tailscaled reuse sockets Node had already closed, logging `http: proxy error` and returning random 502s after short idle gaps.
+
+### Tests
+- Added a regression check for the public MCP listener keep-alive and headers timeouts.
+
 ## [1.0.35] - 2026-12-22
 
 ### Changed

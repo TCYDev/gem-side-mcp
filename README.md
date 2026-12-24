@@ -16,10 +16,10 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 [English Overview](#what-it-can-do) · [Quick Start](#quick-start-step-by-step) · [Behind the Project](#behind-the-project) · [中文完整介绍与使用指南](#中文完整介绍与使用指南) · [项目背后的故事](#项目背后的故事) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases)
 
-> **Latest — v1.0.35 (December 2026)**
+> **Latest — v1.0.36 (December 2026)**
 >
-> - Rebuilt Side Panel in mist and teal, in light and dark themes, English and Chinese. The header shows the connection as Chat → Tunnel → MCP → this computer and marks the part that is broken; approvals open as a sheet; Settings is one page; CSV files preview as a table.
-> - Fixes for reconnecting, the quota estimate, running logs that closed by themselves and expired approvals. Requires Chrome 123 or later.
+> - Fixed intermittent **502 Bad Gateway** behind Tailscale Serve/Funnel. The MCP listener now keeps idle HTTP connections open for 120 seconds, outliving Tailscale's ~90-second proxy idle pool and removing the race that produced random 502s after short pauses between tool calls.
+> - Includes the rebuilt Side Panel (v1.0.35), Gemini React UI support (v1.0.34) and MCP call diagnostics (v1.0.33).
 >
 > Full history: [CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases).
 
@@ -243,9 +243,9 @@ Google may eventually bring similar native capabilities to Gemini on Windows. In
 
 > 界面预览：见上方 [Preview](#preview)（完整界面、操作流程 GIF、画廊保存/自动唤醒与 Checkpoint Diff）。
 >
-> **最近更新（v1.0.35，2026-12）：**
-> - 侧栏界面重做：雾白配雾青，浅色 / 深色、中 / 英文都适配。顶部把连接画成「对话 → 隧道 → MCP → 本机」，断在哪一段就标哪一段；审批改为弹层；设置合成一页；CSV 以表格预览。
-> - 修复断线重连、额度预计时间、运行日志自己收起、过期审批不消失等问题。需要 Chrome 123 或更高版本。
+> **最近更新（v1.0.36，2026-12）：**
+> - 修复 Tailscale Serve/Funnel 下偶发的 **502 Bad Gateway**：公共 MCP 监听器现在把空闲 HTTP 连接保持 120 秒，长于 Tailscale 约 90 秒的代理连接池，消除了工具调用间隔仅几秒时随机出现 502 的竞态。
+> - 包含 v1.0.35 的侧栏界面重做、v1.0.34 的 Gemini React 界面支持和 v1.0.33 的 MCP 调用诊断。
 >
 > 完整历史：[CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases)。
 

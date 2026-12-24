@@ -130,6 +130,7 @@ try {
   check(/\.app\$/i.test(serverSrc) && serverSrc.includes('不允许通过打开功能启动 macOS .app'), 'macOS .app bundles rejected');
   check(serverSrc.includes('PREVIEW_CSP') && serverSrc.includes("if (role === 'sidecar' && (!sidecarOnly || previewOnly))"), 'preview CSP and sidecar preview removal');
   check(serverSrc.includes('mcp_client_closed') && serverSrc.includes('mcp_slow') && serverSrc.includes('mcp_http') && serverSrc.includes('closed_early'), 'MCP calls log duration, HTTP status and early client disconnects');
+  check(serverSrc.includes('server.keepAliveTimeout = 120000') && serverSrc.includes('server.headersTimeout = 125000'), 'public MCP listener keep-alive outlives Tailscale proxy idle pool');
   const bgSrc2 = fs.readFileSync(path.join(HERE, '..', 'extension', 'background.js'), 'utf8');
   check(/pickGeminiTab/.test(bgSrc2) && /tunnelHeartbeat/.test(bgSrc2) && /gsc-tunnel-activate/.test(bgSrc2), 'single-target wake and tunnel heartbeat present');
   const panelJs2 = fs.readFileSync(path.join(HERE, '..', 'extension', 'sidepanel.js'), 'utf8');

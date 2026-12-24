@@ -305,7 +305,7 @@ const PREVIEW_SAVE_HELPER = `(function () {
   }
   window.GSC = Object.assign({}, window.GSC || {}, { saveCurrentPage: saveCurrentPage });
 })();`;
-const SERVER_VERSION = '1.0.35';
+const SERVER_VERSION = '1.0.36';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 // Paths run_cmd children may read but never modify: the bridge code, the repo
 // it was started from, the Node runtime running it, plus MCP_PROTECT_PATHS
@@ -3361,8 +3361,15 @@ function makeServer(role) {
 if (STDIO_MODE) {
   startStdioServer();
 } else {
-  const server = makeServer('mcp');
-  const sidecarServer = makeServer('sidecar');
+const server = makeServer('mcp');
+// Tailscale Serve/Funnel keeps idle upstream connections for about 90 seconds,
+// while Node closes idle keep-alive sockets after 5 seconds by default. That
+// race makes Tailscale reuse a closed socket and return intermittent 502s.
+// Keep the public listener's idle timeout beyond the proxy's connection pool;
+// headersTimeout must stay above keepAliveTimeout (Node's documented rule).
+server.keepAliveTimeout = 120000;
+server.headersTimeout = 125000;
+const sidecarServer = makeServer('sidecar');
   const previewServer = makeServer('preview');
 
   server.listen(PORT, HOST, () => {
