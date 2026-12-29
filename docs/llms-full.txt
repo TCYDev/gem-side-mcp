@@ -5,7 +5,7 @@
 Repository: https://github.com/TCYDev/gem-side-mcp
 Landing page: https://tcydev.github.io/gem-side-mcp/
 License: MIT (not affiliated with Google)
-Current release: v1.0.36 (2026-12-24)
+Current release: v1.0.37 (2026-12-29)
 Changelog: https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md
 
 ## What it is
@@ -98,7 +98,7 @@ Tunnel guide: https://github.com/TCYDev/gem-side-mcp/blob/main/TUNNEL.md
 
 ### Execution
 
-- `run_cmd` — run a shell command in the workspace hidden (no window); also supports inline `python_code` or `node_code` (node_code runs as CommonJS unless top-level import/export is present); supports `background`, `timeout`, `cwd`, `wake_on_done` + `wake_text`; streams logs, can be killed from the Side Panel.
+- `run_cmd` — run a shell command in the workspace hidden (no window); also supports inline `python_code` or `node_code` (node_code runs as CommonJS unless top-level import/export is present); supports `background`, `timeout` (default 180s, minimum 120s, maximum 600s), `cwd`, `wake_on_done` + `wake_text`; streams logs, can be killed from the Side Panel.
 
 ### Multimodal & UI
 

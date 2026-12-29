@@ -4,6 +4,14 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.37] - 2026-12-29
+
+### Changed
+- `run_cmd` timeouts relaxed: default raised from 45s to 180s, maximum from 300s to 600s, and foreground calls now enforce a 120s floor so short model-chosen timeouts cannot kill long JSON/image batches. The tool description points long tasks to `background=true`; background jobs retain at least a 30-minute budget.
+
+### Tests
+- Added a regression check for the new default, minimum and maximum run_cmd timeouts.
+
 ## [1.0.36] - 2026-12-24
 
 ### Fixed

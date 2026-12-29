@@ -305,7 +305,7 @@ const PREVIEW_SAVE_HELPER = `(function () {
   }
   window.GSC = Object.assign({}, window.GSC || {}, { saveCurrentPage: saveCurrentPage });
 })();`;
-const SERVER_VERSION = '1.0.36';
+const SERVER_VERSION = '1.0.37';
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 // Paths run_cmd children may read but never modify: the bridge code, the repo
 // it was started from, the Node runtime running it, plus MCP_PROTECT_PATHS
@@ -918,12 +918,14 @@ async function toolFsManage({ action, path: relPath, dest = '', recursive = fals
   return ok({ ok: true, action, path: relPath, kind: 'file', recoverable_in_checkpoints: !!cpTok });
 }
 
-async function toolRunCmd({ cmd = '', python_code = '', node_code = '', cwd = '.', timeout = 45, background = false, wake_on_done = false, wake_text = '', wake_via = 'extension', wake_target = '@latest' }) {
+async function toolRunCmd({ cmd = '', python_code = '', node_code = '', cwd = '.', timeout = 180, background = false, wake_on_done = false, wake_text = '', wake_via = 'extension', wake_target = '@latest' }) {
   if (!cmd && !python_code && !node_code) throw new Error('cmd / python_code / node_code 至少提供一个');
   const dir = insideWorkspace(cwd);
   const st = await fsp.stat(dir).catch(() => null);
   if (!st?.isDirectory()) throw new Error(`cwd 不存在：${cwd}`);
-  const timeoutMs = Math.max(1, Math.min(300, Number(timeout) || 45)) * 1000;
+  // A 120 s floor keeps short, model-chosen timeouts from aborting legitimate
+  // large JSON/image batches; callers can still demand 120-600 s explicitly.
+  const timeoutMs = Math.max(120, Math.min(600, Number(timeout) || 180)) * 1000;
   const tmpDir = RUN_TMP;
   const id = randomUUID();
   const outF = path.join(tmpDir, `${id}.out`);
@@ -1853,7 +1855,7 @@ const TOOLS = [
         python_code: { type: 'string', description: '直接执行的 Python 脚本内容（自动落盘运行后清理）' },
         node_code: { type: 'string', description: '直接执行的 Node 脚本内容（自动落盘运行后清理）；默认 CommonJS（可用 require），含顶层 import/export 时自动按 ESM 运行' },
         cwd: { type: 'string', description: '相对工作区的目录，默认 "."' },
-        timeout: { type: 'number', description: '秒，默认 45，最大 300' },
+        timeout: { type: 'number', description: '秒，默认 180，最低 120，最大 600；长任务优先 background=true' },
         background: { type: 'boolean', description: 'true=后台托管运行并立即返回 job_id，可在侧栏「运行中」看实时日志或中止' },
         wake_on_done: { type: 'boolean', description: '配合 background=true 使用：进程结束或报错时一次性自动唤醒对话（省轮询额度）' },
         wake_text: { type: 'string', description: '可选：后台完成唤醒时附带的提示词' },

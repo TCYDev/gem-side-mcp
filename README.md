@@ -16,10 +16,10 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 [English Overview](#what-it-can-do) · [Quick Start](#quick-start-step-by-step) · [Behind the Project](#behind-the-project) · [中文完整介绍与使用指南](#中文完整介绍与使用指南) · [项目背后的故事](#项目背后的故事) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases)
 
-> **Latest — v1.0.36 (December 2026)**
+> **Latest — v1.0.37 (December 2026)**
 >
-> - Fixed intermittent **502 Bad Gateway** behind Tailscale Serve/Funnel. The MCP listener now keeps idle HTTP connections open for 120 seconds, outliving Tailscale's ~90-second proxy idle pool and removing the race that produced random 502s after short pauses between tool calls.
-> - Includes the rebuilt Side Panel (v1.0.35), Gemini React UI support (v1.0.34) and MCP call diagnostics (v1.0.33).
+> - `run_cmd` timeouts relaxed: default now **180 seconds**, foreground minimum **120 seconds**, maximum **600 seconds** (previously 45s default / 300s max). Long JSON/image jobs are no longer killed after 60-75 seconds; use `background=true` for tasks expected to run longer.
+> - Includes the Tailscale Funnel 502 fix (v1.0.36), the rebuilt Side Panel (v1.0.35), Gemini React UI support (v1.0.34) and MCP call diagnostics (v1.0.33).
 >
 > Full history: [CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases).
 
@@ -243,9 +243,9 @@ Google may eventually bring similar native capabilities to Gemini on Windows. In
 
 > 界面预览：见上方 [Preview](#preview)（完整界面、操作流程 GIF、画廊保存/自动唤醒与 Checkpoint Diff）。
 >
-> **最近更新（v1.0.36，2026-12）：**
-> - 修复 Tailscale Serve/Funnel 下偶发的 **502 Bad Gateway**：公共 MCP 监听器现在把空闲 HTTP 连接保持 120 秒，长于 Tailscale 约 90 秒的代理连接池，消除了工具调用间隔仅几秒时随机出现 502 的竞态。
-> - 包含 v1.0.35 的侧栏界面重做、v1.0.34 的 Gemini React 界面支持和 v1.0.33 的 MCP 调用诊断。
+> **最近更新（v1.0.37，2026-12）：**
+> - `run_cmd` 超时放宽：默认 **180 秒**、前台最低 **120 秒**、最高 **600 秒**（原默认 45 秒 / 上限 300 秒）。JSON / 图片批处理不会再在 60–75 秒时被误杀；预计超过数分钟的任务建议使用 `background=true`。
+> - 包含 v1.0.36 的 Tailscale Funnel 502 修复、v1.0.35 的侧栏界面重做、v1.0.34 的 Gemini React 界面支持和 v1.0.33 的 MCP 调用诊断。
 >
 > 完整历史：[CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases)。
 
