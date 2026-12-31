@@ -4,6 +4,15 @@ All notable changes to **GemSideMCP** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.38] - 2026-12-31
+
+### Fixed
+- **Save Img / `harvest_gemini_images` on Gemini Web**: images hosted on `lh3.google.com` and `lh3.googleusercontent.com` are now fetched from the Chrome extension context when page-world fetch and canvas fail, avoiding tainted-canvas/CORS errors ("无法读取图片像素（可能跨域受限）"). Same-origin, `data:` and `blob:` images keep the existing page path.
+- Added the two narrowly scoped Google image CDN hosts to extension `host_permissions`; reloading the unpacked extension is required.
+
+### Tests
+- Added regression checks for the image CDN host permissions and the extension-context harvest fallback.
+
 ## [1.0.37] - 2026-12-29
 
 ### Changed

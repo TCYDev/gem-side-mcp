@@ -252,6 +252,8 @@ try {
   );
   check(/function tokenFromPointElement/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')) && /function deepElementAtPoint/.test(fs.readFileSync(path.join(HERE, '..', 'extension', 'content.js'), 'utf8')), 'shadow DOM selectors and path fallback');
   check((manifest.optional_host_permissions || []).includes('<all_urls>'), 'optional tab screenshot host permission declared');
+  check((manifest.host_permissions || []).includes('https://lh3.google.com/*') && (manifest.host_permissions || []).includes('https://lh3.googleusercontent.com/*'), 'Gemini image CDN hosts in host_permissions');
+  check(enhSrc.includes("Extension pages can") && enhSrc.includes("item.src") && enhSrc.includes('pageRes.images'), 'cross-origin image harvest falls back to extension-context fetch');
   check(panelHtml.includes('id="cfgShotPerm"') && panelJs2.includes('chrome.permissions.request'), 'side panel offers opt-in screenshot permission');
   check(panelJs2.includes('chrome.permissions.remove') && enhSrc.includes('截图前请先切到当前窗口里正在显示的 Gemini 标签页'), 'N6: tab capture requires the active Gemini tab and permission can be revoked');
   check(enhSrc.includes('auto_send_queued') && enhSrc.includes('scheduleAutoSend') && /if \(attached && captionArg\)/.test(enhSrc), 'image push waits for attachments and defers auto-send');

@@ -4,7 +4,7 @@
 
 GemSideMCP combines a zero-dependency Node.js Remote MCP server (Streamable HTTP + OAuth 2.1 PKCE) with a Chrome Manifest V3 Side Panel extension. Users run the server locally, expose it through their own HTTPS tunnel (Tailscale Funnel / Cloudflare Tunnel / custom proxy), load the extension, and add the URL as a custom Remote MCP server in Gemini Web. No API key and no reverse proxy are required — it uses the official Gemini Web MCP connector and the user's own browser session.
 
-Current release: **v1.0.37** (2026-12-29). Full history: https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md
+Current release: **v1.0.38** (2026-12-31). Full history: https://github.com/TCYDev/gem-side-mcp/blob/main/CHANGELOG.md
 
 ## Quick facts
 
@@ -49,10 +49,10 @@ Current release: **v1.0.37** (2026-12-29). Full history: https://github.com/TCYD
 4. Load `extension/` as an unpacked Chrome extension; open the GemSideMCP Side Panel on `gemini.google.com`, set Local bridge address to `http://127.0.0.1:8769` (local-only) and paste the Sidecar Token into Access token.
 5. Add `<YOUR_HTTPS_URL>/mcp` as a custom Remote MCP server in Gemini Web (OAuth); enter the OAuth Approval PIN on the consent page.
 
-## Latest changes (v1.0.37)
+## Latest changes (v1.0.38)
 
-- `run_cmd` timeout relaxed: default is now 180 seconds, with a 120-second floor and 600-second maximum; long JSON/image tasks should use `background=true`.
-- Includes the Tailscale Funnel 502 fix (v1.0.36), the rebuilt Side Panel (v1.0.35), Gemini React UI support (v1.0.34) and MCP call diagnostics (v1.0.33).
+- Save Img / `harvest_gemini_images`: images on `lh3.google.com` and `lh3.googleusercontent.com` are now fetched by the extension context when page fetch/canvas is blocked by CORS or a tainted canvas.
+- Includes the v1.0.37 `run_cmd` timeout relaxation, the v1.0.36 Tailscale Funnel 502 fix and the rebuilt Side Panel (v1.0.35).
 
 ## Keywords
 

@@ -16,10 +16,11 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 [English Overview](#what-it-can-do) · [Quick Start](#quick-start-step-by-step) · [Behind the Project](#behind-the-project) · [中文完整介绍与使用指南](#中文完整介绍与使用指南) · [项目背后的故事](#项目背后的故事) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases)
 
-> **Latest — v1.0.37 (December 2026)**
+> **Latest — v1.0.38 (December 2026)**
 >
-> - `run_cmd` timeouts relaxed: default now **180 seconds**, foreground minimum **120 seconds**, maximum **600 seconds** (previously 45s default / 300s max). Long JSON/image jobs are no longer killed after 60-75 seconds; use `background=true` for tasks expected to run longer.
-> - Includes the Tailscale Funnel 502 fix (v1.0.36), the rebuilt Side Panel (v1.0.35), Gemini React UI support (v1.0.34) and MCP call diagnostics (v1.0.33).
+> - **Save Img / `harvest_gemini_images` fixed**: images on `lh3.google.com` / `lh3.googleusercontent.com` are now fetched by the Chrome extension instead of the page, so tainted-canvas / CORS errors ("无法读取图片像素（可能跨域受限）") no longer block saving Gemini images.
+> - Reload the unpacked extension once to pick up the new narrowly scoped Google image CDN host permissions.
+> - Includes `run_cmd` timeout relaxation (v1.0.37), the Tailscale Funnel 502 fix (v1.0.36) and the rebuilt Side Panel (v1.0.35).
 >
 > Full history: [CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases).
 
@@ -47,7 +48,7 @@ GemSideMCP combines a zero-dependency **Node.js Remote MCP Server** (Streamable 
 
 - **Official Protocol Only**: Connects to `gemini.google.com` via Gemini's native Remote MCP (OAuth 2.1 + PKCE) over your own HTTPS tunnel (Tailscale Funnel, Cloudflare Tunnel, or a Caddy/Nginx HTTPS ingress).
 - **100% Zero CDP / Zero `9222`**: All browser interactions (file/video uploads, image harvesting, tab screenshots, auto-wake) run through standard Chrome Extension RPC — no debug flags, no dedicated Chrome profile.
-- **Strict Permission Scope**: Extension `host_permissions` are locked to `https://gemini.google.com/*`, `http://127.0.0.1/*`, and `http://localhost/*`. Tab screenshots need Chrome's `<all_urls>` permission, so it is declared as an **optional** host permission and requested only when you click **Allow tab screenshots** in the Side Panel settings; the same button revokes it via `chrome.permissions.remove`. Capture is refused unless the active tab in the Side Panel's window is Gemini (content scripts remain injected only on `gemini.google.com`). On request, the extension never touches third-party websites or external cookies for content-script work.
+- **Strict Permission Scope**: Extension `host_permissions` are limited to `https://gemini.google.com/*`, Google's image CDN hosts (`https://lh3.google.com/*` and `https://lh3.googleusercontent.com/*`, used to fetch images already displayed in the chat), `http://127.0.0.1/*`, and `http://localhost/*`. Tab screenshots need Chrome's `<all_urls>` permission, so it is declared as an **optional** host permission and requested only when you click **Allow tab screenshots** in the Side Panel settings; the same button revokes it via `chrome.permissions.remove`. Capture is refused unless the active tab in the Side Panel's window is Gemini (content scripts remain injected only on `gemini.google.com`). On request, the extension never touches third-party websites or external cookies for content-script work.
 - **Workspace Boundaries & 3-Level Permissions**: File tools and `run_cmd` working directories are restricted to the active workspace with live switching between **Read-only**, **Workspace**, and **Full** modes. `run_cmd` runs with your OS user privileges. On **Windows and macOS** it runs in a narrow sandbox in every permission mode: commands cannot read the bridge `data/` directory (secrets) or the extension's token storage, cannot modify the bridge, helper or extension code, and on Windows are de-elevated even if the bridge runs as administrator. This is not a general OS sandbox: **with write permission a command can still change anything else your account can and take over the account, and through it the bridge.** Linux has no sandbox.
 
 ## What It Can Do
@@ -243,15 +244,17 @@ Google may eventually bring similar native capabilities to Gemini on Windows. In
 
 > 界面预览：见上方 [Preview](#preview)（完整界面、操作流程 GIF、画廊保存/自动唤醒与 Checkpoint Diff）。
 >
-> **最近更新（v1.0.37，2026-12）：**
-> - `run_cmd` 超时放宽：默认 **180 秒**、前台最低 **120 秒**、最高 **600 秒**（原默认 45 秒 / 上限 300 秒）。JSON / 图片批处理不会再在 60–75 秒时被误杀；预计超过数分钟的任务建议使用 `background=true`。
-> - 包含 v1.0.36 的 Tailscale Funnel 502 修复、v1.0.35 的侧栏界面重做、v1.0.34 的 Gemini React 界面支持和 v1.0.33 的 MCP 调用诊断。
+> **最近更新（v1.0.38，2026-12）：**
+> - 修复 **保存图片 / `harvest_gemini_images`**：`lh3.google.com` / `lh3.googleusercontent.com` 上的图片改由 Chrome 扩展上下文读取，不再被页面的 Canvas 跨域限制拦住（“无法读取图片像素（可能跨域受限）”）。
+> - 需要重新加载一次未打包扩展，以授予新增的两个 Google 图片 CDN host 权限。
+> - 包含 v1.0.37 的 `run_cmd` 超时放宽、v1.0.36 的 Tailscale Funnel 502 修复和 v1.0.35 的侧栏界面重做。
 >
 > 完整历史：[CHANGELOG.md](CHANGELOG.md) · [Releases](https://github.com/TCYDev/gem-side-mcp/releases)。
 
 ### 架构与安全边界
 - **官方协议直连**：通过 Gemini 网页版原生 Remote MCP（Streamable HTTP + OAuth 2.1 PKCE）配合自建 HTTPS 隧道（Tailscale / Cloudflare 等）接入。
 - **100% 零 9222 / CDP**：传图/传视频、收生成图、标签页截图、自动唤醒全部通过 Chrome 侧栏扩展 RPC 完成，无需启动调试模式浏览器。
+- **最小权限范围**：扩展的 `host_permissions` 限于 `gemini.google.com`、Google 图片 CDN（`lh3.google.com` / `lh3.googleusercontent.com`，仅用于取回对话中已显示的图片）以及本机入口；标签页截图另需授权的 `<all_urls>` 是可选项，可在侧栏设置中授权或撤销，且只允许截当前窗口正在显示的 Gemini 标签页。
 - **工作区边界与三档权限**：文件工具和 `run_cmd` 的工作目录限定在当前工作区；支持 **只读 / 工作区 / 完全** 三档实时切换。`run_cmd` 以你的系统用户身份运行。**Windows / macOS** 上，任何权限档位下命令都在一个窄沙箱里：读不到桥的 `data/` 密钥目录和扩展存 token 的浏览器存储，改不了桥、沙箱助手和扩展的代码；Windows 上即使桥以管理员身份运行，命令也会降为普通权限。这不是通用 OS 沙箱：**开了写权限，命令仍能改你账户能改的其他任何东西，进而接管你的账户和桥本身。** Linux 没有沙箱。
 
 ### 核心功能一览

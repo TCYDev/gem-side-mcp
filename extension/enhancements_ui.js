@@ -1145,11 +1145,40 @@
               } catch {}
             }
             if (base64) out.push({ base64, mime, width: item.w, height: item.h });
+            else out.push({ src: item.src, width: item.w, height: item.h });
           }
           return out.length ? { ok: true, images: out } : { ok: false, error: '无法读取图片像素（可能跨域受限）' };
         },
       });
-      return res?.[0]?.result || { ok: false, error: '抓取脚本无返回' };
+      const pageRes = res?.[0]?.result || { ok: false, error: '抓取脚本无返回' };
+      if (!pageRes.ok) return pageRes;
+      if (!Array.isArray(pageRes.images)) return pageRes;
+      const images = [];
+      for (const item of pageRes.images) {
+        if (item.base64) {
+          images.push(item);
+          continue;
+        }
+        if (!item.src) continue;
+        try {
+          // Cross-origin Gemini images (lh3.google.com / lh3.googleusercontent.com)
+          // block MAIN-world fetch and taint a page canvas. Extension pages can
+          // fetch them with the manifest host permissions, so do that fallback
+          // outside the page's CORS context.
+          const r = await fetch(item.src, { credentials: 'include' });
+          if (!r.ok) continue;
+          const blob = await r.blob();
+          const dataUrl = await new Promise((resolve, reject) => {
+            const fr = new FileReader();
+            fr.onload = () => resolve(String(fr.result || ''));
+            fr.onerror = reject;
+            fr.readAsDataURL(blob);
+          });
+          const base64 = dataUrl.split(',')[1] || '';
+          if (base64) images.push({ base64, mime: blob.type || 'image/png', width: item.width, height: item.height });
+        } catch {}
+      }
+      return images.length ? { ok: true, images } : { ok: false, error: '无法读取图片像素（可能跨域受限）' };
     } catch (e) {
       return { ok: false, error: String(e.message || e) };
     }

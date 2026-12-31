@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GemSideMCP",
-  "version": "1.0.37",
+  "version": "1.0.38",
   "minimum_chrome_version": "123",
   "description": "Local workspace side panel & zero-CDP bridge for Gemini Web (gemini.google.com).",
   "permissions": [
@@ -13,6 +13,8 @@
   ],
   "host_permissions": [
     "https://gemini.google.com/*",
+    "https://lh3.google.com/*",
+    "https://lh3.googleusercontent.com/*",
     "http://127.0.0.1/*",
     "http://localhost/*"
   ],
